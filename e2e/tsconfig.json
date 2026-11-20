@@ -5,7 +5,7 @@
     "moduleResolution": "node16",
     "noEmit": true,
     "tsBuildInfoFile": "../node_modules/.cache/e2e.tsbuildinfo",
-    "types": ["node"]
+    "types": ["node", "chrome"]
   },
   "include": ["."]
 }

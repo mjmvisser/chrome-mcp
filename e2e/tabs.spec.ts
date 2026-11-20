@@ -1,4 +1,3 @@
-/// <reference types="chrome" />
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { chromium, expect, test } from "@playwright/test";

@@ -97,8 +97,8 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 
 | Method | Gated | Params (summary) | Result (summary) | Default timeout |
 |---|---|---|---|---|
-| `tabs.context` | no | `createIfEmpty` | `groupId`, `tabs[]` | 10 s |
-| `tabs.create` | allowlist on `url` | `url?`, `active?` | `tab` | 10 s |
+| `tabs.context` | no | `createIfEmpty` | `groupId`, `windowId` (both null if no group exists), `tabs[]` (`tabId`, `title`, `url`, `active`) | 10 s |
+| `tabs.create` | allowlist on `url` | `url?`, `active?` | `groupId`, `windowId`, `tab` | 10 s |
 | `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `dialog?` | `timeoutMs` + 2 s |
 | `window.resize` | yes | `tabId`, `width`, `height` | `windowId`, `width`, `height` | 5 s |
 | `page.read` | yes | `tabId`, `filter`, `depth`, `refId?`, `maxChars` | `text`, `refCount`, `truncated` | 15 s |
