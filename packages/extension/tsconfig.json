@@ -7,7 +7,7 @@
     "rootDir": "src",
     "noEmit": true,
     "tsBuildInfoFile": "node_modules/.cache/tsconfig.tsbuildinfo",
-    "types": []
+    "types": ["chrome"]
   },
   "include": ["src"],
   "references": [{ "path": "../shared" }]

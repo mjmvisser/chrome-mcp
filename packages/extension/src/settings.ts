@@ -1,4 +1,3 @@
-/// <reference types="chrome" />
 import { DEFAULT_PORT } from "@local-browser-mcp/shared";
 
 export interface Settings {

@@ -1,4 +1,3 @@
-/// <reference types="chrome" />
 export type ConnectionStateName =
   "disconnected" | "connecting" | "handshaking" | "connected" | "error";
 

@@ -1,4 +1,3 @@
-/// <reference types="chrome" />
 import {
   CLOSE_CODES,
   ErrorCodeSchema,
