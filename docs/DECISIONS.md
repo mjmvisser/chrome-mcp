@@ -288,6 +288,7 @@ Rules:
   - In all package files (all JavaScript and TypeScript extensions), lint rejects `fetch`, `XMLHttpRequest`, `EventSource`, and `navigator.sendBeacon`.
   - In package files outside `packages/*/test/`, lint rejects URL literals that are not localhost, anywhere in a string, including protocol-relative URLs. It also rejects imports of `http`, `https`, `net`, `tls`, `dgram`, `http2`, and `undici`, except in `packages/mcp-server/src/bridge/`.
   - In `packages/shared` and `packages/mcp-server`, lint rejects `console` and `process.stdout`, because `shared` also runs in the server process.
+    The token CLI `packages/mcp-server/src/token.ts` (`npm run token`) may use `process.stdout`, because its output is the token.
   - In `packages/*/src/`, imports of dev dependencies fail lint.
 - **Alternatives:** URL literal and network-module rules in tests too; `no-console` in the server only.
 - **Reason:** Allowlist tests need remote URL literals, and port tests need `node:net`. The bridge is the one server module that needs a socket API. Lint cannot catch every pattern (for example `Reflect.get(globalThis, "fetch")`), so NFR-1 also depends on code review and the bundle check in B-094.
