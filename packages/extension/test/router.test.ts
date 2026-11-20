@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-// zod comes from the workspace root through packages/shared. The extension package does not list it.
-// eslint-disable-next-line import/no-extraneous-dependencies
 import { z } from "zod";
 import { registerMethod, resetRouterForTests, route, RouterError } from "../src/router.js";
 
