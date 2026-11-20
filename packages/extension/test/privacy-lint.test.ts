@@ -70,6 +70,22 @@ describe("server stdout lint rules", () => {
   });
 });
 
+describe("token CLI stdout exception", () => {
+  it("allows process.stdout only in mcp-server/src/token.ts", async () => {
+    const code = 'process.stdout.write("x");';
+    expect(await ruleIds(code, "packages/mcp-server/src/token.ts")).toEqual([]);
+    expect(await ruleIds(code, "packages/mcp-server/src/other.ts")).toContain(
+      "no-restricted-properties",
+    );
+  });
+
+  it("keeps the other rules for token.ts", async () => {
+    expect(await ruleIds('console.log("x");', "packages/mcp-server/src/token.ts")).toContain(
+      "no-console",
+    );
+  });
+});
+
 describe("dependency lint rules", () => {
   it("rejects a dev dependency in server src", async () => {
     const code = 'import { Client } from "@modelcontextprotocol/client"; export { Client };';

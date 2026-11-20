@@ -113,5 +113,10 @@ export default defineConfig(
       "no-restricted-properties": ["error", ...networkProperties, stdout],
     },
   },
+  // The token CLI prints the token to stdout. Every other rule stays on.
+  {
+    files: ["packages/mcp-server/src/token.ts"],
+    rules: { "no-restricted-properties": ["error", ...networkProperties] },
+  },
   prettier,
 );
