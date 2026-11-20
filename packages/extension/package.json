@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -b"
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch"
   },
   "dependencies": {
     "@local-browser-mcp/shared": "*"
