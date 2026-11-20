@@ -11,7 +11,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-003 ESLint flat config: `import/no-extraneous-dependencies`, `no-console` in `mcp-server`, `no-restricted-syntax` for `fetch`/`XMLHttpRequest` and non-localhost URL literals. Prettier. (M)
 - [x] B-004 Vitest workspace config. (S)
 - [x] B-005 `.gitignore`: `node_modules`, `dist`, `.local-browser-mcp/`, `test-results`, `playwright-report`. (S)
-- [~] B-006 Dockerfile: install Playwright's full Chromium build (not the headless shell) and its system libraries at image build, with the same exact version as `@playwright/test` in `package.json`. Set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`. (S) Implemented. Open: the M0 rebuild check.
+- [x] B-006 Dockerfile: install Playwright's full Chromium build (not the headless shell) and its system libraries at image build, with the same exact version as `@playwright/test` in `package.json`. Set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`. (S)
 - [x] B-007 `devcontainer.json`: replace the 9229 forward and its `portsAttributes` entry with 18765, and add `postCreateCommand: npm ci`. No token variables (D-021). (S)
 - [x] B-008 Confirm the MCP SDK v2 package names, class names, and tool registration API, and the zod v4 version it needs. Pin both. Write the names in TSD-03 section 3.1. (S)
 - [x] B-009 `.mcp.json` for Claude Code (SDD section 8). (S)
