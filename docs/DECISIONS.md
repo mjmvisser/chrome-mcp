@@ -18,13 +18,13 @@ Rules:
 | D-009 | 2026-11-20 | Allowlist is enforced; update_plan only reports | Superseded by D-023 |
 | D-010 | 2026-11-20 | npm workspaces | Accepted |
 | D-011 | 2026-11-20 | Repository-only project knowledge | Accepted |
-| D-012 | 2026-11-20 | javascript_tool uses CDP Runtime.evaluate | Proposed |
+| D-012 | 2026-11-20 | javascript_tool uses CDP Runtime.evaluate | Accepted |
 | D-013 | 2026-11-20 | Screenshots scaled to CSS pixels | Superseded by D-025 |
-| D-014 | 2026-11-20 | GIF frames stored and encoded in the server | Proposed |
-| D-015 | 2026-11-20 | Shortcuts run in the server | Proposed |
-| D-016 | 2026-11-20 | Content script injected on demand | Proposed |
-| D-017 | 2026-11-20 | Third-party libraries for accessible names and readable text | Proposed |
-| D-018 | 2026-11-20 | Bind at startup if the port is free | Proposed |
+| D-014 | 2026-11-20 | GIF frames stored and encoded in the server | Accepted |
+| D-015 | 2026-11-20 | Shortcuts run in the server | Accepted |
+| D-016 | 2026-11-20 | Content script injected on demand | Accepted |
+| D-017 | 2026-11-20 | Third-party libraries for accessible names and readable text | Accepted |
+| D-018 | 2026-11-20 | Bind at startup if the port is free | Accepted |
 | D-019 | 2026-11-20 | Default allowlist mode is `all` | Superseded by D-031 |
 | D-020 | 2026-11-20 | Screenshot activates the target tab | Superseded by D-024 |
 | D-021 | 2026-11-20 | Token from a gitignored file, env override | Accepted |
@@ -34,13 +34,14 @@ Rules:
 | D-025 | 2026-11-20 | Screenshot size fits the standard image tier | Accepted |
 | D-026 | 2026-11-20 | Dialogs reported to the agent; file chooser intercepted | Accepted |
 | D-027 | 2026-11-20 | Original spec kept as docs/SPEC.md | Accepted |
-| D-028 | 2026-11-20 | Tool layer and first tool move to M1 | Proposed |
-| D-029 | 2026-11-20 | Node 22 as the minimum | Proposed |
-| D-030 | 2026-11-20 | Tabs opened by MCP tabs count as MCP tabs | Proposed |
+| D-028 | 2026-11-20 | Tool layer and first tool move to M1 | Accepted |
+| D-029 | 2026-11-20 | Node 22 as the minimum | Accepted |
+| D-030 | 2026-11-20 | Tabs opened by MCP tabs count as MCP tabs | Accepted |
 | D-031 | 2026-11-20 | Default allowlist mode is `allowlist`, seeded with localhost | Accepted |
 | D-032 | 2026-11-20 | Allowlist: page loads only, popup fallback, validated patterns | Accepted |
-| D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Proposed |
-| D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Proposed |
+| D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Accepted |
+| D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Accepted |
+| D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Accepted |
 
 ---
 
@@ -266,4 +267,10 @@ Rules:
 - **Decision:** The extension router keeps one FIFO queue per tab for gated methods. Calls on different tabs run in parallel. `dialog.handle` and `capture.screenshot` skip the queue, so they work while a call waits on a dialog.
 - **Alternatives:** No ordering; a lock in the server.
 - **Reason:** Claude Code can send parallel tool calls. Two input sequences on one tab, or a click during `navigate`, would interleave CDP events. The extension is the one place that sees all calls for a tab.
+
+## D-035: Branch `main`, one branch per milestone
+
+- **Decision:** The default branch is `main`. Each milestone is built on its own branch, named `m<N>-<topic>` (for example `m0-tooling`, `m1-bridge`). The user merges it into `main` after the milestone checks in PLAN.md pass.
+- **Alternatives:** Commit directly to `main`; keep `master`.
+- **Reason:** One branch per milestone gives a review point and an easy rollback at each milestone boundary, where the plan also runs its checks. The development environment expects `main`.
 

@@ -145,6 +145,7 @@ Do not continue with other tasks that depend on the stopped task. Do not commit 
 ## Commits
 
 - Do not run `git commit` unless the user tells you to commit. A request for a commit message is not a request to commit.
+- Work on the milestone branch `m<N>-<topic>`, created from `main` (D-035). Do not commit to `main` directly. Do not merge into `main`: the user merges after the milestone checks pass.
 - Use the Conventional Commits format: `<type>: <subject>`. Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `style`, `perf`.
 - Write the subject in lowercase and in the imperative. Use 72 characters maximum. No full stop at the end.
 - In the body, tell why you made the change. Wrap lines at 72 characters.
