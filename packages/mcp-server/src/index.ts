@@ -19,6 +19,13 @@ function describeError(error: unknown): string {
 }
 
 async function main(): Promise<void> {
+  // Subscribe before any await: an early end of stdin must not be missed.
+  let stdinEnded = process.stdin.readableEnded;
+  let bridge: BridgeServer | undefined;
+  process.stdin.on("end", () => {
+    stdinEnded = true;
+    void bridge?.close();
+  });
   const config = loadConfig();
   const log = createLogger({
     level: config.logLevel,
@@ -27,6 +34,7 @@ async function main(): Promise<void> {
   process.on("unhandledRejection", (reason) => {
     log.error(`unhandled rejection: ${describeError(reason)}`);
   });
+  log.debug(`data directory ${config.dataDir}`);
   for (const warning of config.warnings) log.warn(warning);
   if (config.token.ok) {
     if (config.token.createdAt) {
@@ -53,7 +61,7 @@ async function main(): Promise<void> {
 
   // With an invalid token no client can authenticate. The tools report CONFIG_INVALID_TOKEN.
   if (config.token.ok) {
-    const bridge = new BridgeServer({
+    bridge = new BridgeServer({
       host: config.host,
       port: config.port,
       token: config.token.token,
@@ -67,7 +75,7 @@ async function main(): Promise<void> {
     toolEnv.bridgeStart = bridge.start();
     await toolEnv.bridgeStart;
     // The listener keeps the process alive, so close it when the MCP client closes stdin.
-    process.stdin.on("end", () => void bridge.close());
+    if (stdinEnded) await bridge.close();
   }
 }
 

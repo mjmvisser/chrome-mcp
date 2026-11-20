@@ -88,13 +88,16 @@ describe("envelopes", () => {
   it("rejects a message with no method, result, or error", () => {
     expect(MessageSchema.safeParse({ jsonrpc: "2.0", id: 5 }).success).toBe(false);
   });
-  it("rejects a Failure with an unknown data.code", () => {
-    const bad = {
+  it("accepts a Failure with any string data.code and rejects a non-string one", () => {
+    const failure = (data: unknown) => ({
       jsonrpc: "2.0",
       id: 6,
-      error: { code: -32000, message: "x", data: { code: "NOPE" } },
-    };
-    expect(FailureSchema.safeParse(bad).success).toBe(false);
+      error: { code: -32000, message: "x", data },
+    });
+    expect(FailureSchema.safeParse(failure({ code: "NEW_CODE" })).success).toBe(true);
+    expect(MessageSchema.safeParse(failure({ code: "NEW_CODE" })).success).toBe(true);
+    expect(MessageSchema.safeParse(failure(undefined)).success).toBe(true);
+    expect(FailureSchema.safeParse(failure({ code: 7 })).success).toBe(false);
   });
 });
 

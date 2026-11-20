@@ -13,8 +13,12 @@ async function requireBridge(ctx: DispatchContext): Promise<void> {
   }
   // B-020 (M2) calls `ownership.ensure()` here. It takes the bridge over if another
   // server holds the port. Until then a port in use is an error.
-  if ((await bridgeStart) === "in-use") {
+  const started = await bridgeStart;
+  if (started === "in-use") {
     throw new BridgeError("PORT_IN_USE", "the bridge port is in use, so this server has no bridge");
+  }
+  if (typeof started === "object") {
+    throw new BridgeError("INTERNAL", `the bridge failed to bind its port (${started.failed})`);
   }
   if (!bridge) {
     throw new BridgeError("NOT_CONNECTED", "the bridge is not started");

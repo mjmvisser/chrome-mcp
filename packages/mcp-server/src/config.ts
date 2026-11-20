@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_PORT, TOKEN_REGEX } from "@local-browser-mcp/shared";
@@ -23,6 +23,8 @@ export interface Config {
   /** Messages about invalid values. The server uses the default and logs each one. */
   warnings: string[];
 }
+
+const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"];
 
 type Env = Record<string, string | undefined>;
 
@@ -70,7 +72,18 @@ export function loadToken(env: Env, dataDir: string): TokenResult {
   const token = randomBytes(32).toString("base64url");
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(file, token + "\n", { mode: 0o600, flag: "wx" });
+    // Write a temp file first, then link it: `token` never exists in a partial state.
+    const temp = join(dataDir, `.token.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+    writeFileSync(temp, token + "\n", { mode: 0o600, flag: "wx" });
+    try {
+      linkSync(temp, file);
+    } finally {
+      try {
+        unlinkSync(temp);
+      } catch {
+        // The temp file is already gone.
+      }
+    }
     return { ok: true, token, createdAt: file };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return loadToken(env, dataDir);
@@ -113,10 +126,16 @@ export function loadConfig(env: Env = process.env, moduleUrl: string = import.me
   const warnings: string[] = [];
   const dataDir = resolve(env.LOCAL_BROWSER_MCP_DATA_DIR || defaultDataDir(moduleUrl));
   const nonEmpty = (name: string): string | undefined => env[name] || undefined;
+  const host = nonEmpty("LOCAL_BROWSER_MCP_HOST") ?? "127.0.0.1";
+  if (!LOOPBACK_HOSTS.includes(host.toLowerCase())) {
+    warnings.push(
+      `LOCAL_BROWSER_MCP_HOST="${host}" is not a loopback address. The bridge is reachable from other machines and the token is the only protection (D-002).`,
+    );
+  }
   return {
     dataDir,
     port: parseInteger(env, "LOCAL_BROWSER_MCP_PORT", DEFAULT_PORT, 1, 65535, warnings),
-    host: nonEmpty("LOCAL_BROWSER_MCP_HOST") ?? "127.0.0.1",
+    host,
     extensionId: nonEmpty("LOCAL_BROWSER_MCP_EXTENSION_ID"),
     imageTier: parseChoice(
       env,

@@ -17,6 +17,7 @@ import {
   type HelloResult,
   type ImageTier,
 } from "@local-browser-mcp/shared";
+import { z } from "zod";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { Logger } from "../log.js";
 import { BridgeError } from "./BridgeError.js";
@@ -43,7 +44,7 @@ export interface RequestOptions {
   timeoutMs: number;
 }
 
-export type StartResult = "listening" | "in-use";
+export type StartResult = "listening" | "in-use" | { failed: string };
 
 interface Pending {
   method: string;
@@ -66,6 +67,8 @@ interface Waiter {
   reject: (error: BridgeError) => void;
   timer: NodeJS.Timeout;
 }
+
+const HelloVersionSchema = z.object({ protocolVersion: z.number().int() });
 
 function sha256(text: string): Buffer {
   return createHash("sha256").update(text).digest();
@@ -128,10 +131,11 @@ export class BridgeServer {
 
   /**
    * Binds the listener. On EADDRINUSE it logs at warn and resolves "in-use"
-   * (no retry here; ownership and takeover are B-020). Other errors reject.
+   * (no retry here; ownership and takeover are B-020). Other bind errors (EACCES,
+   * EADDRNOTAVAIL) log at error and resolve `{ failed: reason }`.
    */
   start(): Promise<StartResult> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       const wss = new WebSocketServer({
         host: this.options.host,
         port: this.options.port,
@@ -148,7 +152,11 @@ export class BridgeServer {
           );
           resolve("in-use");
         } else {
-          reject(error);
+          const reason = `${error.code ?? "error"}: ${error.message}`;
+          this.log.error(
+            `cannot bind the bridge to ${this.options.host}:${this.options.port} (${reason})`,
+          );
+          resolve({ failed: reason });
         }
       };
       wss.once("error", onStartError);
@@ -210,6 +218,7 @@ export class BridgeServer {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         connection.pending.delete(id);
+        this.log.warn(`request timed out: ${method} id=${id} timeout=${options.timeoutMs} ms`);
         reject(new BridgeError("TIMEOUT", `${method} timed out after ${options.timeoutMs} ms`));
       }, options.timeoutMs);
       connection.pending.set(id, { method, startedAt: Date.now(), timer, resolve, reject });
@@ -317,22 +326,31 @@ export class BridgeServer {
     clearTimeout(connection.idleTimer);
     connection.idleTimer = setTimeout(() => {
       this.log.warn("extension heartbeat timeout; closing");
+      // A half-open peer never answers the close frame, so `close` fires only after the
+      // ws close timeout. Fail the connection now.
+      connection.ready = false;
+      this.rejectPending(connection);
       connection.ws.close(CLOSE_CODES.HEARTBEAT_TIMEOUT, "heartbeat timeout");
     }, this.options.idleTimeoutMs ?? SERVER_IDLE_TIMEOUT_MS);
   }
 
   private onExtensionClose(connection: Connection, code: number): void {
     clearTimeout(connection.idleTimer);
+    this.log.debug(`extension socket closed (code ${code})`);
+    this.rejectPending(connection);
+    if (this.extension === connection) {
+      this.extension = undefined;
+      this.log.info(`extension disconnected (code ${code})`);
+    }
+  }
+
+  private rejectPending(connection: Connection): void {
     for (const [id, pending] of connection.pending) {
       clearTimeout(pending.timer);
       pending.reject(
         new BridgeError("NOT_CONNECTED", `connection closed during ${pending.method}`),
       );
       connection.pending.delete(id);
-    }
-    if (this.extension === connection) {
-      this.extension = undefined;
-      this.log.info(`extension disconnected (code ${code})`);
     }
   }
 
@@ -397,20 +415,23 @@ export class BridgeServer {
   }
 
   private onHello(connection: Connection, id: number, params: unknown): void {
+    // Another version may use another hello shape, so compare the version first.
+    const version = HelloVersionSchema.safeParse(params);
+    if (version.success && version.data.protocolVersion !== PROTOCOL_VERSION) {
+      this.mismatch = true;
+      this.log.warn(
+        `protocol mismatch: extension ${version.data.protocolVersion}, server ${PROTOCOL_VERSION}`,
+      );
+      connection.ws.close(CLOSE_CODES.PROTOCOL_MISMATCH, "protocol version mismatch");
+      for (const waiter of [...this.waiters]) this.settleWaiter(waiter, this.mismatchError());
+      return;
+    }
     const parsed = HelloParamsSchema.safeParse(params);
     if (!parsed.success) {
       this.sendError(connection, id, JSONRPC_ERRORS.INVALID_PARAMS, parsed.error.message);
       return;
     }
     const hello = parsed.data;
-    if (hello.protocolVersion !== PROTOCOL_VERSION) {
-      this.mismatch = true;
-      this.log.warn(
-        `protocol mismatch: extension ${hello.protocolVersion}, server ${PROTOCOL_VERSION}`,
-      );
-      connection.ws.close(CLOSE_CODES.PROTOCOL_MISMATCH, "protocol version mismatch");
-      return;
-    }
     const result: HelloResult = {
       protocolVersion: PROTOCOL_VERSION,
       serverVersion: this.options.serverVersion,

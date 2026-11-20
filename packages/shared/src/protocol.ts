@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ErrorCodeSchema } from "./errors.js";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -64,7 +63,8 @@ export const FailureSchema = z.object({
   error: z.object({
     code: z.number(),
     message: z.string(),
-    data: z.object({ code: ErrorCodeSchema, hint: z.string().optional() }).optional(),
+    // `code` is any string: an extension of another version may send a code this server does not know.
+    data: z.object({ code: z.string(), hint: z.string().optional() }).optional(),
   }),
 });
 export type Failure = z.infer<typeof FailureSchema>;

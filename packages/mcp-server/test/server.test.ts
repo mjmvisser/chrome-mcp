@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, statSync, writeFileSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +25,48 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
+/** A port that no process holds now. Tests must not bind the production port. */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/** Runs the server with its own stdin and returns the stderr text after it exits. */
+async function runServer(
+  env: Record<string, string>,
+  cwd: string,
+  endStdin: "at-once" | "after-start",
+  nodeArgs: string[] = [],
+): Promise<{ stderr: string; exited: boolean }> {
+  const child = spawn(process.execPath, [...nodeArgs, serverFile], {
+    env: cleanEnv({ LOCAL_BROWSER_MCP_PORT: String(await freePort()), ...env }),
+    cwd,
+    stdio: ["pipe", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+    if (endStdin === "after-start" && stderr.includes("bridge listening")) child.stdin.end();
+  });
+  if (endStdin === "at-once") child.stdin.end();
+  const exited = await new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve(false);
+    }, 10_000);
+    child.once("close", () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
+  return { stderr, exited };
+}
+
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -40,7 +83,7 @@ async function withClient<T>(
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [serverFile],
-    env: cleanEnv(env),
+    env: cleanEnv({ LOCAL_BROWSER_MCP_PORT: String(await freePort()), ...env }),
     cwd,
     stderr: "ignore",
   });
@@ -73,6 +116,20 @@ describe("MS-7 token loading", () => {
       LOCAL_BROWSER_MCP_TOKEN: "${LOCAL_BROWSER_MCP_TOKEN}",
     });
     expect(config.token.ok).toBe(false);
+  });
+
+  it("returns CONFIG_INVALID_TOKEN when the env value is the literal ${LOCAL_BROWSER_MCP_TOKEN}", async () => {
+    const base = tempDir();
+    const env = {
+      LOCAL_BROWSER_MCP_DATA_DIR: join(base, "data"),
+      LOCAL_BROWSER_MCP_TOKEN: "${LOCAL_BROWSER_MCP_TOKEN}",
+    };
+    await withClient(env, base, async (client) => {
+      const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      expect(result.isError).toBe(true);
+      const [content] = result.content as { type: string; text: string }[];
+      expect(content?.text.startsWith("CONFIG_INVALID_TOKEN:")).toBe(true);
+    });
   });
 
   it("accepts a valid env token without touching the data directory", () => {
@@ -153,6 +210,21 @@ describe("config", () => {
     });
   });
 
+  it("warns about a host that is not loopback and names D-002", () => {
+    for (const host of ["127.0.0.1", "::1", "localhost"]) {
+      expect(
+        loadConfig({ LOCAL_BROWSER_MCP_TOKEN: TOKEN, LOCAL_BROWSER_MCP_HOST: host }).warnings,
+      ).toEqual([]);
+    }
+    const config = loadConfig({
+      LOCAL_BROWSER_MCP_TOKEN: TOKEN,
+      LOCAL_BROWSER_MCP_HOST: "0.0.0.0",
+    });
+    expect(config.warnings).toHaveLength(1);
+    expect(config.warnings[0]).toContain("0.0.0.0");
+    expect(config.warnings[0]).toContain("D-002");
+  });
+
   it("falls back to the default and warns on invalid values", () => {
     const config = loadConfig({
       LOCAL_BROWSER_MCP_TOKEN: TOKEN,
@@ -179,13 +251,35 @@ describe("MS-11 data directory", () => {
 
   it("resolves the same data directory from two working directories", async () => {
     const expected = defaultDataDir(new URL("../dist/config.js", import.meta.url).href);
+    const resolved: string[] = [];
     for (const cwd of [tempDir(), tempDir()]) {
-      // Only let the server create the real token file when it is missing.
-      const result = await withClient({}, cwd, async (client) => client.listTools());
-      expect(result.tools).toBeDefined();
-      expect(statSync(join(expected, "token")).isFile()).toBe(true);
+      // A valid env token keeps the server away from the real token file.
+      const { stderr, exited } = await runServer(
+        { LOCAL_BROWSER_MCP_TOKEN: TOKEN, LOCAL_BROWSER_MCP_LOG: "debug" },
+        cwd,
+        "after-start",
+      );
+      expect(exited).toBe(true);
+      const match = /^\S+ debug data directory (.+)$/m.exec(stderr);
+      expect(match?.[1]).toBeDefined();
+      resolved.push(match?.[1] as string);
       expect(() => statSync(join(cwd, ".local-browser-mcp"))).toThrow();
     }
+    expect(resolved).toEqual([expected, expected]);
+  });
+
+  it("exits when stdin ends before the bridge is listening", async () => {
+    // The preload delays every listen() by 500 ms, so stdin ends while the bind is pending.
+    const preload =
+      "import net from 'node:net';const l=net.Server.prototype.listen;" +
+      "net.Server.prototype.listen=function(...a){setTimeout(()=>l.apply(this,a),500);return this};";
+    const { stderr, exited } = await runServer(
+      { LOCAL_BROWSER_MCP_TOKEN: TOKEN },
+      tempDir(),
+      "at-once",
+      ["--import", `data:text/javascript,${encodeURIComponent(preload)}`],
+    );
+    expect(exited, stderr).toBe(true);
   });
 });
 
@@ -242,7 +336,11 @@ describe("stdout", () => {
   it("carries only JSON-RPC lines during initialize and listTools", async () => {
     const dataDir = join(tempDir(), "data");
     const child = spawn(process.execPath, [serverFile], {
-      env: cleanEnv({ LOCAL_BROWSER_MCP_DATA_DIR: dataDir, LOCAL_BROWSER_MCP_LOG: "debug" }),
+      env: cleanEnv({
+        LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
+        LOCAL_BROWSER_MCP_LOG: "debug",
+        LOCAL_BROWSER_MCP_PORT: String(await freePort()),
+      }),
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";

@@ -2,9 +2,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { PROTOCOL_VERSION } from "@local-browser-mcp/shared";
 import { WebSocket } from "ws";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BridgeError, BridgeServer, type BridgeServerOptions } from "../src/bridge/BridgeServer.js";
-import { createLogger } from "../src/log.js";
+import { createLogger, type Logger } from "../src/log.js";
 import { dispatch } from "../src/tools/dispatch.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
@@ -32,22 +32,33 @@ interface Harness {
   waitForLine: (pattern: RegExp) => Promise<void>;
 }
 
-async function startBridge(overrides: Partial<BridgeServerOptions> = {}): Promise<Harness> {
+/**
+ * `rawLog` records every message as the bridge passes it to the logger, with no
+ * redaction, so a leak in the bridge shows in the lines.
+ */
+async function startBridge(
+  overrides: Partial<BridgeServerOptions> = {},
+  rawLog = false,
+): Promise<Harness> {
   const lines: string[] = [];
   const watchers: Array<{ pattern: RegExp; resolve: () => void }> = [];
-  const log = createLogger({
-    level: "debug",
-    secret: () => TOKEN,
-    write: (line) => {
-      lines.push(line);
-      for (const watcher of [...watchers]) {
-        if (watcher.pattern.test(line)) {
-          watchers.splice(watchers.indexOf(watcher), 1);
-          watcher.resolve();
-        }
+  const write = (line: string): void => {
+    lines.push(line);
+    for (const watcher of [...watchers]) {
+      if (watcher.pattern.test(line)) {
+        watchers.splice(watchers.indexOf(watcher), 1);
+        watcher.resolve();
       }
-    },
-  });
+    }
+  };
+  const raw = (level: string) => (message: string) => write(`${level} ${message}\n`);
+  const rawLogger: Logger = {
+    error: raw(" error"),
+    warn: raw(" warn"),
+    info: raw(" info"),
+    debug: raw(" debug"),
+  };
+  const log = rawLog ? rawLogger : createLogger({ level: "debug", secret: () => TOKEN, write });
   const bridge = new BridgeServer({
     host: "127.0.0.1",
     port: 0,
@@ -311,15 +322,55 @@ describe("BridgeServer hello", () => {
   });
 });
 
+describe("BridgeServer protocol mismatch", () => {
+  it("rejects a waiter that is already in waitReady with PROTOCOL_MISMATCH", async () => {
+    const { port, bridge } = await startBridge();
+    const waiting = bridge.waitReady(2000);
+    const result = waiting.catch((e: unknown) => e);
+    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    ws.send(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "hello",
+        params: { ...HELLO, protocolVersion: 2 },
+      }),
+    );
+    // The waiter would only settle after the grace period (NOT_CONNECTED) without the fix.
+    expect(await result).toMatchObject({ code: "PROTOCOL_MISMATCH" });
+  });
+
+  it("closes with 4002 when another version sends another hello shape", async () => {
+    const { port } = await startBridge();
+    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const done = closed(ws);
+    ws.send(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "hello",
+        params: { protocolVersion: 2, client: { name: "future" } },
+      }),
+    );
+    expect((await done).code).toBe(4002);
+  });
+});
+
 describe("BridgeServer connection handling", () => {
   it("BP-6: closes the older extension connection with 4003", async () => {
-    const { port, bridge } = await startBridge();
+    const { port, bridge, waitForLine } = await startBridge();
     const first = await fakeExtension(port);
     const firstClosed = closed(first.ws);
     const second = await fakeExtension(port);
     expect((await firstClosed).code).toBe(4003);
     expect(second.reply.result.sessionLabel).toBe("test-label");
+    // Wait until the server has handled the close of the first socket.
+    await waitForLine(/ debug extension socket closed \(code 4003\)/);
     expect(bridge.ready).toBe(true);
+    const pending = bridge.request("tabs.context", {}, { timeoutMs: 5000 });
+    const { id } = await second.messages.next();
+    second.ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: "from second" }));
+    expect(await pending).toBe("from second");
   });
 
   it("logs the replacement at warn", async () => {
@@ -340,6 +391,43 @@ describe("BridgeServer connection handling", () => {
     const { ws, messages } = await fakeExtension(port);
     ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
     expect(await messages.next()).toEqual({ jsonrpc: "2.0", method: "pong" });
+  });
+
+  it("any extension message resets the idle timer", async () => {
+    // Fake timers only for setTimeout, from before the connection: the idle timer is a
+    // fake one, so each step is exact and no real sleep is involved.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const idle = 1000;
+      const { port } = await startBridge({ idleTimeoutMs: idle });
+      const { ws, messages } = await fakeExtension(port);
+      const done = closed(ws);
+      for (let i = 0; i < 3; i++) {
+        vi.advanceTimersByTime(idle - 1);
+        expect(ws.readyState).toBe(WebSocket.OPEN);
+        ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
+        expect(await messages.next()).toEqual({ jsonrpc: "2.0", method: "pong" });
+      }
+      // The pings kept the socket open for 3 * (idle - 1) ms. Now stay silent.
+      vi.advanceTimersByTime(idle);
+      expect((await done).code).toBe(4000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails a half-open connection at the heartbeat timeout without waiting for close", async () => {
+    const { port, bridge } = await startBridge({ idleTimeoutMs: 100 });
+    const { ws, messages } = await fakeExtension(port);
+    const pending = bridge.request("page.read", {}, { timeoutMs: 30_000 });
+    await messages.next();
+    // The peer stops reading, so it never answers the close frame.
+    (ws as unknown as { _socket: { pause(): void } })._socket.pause();
+    await expect(pending).rejects.toMatchObject({ code: "NOT_CONNECTED" });
+    expect(bridge.ready).toBe(false);
+    await expect(bridge.request("page.read", {}, { timeoutMs: 1000 })).rejects.toMatchObject({
+      code: "NOT_CONNECTED",
+    });
   });
 
   it("returns JSON-RPC errors for invalid messages", async () => {
@@ -395,6 +483,35 @@ describe("BridgeServer requests", () => {
     });
   });
 
+  it("maps a Failure with an unknown code or no data to INTERNAL at once", async () => {
+    const { port, bridge } = await startBridge();
+    const { ws, messages } = await fakeExtension(port);
+    const unknown = bridge.request("page.read", {}, { timeoutMs: 3000 });
+    const none = bridge.request("page.read", {}, { timeoutMs: 3000 });
+    const a = await messages.next();
+    const b = await messages.next();
+    ws.send(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: a.id,
+        error: { code: -32000, message: "new", data: { code: "NEW_CODE", hint: "h" } },
+      }),
+    );
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id: b.id, error: { code: -32000, message: "bare" } }));
+    // Without the fix both wait until TIMEOUT.
+    await expect(unknown).rejects.toMatchObject({ code: "INTERNAL", message: "new", hint: "h" });
+    await expect(none).rejects.toMatchObject({ code: "INTERNAL", message: "bare" });
+  });
+
+  it("logs a request timeout at warn with method, id, and timeout", async () => {
+    const { port, bridge, waitForLine } = await startBridge();
+    const { messages } = await fakeExtension(port);
+    const pending = bridge.request("page.read", {}, { timeoutMs: 30 });
+    await messages.next();
+    await expect(pending).rejects.toMatchObject({ code: "TIMEOUT" });
+    await waitForLine(/ warn request timed out: page\.read id=1 timeout=30 ms/);
+  });
+
   it("BP-5: rejects with TIMEOUT and drops a late response at debug level", async () => {
     const { port, bridge, waitForLine } = await startBridge();
     const { ws, messages } = await fakeExtension(port);
@@ -432,8 +549,16 @@ describe("BridgeServer requests", () => {
 
 describe("BridgeServer logging", () => {
   it("BP-10: never writes the token to a log line at debug level", async () => {
-    const { port, bridge, lines } = await startBridge();
+    // A logger with no redaction: any token in a bridge log message shows in `lines`.
+    const { port, bridge, lines } = await startBridge({}, true);
     await attempt(port, [EXT_PROTOCOL, "lbm-token.wrong"], { Origin: ORIGIN });
+    const viaBearer = await connect(port, [EXT_PROTOCOL], {
+      Origin: ORIGIN,
+      Authorization: `Bearer ${TOKEN}`,
+    });
+    await attempt(port, [EXT_PROTOCOL], { Origin: ORIGIN, Authorization: "Bearer wrong" });
+    viaBearer.close();
+    await closed(viaBearer);
     const { ws, messages } = await fakeExtension(port);
     const pending = bridge.request("page.read", { secret: "page content" }, { timeoutMs: 5000 });
     const { id } = await messages.next();
@@ -446,11 +571,29 @@ describe("BridgeServer logging", () => {
       expect(line).not.toContain(TOKEN);
       expect(line).not.toContain("page content");
     }
+    expect(lines.some((line) => line.includes(" warn rejected connection"))).toBe(true);
     expect(lines.some((line) => / debug request page\.read id=1 size=\d+/.test(line))).toBe(true);
   });
 });
 
 describe("BridgeServer start", () => {
+  it("resolves failed and logs at error when the host cannot be bound", async () => {
+    const lines: string[] = [];
+    const bridge = new BridgeServer({
+      host: "203.0.113.1",
+      port: 0,
+      token: TOKEN,
+      imageTier: "standard",
+      serverVersion: "9.9.9",
+      sessionLabel: () => "x",
+      log: createLogger({ level: "debug", write: (line) => lines.push(line) }),
+    });
+    const result = await bridge.start();
+    expect(result).toMatchObject({ failed: expect.stringContaining("EADDRNOTAVAIL") });
+    expect(lines.some((line) => line.includes(" error cannot bind"))).toBe(true);
+    await bridge.close();
+  });
+
   it("resolves in-use and logs at warn when the port is taken", async () => {
     const blocker = createServer();
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));

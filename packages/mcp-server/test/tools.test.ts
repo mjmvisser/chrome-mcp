@@ -148,6 +148,14 @@ describe("stub handlers over MCP", () => {
     });
   });
 
+  it("keeps running and returns INTERNAL when the host cannot be bound", async () => {
+    await withClient({ LOCAL_BROWSER_MCP_HOST: "203.0.113.1" }, async (client) => {
+      const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toMatch(/^INTERNAL: .*failed to bind.*EADDRNOTAVAIL/);
+    });
+  });
+
   it("returns PORT_IN_USE when another process holds the port", async () => {
     const blocker = createServer();
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
@@ -225,6 +233,14 @@ describe("dispatch pipeline", () => {
     const { ctx } = makeCtx({ bridge, start: "in-use" });
     const result = await dispatch("tabs_context_mcp", {}, ctx, custom(ok));
     expect(text(result)).toMatch(/^PORT_IN_USE: /);
+    expect(bridge.waitReady).not.toHaveBeenCalled();
+  });
+
+  it("always: a failed bind gives INTERNAL naming the bind failure", async () => {
+    const bridge = fakeBridge();
+    const { ctx } = makeCtx({ bridge, start: { failed: "EACCES: permission denied" } });
+    const result = await dispatch("tabs_context_mcp", {}, ctx, custom(ok));
+    expect(text(result)).toMatch(/^INTERNAL: .*failed to bind.*EACCES/);
     expect(bridge.waitReady).not.toHaveBeenCalled();
   });
 
