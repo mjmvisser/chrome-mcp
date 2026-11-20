@@ -5,13 +5,14 @@
 		"dockerfile": "Dockerfile"
 	},
 	"remoteUser": "node",
-	"forwardPorts": [9229],
+	"forwardPorts": [18765],
 	"portsAttributes": {
-		"9229": {
-			"label": "Local Browser MCP Bridge",
+		"18765": {
+			"label": "local-browser-mcp bridge",
 			"onAutoForward": "silent"
 		}
 	},
+	"postCreateCommand": "npm ci",
 	"mounts": [
 		"source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind,consistency=cached"
 	],
