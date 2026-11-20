@@ -3,7 +3,7 @@
   "compilerOptions": {
     "rootDir": "..",
     "tsBuildInfoFile": "../node_modules/.cache/test.tsbuildinfo",
-    "types": ["node"]
+    "types": ["node", "chrome"]
   },
-  "include": ["."]
+  "include": [".", "../src"]
 }
