@@ -1,4 +1,11 @@
-import { connectNow, handleAlarm, handleSettingsChange, KEEPALIVE_ALARM } from "./connection.js";
+import {
+  connectNow,
+  handleAlarm,
+  handleSettingsChange,
+  KEEPALIVE_ALARM,
+  setRequestHandler,
+} from "./connection.js";
+import { route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 
 // MV3 rule: register every listener synchronously at top level.
@@ -16,6 +23,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
     void handleSettingsChange(oldValue, newValue);
   });
 });
+
+setRequestHandler(route);
 
 /** Read settings and connect if a token is set. Otherwise show the no-token badge. */
 export async function boot(): Promise<void> {

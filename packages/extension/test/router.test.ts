@@ -1,0 +1,136 @@
+import { beforeEach, describe, expect, it } from "vitest";
+// zod comes from the workspace root through packages/shared. The extension package does not list it.
+// eslint-disable-next-line import/no-extraneous-dependencies
+import { z } from "zod";
+import { registerMethod, resetRouterForTests, route, RouterError } from "../src/router.js";
+
+const tabParams = z.object({ tabId: z.number() });
+const callParams = z.object({ tabId: z.number(), label: z.string() });
+
+interface Gate {
+  resolve: () => void;
+  reject: () => void;
+}
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+describe("router", () => {
+  let log: string[];
+  let gates: Map<string, Gate>;
+  beforeEach(() => {
+    resetRouterForTests();
+    log = [];
+    gates = new Map();
+  });
+
+  /** Register a method whose calls stay pending until the test settles them. */
+  function register(name: string, gated: boolean): void {
+    registerMethod(name, {
+      gated,
+      params: callParams,
+      handler: (p) => {
+        log.push(`start ${p.label}`);
+        return new Promise<unknown>((resolve, reject) => {
+          gates.set(p.label, {
+            resolve: () => {
+              log.push(`end ${p.label}`);
+              resolve("done");
+            },
+            reject: () => {
+              log.push(`end ${p.label}`);
+              reject(new Error("boom"));
+            },
+          });
+        });
+      },
+    });
+  }
+
+  it("runs two gated calls on one tab in order", async () => {
+    register("g", true);
+    const a = route("g", { tabId: 1, label: "a" });
+    const b = route("g", { tabId: 1, label: "b" });
+    await tick();
+    expect(log).toEqual(["start a"]);
+    gates.get("a")?.resolve();
+    await a;
+    await tick();
+    expect(log).toEqual(["start a", "end a", "start b"]);
+    gates.get("b")?.resolve();
+    await b;
+  });
+
+  it("runs gated calls on two tabs in parallel", async () => {
+    register("g", true);
+    const a = route("g", { tabId: 1, label: "a" });
+    const b = route("g", { tabId: 2, label: "b" });
+    await tick();
+    expect([...log].sort()).toEqual(["start a", "start b"]);
+    gates.get("a")?.resolve();
+    gates.get("b")?.resolve();
+    await Promise.all([a, b]);
+  });
+
+  it("lets dialog.handle and capture.screenshot skip the queue", async () => {
+    register("g", true);
+    register("dialog.handle", true);
+    register("capture.screenshot", true);
+    const a = route("g", { tabId: 1, label: "a" });
+    const d = route("dialog.handle", { tabId: 1, label: "d" });
+    const s = route("capture.screenshot", { tabId: 1, label: "s" });
+    await tick();
+    expect([...log].sort()).toEqual(["start a", "start d", "start s"]);
+    for (const k of ["a", "d", "s"]) gates.get(k)?.resolve();
+    await Promise.all([a, d, s]);
+  });
+
+  it("does not block the queue after a rejected call", async () => {
+    register("g", true);
+    const a = route("g", { tabId: 1, label: "a" });
+    const b = route("g", { tabId: 1, label: "b" });
+    const aResult = a.catch((e: unknown) => e);
+    await tick();
+    gates.get("a")?.reject();
+    expect(await aResult).toMatchObject({ message: "boom" });
+    await tick();
+    expect(log).toContain("start b");
+    gates.get("b")?.resolve();
+    await expect(b).resolves.toBe("done");
+  });
+
+  it("does not block the queue after a handler throws", async () => {
+    registerMethod("t", {
+      gated: true,
+      params: tabParams,
+      handler: () => {
+        throw new Error("sync");
+      },
+    });
+    await expect(route("t", { tabId: 1 })).rejects.toThrow("sync");
+    await expect(route("t", { tabId: 1 })).rejects.toThrow("sync");
+  });
+
+  it("does not queue ungated methods", async () => {
+    register("u", false);
+    const a = route("u", { tabId: 1, label: "a" });
+    const b = route("u", { tabId: 1, label: "b" });
+    await tick();
+    expect([...log].sort()).toEqual(["start a", "start b"]);
+    gates.get("a")?.resolve();
+    gates.get("b")?.resolve();
+    await Promise.all([a, b]);
+  });
+
+  it("answers an unknown method with -32601", async () => {
+    await expect(route("nope", {})).rejects.toMatchObject({ rpcCode: -32601 });
+  });
+
+  it("answers invalid params with -32602 and the issue text", async () => {
+    registerMethod("t", { gated: false, params: tabParams, handler: () => Promise.resolve(1) });
+    const err = (await route("t", { tabId: "x" }).catch((e: unknown) => e)) as RouterError;
+    expect(err).toBeInstanceOf(RouterError);
+    expect(err.rpcCode).toBe(-32602);
+    expect(err.message).toContain("tabId");
+    expect(err.message).toContain("expected number");
+  });
+});

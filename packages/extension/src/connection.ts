@@ -309,13 +309,20 @@ async function onRequest(
     try {
       reply = { jsonrpc: "2.0", id, result: (await handler(method, params)) ?? null };
     } catch (err) {
-      const code = ErrorCodeSchema.safeParse((err as { code?: unknown } | null)?.code);
-      reply = failure(
-        id,
-        JSONRPC_ERRORS.APPLICATION,
-        err instanceof Error ? err.message : String(err),
-        code.success ? code.data : "INTERNAL",
-      );
+      const message = err instanceof Error ? err.message : String(err);
+      const e = err as { rpcCode?: unknown; errorCode?: unknown; code?: unknown } | null;
+      if (typeof e?.rpcCode === "number") {
+        const named = ErrorCodeSchema.safeParse(e.errorCode);
+        reply = failure(id, e.rpcCode, message, named.success ? named.data : undefined);
+      } else {
+        const code = ErrorCodeSchema.safeParse(e?.code);
+        reply = failure(
+          id,
+          JSONRPC_ERRORS.APPLICATION,
+          message,
+          code.success ? code.data : "INTERNAL",
+        );
+      }
     }
   }
   if (current?.id === socketId) send(ws, reply);

@@ -10,6 +10,7 @@ import {
   resetConnectionForTests,
   setRequestHandler,
 } from "../src/connection.js";
+import { RouterError } from "../src/router.js";
 import { DEFAULT_SETTINGS, handleStorageChanged } from "../src/settings.js";
 
 class FakeWebSocket {
@@ -336,6 +337,37 @@ describe("connection", () => {
       jsonrpc: "2.0",
       id: 9,
       error: { code: -32000, message: "gone", data: { code: "TAB_NOT_FOUND" } },
+    });
+  });
+
+  it("maps a RouterError and a plain error to the right Failure", async () => {
+    setSettings({});
+    const ws = await connectFully();
+    setRequestHandler((method) =>
+      method === "rpc"
+        ? Promise.reject(new RouterError(-32602, "bad params"))
+        : method === "named"
+          ? Promise.reject(new RouterError(-32000, "no tab", "TAB_NOT_FOUND"))
+          : Promise.reject(new Error("plain")),
+    );
+    ws.receive({ jsonrpc: "2.0", id: 20, method: "rpc" });
+    ws.receive({ jsonrpc: "2.0", id: 21, method: "named" });
+    ws.receive({ jsonrpc: "2.0", id: 22, method: "other" });
+    await flush();
+    expect(ws.sent).toContainEqual({
+      jsonrpc: "2.0",
+      id: 20,
+      error: { code: -32602, message: "bad params" },
+    });
+    expect(ws.sent).toContainEqual({
+      jsonrpc: "2.0",
+      id: 21,
+      error: { code: -32000, message: "no tab", data: { code: "TAB_NOT_FOUND" } },
+    });
+    expect(ws.sent).toContainEqual({
+      jsonrpc: "2.0",
+      id: 22,
+      error: { code: -32000, message: "plain", data: { code: "INTERNAL" } },
     });
   });
 

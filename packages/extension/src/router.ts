@@ -1,0 +1,92 @@
+import { JSONRPC_ERRORS, type ErrorCode } from "@local-browser-mcp/shared";
+import type { ZodType } from "zod";
+
+/** An error with an explicit JSON-RPC number. `connection.ts` maps it to a Failure. */
+export class RouterError extends Error {
+  constructor(
+    readonly rpcCode: number,
+    message: string,
+    readonly errorCode?: ErrorCode,
+  ) {
+    super(message);
+    this.name = "RouterError";
+  }
+}
+
+interface MethodDef {
+  gated: boolean;
+  params: ZodType;
+  handler: (params: unknown) => Promise<unknown>;
+}
+
+/** Methods that skip the per-tab queue, so they work while a call waits on a dialog (D-034). */
+const UNQUEUED = new Set(["dialog.handle", "capture.screenshot"]);
+
+const methods = new Map<string, MethodDef>();
+const queues = new Map<number, Promise<void>>();
+
+/** Gated methods with a `tabId` param run in the FIFO queue of that tab (D-034). */
+export function registerMethod<P>(
+  name: string,
+  def: { gated: boolean; params: ZodType<P>; handler: (params: P) => Promise<unknown> },
+): void {
+  methods.set(name, def as MethodDef);
+}
+
+function tabIdOf(params: unknown): number | undefined {
+  const id = (params as { tabId?: unknown } | null | undefined)?.tabId;
+  return typeof id === "number" ? id : undefined;
+}
+
+async function run(def: MethodDef, params: unknown): Promise<unknown> {
+  // B-032 (M3): the permission gate runs here, before the handler (TSD-04 section 6).
+  return def.handler(params);
+}
+
+function enqueue(tabId: number, task: () => Promise<unknown>): Promise<unknown> {
+  const previous = queues.get(tabId) ?? Promise.resolve();
+  const result = previous.then(task);
+  const tail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(tabId, tail);
+  void tail.then(() => {
+    if (queues.get(tabId) === tail) queues.delete(tabId);
+  });
+  return result;
+}
+
+function formatIssue(issue: { path: PropertyKey[]; message: string }): string {
+  const path = issue.path.map(String).join(".");
+  return path ? `${path}: ${issue.message}` : issue.message;
+}
+
+export function route(method: string, params: unknown): Promise<unknown> {
+  const def = methods.get(method);
+  if (!def) {
+    return Promise.reject(
+      new RouterError(JSONRPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`),
+    );
+  }
+  const parsed = def.params.safeParse(params);
+  if (!parsed.success) {
+    return Promise.reject(
+      new RouterError(
+        JSONRPC_ERRORS.INVALID_PARAMS,
+        parsed.error.issues.map(formatIssue).join("; "),
+      ),
+    );
+  }
+  const tabId = tabIdOf(parsed.data);
+  if (def.gated && tabId !== undefined && !UNQUEUED.has(method)) {
+    return enqueue(tabId, () => run(def, parsed.data));
+  }
+  return run(def, parsed.data);
+}
+
+/** Forget all methods and queues. Tests call it between cases. */
+export function resetRouterForTests(): void {
+  methods.clear();
+  queues.clear();
+}
