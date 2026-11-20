@@ -17,7 +17,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 
 | ID | Goal |
 |---|---|
-| G1 | Give Claude Code full browser capability through MCP tools: read, find, click, type, navigate, screenshot, JavaScript, console, network, recordings, macros. |
+| G1 | Give Claude Code full browser capability through MCP tools: read, find, click, type, navigate, screenshot, JavaScript, console, network, recordings, shortcuts. |
 | G2 | **100% local.** Screenshots, DOM, and commands travel only over host↔container localhost. No telemetry and no remote endpoints. |
 | G3 | Work in the **Dev Container on macOS** topology with only VS Code's port forwarding. No host-side daemons or native messaging hosts. |
 | G4 | **Clean-room** implementation. No proprietary code, branding, IDs, or endpoints. |
@@ -45,7 +45,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | S2 | "Check the checkout page at mobile width and screenshot each step." | `resize_window`, `computer` (screenshot/zoom), `gif_creator` |
 | S3 | "Find the 'Export CSV' button on this dashboard and click it." | `find`, `computer` (left_click) |
 | S4 | "Summarize the article in the agent tab." | `get_page_text` |
-| S5 | "Save that login flow as a macro, then run it against staging." | `shortcuts_save`, `shortcuts_list`, `shortcuts_execute` |
+| S5 | "Save that login flow as a shortcut, then run it against staging." | `shortcuts_save`, `shortcuts_list`, `shortcuts_execute` |
 | S6 | "Upload this screenshot to the bug tracker form." | `computer` (screenshot), `upload_image` |
 | S7 | "Plan: log in, go to settings, change the theme. These are the domains you'll need." | `update_plan` |
 | S8 | The user switches from the VS Code Claude panel to a CLI session. The CLI session's first browser tool call succeeds with no user action. | (any tool; bridge takeover) |
@@ -85,9 +85,9 @@ There are 18 MCP tool names: the spec's 16 items, with item 15 expanded to three
 | 12 | `read_console_messages` | Buffered console logs and exceptions, with filters. | P0 |
 | 13 | `read_network_requests` | Buffered requests with optional bodies, with filters. | P0 |
 | 14 | `gif_creator` | Record frames after `computer` actions and export a GIF. | P1 |
-| 15a | `shortcuts_list` | List saved macros. | P1 |
-| 15b | `shortcuts_execute` | Run a saved macro with parameters. | P1 |
-| 15c | `shortcuts_save` | Create, update, or delete a macro. | P1 |
+| 15a | `shortcuts_list` | List saved shortcuts. | P1 |
+| 15b | `shortcuts_execute` | Run a saved shortcut with parameters. | P1 |
+| 15c | `shortcuts_save` | Create, update, or delete a shortcut. | P1 |
 | 16 | `update_plan` | Declare a plan and the domains it needs. Shows the plan in the popup and reports blocked domains. | P1 |
 
 P0 = required for the MVP milestone. P1 = required for v1.0.
@@ -98,7 +98,7 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 |---|---|---|
 | FR-P1 | Tools act only on MCP tabs: tabs in the `"MCP Agent"` group, and tabs opened from them (D-030). Other tab ids get `TAB_NOT_IN_GROUP`. The popup toggle "Allow any tab" (off by default) lifts this. | P0 |
 | FR-P1a | The MCP group lives in a dedicated agent window that the extension opens. Agent actions never change the user's other windows (D-024). | P0 |
-| FR-P2 | Domain allowlist with modes `all` and `allowlist`. The default is `allowlist` with `localhost` and `127.0.0.1` (D-031). In `allowlist` mode, page loads of other hosts in MCP tabs are blocked at the network layer, including link clicks, redirects, and script navigation. Tools on a tab with a blocked URL, and `navigate` to a blocked URL, fail with `DOMAIN_NOT_ALLOWED` (D-023). | P1 |
+| FR-P2 | Domain allowlist with modes `all` and `allowlist`. The default is `allowlist` with `localhost` and `127.0.0.1` (D-031). In `allowlist` mode, page loads of other hosts in MCP tabs are blocked at the network layer, including link clicks, redirects, and script navigation. Iframes and subresources are not blocked. Over-broad patterns (`com`, `github.io`) are rejected. Tools on a tab with a blocked URL, and `navigate` to a blocked URL, fail with `DOMAIN_NOT_ALLOWED` (D-032). | P1 |
 | FR-P3 | `update_plan` grants nothing. It shows the plan in the popup, reports which declared domains are blocked, and lets the user approve them there with one click, which adds them to the allowlist. | P1 |
 
 ### 6.4 Extension UI
@@ -150,7 +150,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 | (unspecified) window | Dedicated agent window | D-024 |
 | CDP only for `key` | CDP for all input | D-007 |
 | (unspecified) multi-session | Take over on use | D-008 |
-| (unspecified) allowlist semantics | Enforced at the network layer; default `allowlist` with localhost. `update_plan` reports. | D-023, D-031 |
+| (unspecified) allowlist semantics | Page loads enforced at the network layer; default `allowlist` with localhost. `update_plan` reports. | D-031, D-032 |
 | npm workspaces | Kept (pnpm considered) | D-010 |
 
 ## 10. Known platform realities

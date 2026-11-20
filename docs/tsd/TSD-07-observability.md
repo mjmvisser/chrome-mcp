@@ -84,7 +84,7 @@ Output line: `<METHOD> <status or ERR> <resourceType> <duration>ms <size> <url>`
 
 ### 3.4 Network idle (used by `navigate`)
 
-`observe.ts` keeps an in-flight count per tab: +1 on `requestWillBeSent` (not redirects), -1 on `loadingFinished` or `loadingFailed`. TSD-04 section 9 uses it for `networkidle`. WebSocket and EventSource connections are excluded, because they never finish.
+`observe.ts` keeps an in-flight count per tab: +1 on `requestWillBeSent` (not redirects), -1 on `loadingFinished` or `loadingFailed`. TSD-04 section 10 uses it for `networkidle`. WebSocket and EventSource connections are excluded, because they never finish.
 
 ## 4. Limits
 
@@ -110,3 +110,4 @@ Output line: `<METHOD> <status or ERR> <resourceType> <duration>ms <size> <url>`
 | OB-8 | `%s`/`%d` format strings and `%c` removal | Unit |
 | OB-9 | 1500 logs: 1000 kept, `dropped: 500` | Unit |
 | OB-10 | `navigate { waitUntil: "networkidle" }` on a page with a 1 s delayed fetch waits for that fetch | E2E |
+| OB-11 | `Runtime.enable` replays messages already in the buffer: no duplicates (dedupe by `executionContextId` and `timestamp`) | Unit |

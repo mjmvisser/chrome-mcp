@@ -40,7 +40,7 @@ The logger never prints the `Sec-WebSocket-Protocol` or `Authorization` header v
 
 ### 2.3 Application handshake
 
-After the socket opens, the extension sends `hello`. The server ignores all other extension messages until `hello` succeeds.
+After the socket opens, the extension sends `hello`. The extension stores `imageTier` from the result in `chrome.storage.session` and uses it for all coordinate conversion (TSD-06 section 1). The server ignores all other extension messages until `hello` succeeds.
 
 ```jsonc
 // extension → server
@@ -49,10 +49,11 @@ After the socket opens, the extension sends `hello`. The server ignores all othe
   "chromeVersion":"131.0.6778.86","platform":"mac"}}
 // server → extension
 {"jsonrpc":"2.0","id":1,"result":{
-  "protocolVersion":1,"serverVersion":"0.1.0","sessionLabel":"chrome-mcp#4127"}}
+  "protocolVersion":1,"serverVersion":"0.1.0","sessionLabel":"claude-code chrome-mcp#4127",
+  "imageTier":"standard"}}
 ```
 
-If the major protocol versions differ, the server closes the socket with 4002. The popup shows "Protocol mismatch: rebuild the extension or the server". Tool calls fail with `PROTOCOL_MISMATCH` until a compatible extension connects.
+If the protocol versions differ, the server closes the socket with 4002. The popup shows "Protocol mismatch: rebuild the extension or the server". Tool calls fail with `PROTOCOL_MISMATCH` until a compatible extension connects.
 
 ## 3. Message envelopes
 
@@ -120,7 +121,7 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `network.read` | yes | `tabId`, `urlPattern?`, `limit`, `clear`, `includeBodies`, `maxBodyBytes` | `requests[]`, `dropped`, `captureSince` | 20 s |
 | `shortcuts.list` | no | none | `shortcuts[]` (summary) | 5 s |
 | `shortcuts.get` | no | `id` | `shortcut` | 5 s |
-| `shortcuts.save` | no | `shortcut` or `{id, delete: true}` | `id` | 5 s |
+| `shortcuts.save` | no | `shortcut` or `{id, delete: true}` (the server translates the tool's `deleteId`) | `id` | 5 s |
 | `plan.set` | no | `plan` | `blockedDomains[]` | 5 s |
 
 Field-level schemas live in `packages/shared/src/methods.ts`. Tool-level semantics are in [TSD-02](TSD-02-tool-catalog.md).
@@ -182,6 +183,7 @@ owner ── receives bridge.release ──► reply, close extension socket 400
 - On socket close, all pending requests reject with `NOT_CONNECTED` (or `BRIDGE_TAKEN_OVER` for 4001).
 - A tool call made while the extension is disconnected waits up to the connect grace period, then fails with `NOT_CONNECTED`.
 - Requests are not retried automatically. Input actions are not idempotent.
+- The extension runs gated requests for one tab in arrival order (D-034, TSD-04 section 2). The server may send requests for one tab in parallel.
 
 ## 10. Test cases
 
@@ -200,3 +202,5 @@ owner ── receives bridge.release ──► reply, close extension socket 400
 | BP-11 | Client offers `lbm-token.<token>` first, then `local-browser-mcp.v1`. Token contains `-` and `_`. | Open. Selected protocol is `local-browser-mcp.v1`, never the token. |
 | BP-12 | Session label of 300 bytes, takeover | Close reason is at most 123 bytes. Extension parses it. |
 | BP-13 | Three servers, two call tools at the same moment | Both calls finish. One may get `BRIDGE_TAKEN_OVER`. Neither gets `PORT_IN_USE`. |
+| BP-14 | Server B with a different token calls a tool while A holds the port | B's call fails with `TOKEN_MISMATCH`. A keeps the extension. |
+| BP-15 | Fake extension sends `hello` with `protocolVersion: 2` | Socket closes with 4002. A tool call returns `PROTOCOL_MISMATCH`. |

@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D-006, D-016, D-023, D-024, D-026, D-030, D-031
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034
 
 ## 1. Manifest
 
@@ -29,7 +29,7 @@ Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D
 | `storage` | Settings, shortcuts, session state |
 | `alarms` | Wake the worker every 30 s |
 | `webNavigation` | Wait for `DOMContentLoaded` and `load` |
-| `declarativeNetRequest` | Allowlist enforcement for MCP tabs (D-023) |
+| `declarativeNetRequest` | Allowlist enforcement for MCP tabs (D-032) |
 | `<all_urls>` | `captureVisibleTab`, script injection, and network rules on any page the agent opens |
 
 There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension ids depend on the folder path, so the server does not pin the id by default.
@@ -40,7 +40,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 |---|---|
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
 | `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). |
-| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Apply the permission gate. |
+| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). Apply the permission gate. |
 | `badge.ts` | Badge text and color. |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
@@ -65,6 +65,7 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 | any other | `OFF` | `#cf222e` (red) | `Not connected: <last error or "waiting for server">` |
 
 - `boot()` reads settings. If a token is set, it connects.
+- Only one socket or connect attempt exists at a time. `connection.ts` gives each socket an id and ignores events from sockets that are no longer current. An alarm and a backoff timer that fire together cannot open two sockets, so the server never sends 4003 to the extension's own older socket.
 - If no token is set, the badge is `OFF` and the tooltip says "Paste the token in the popup".
 - The connection state and last error are mirrored to `chrome.storage.session`, so the popup can read them while the worker sleeps.
 - On `hello` from a session label different from the last one, the extension clears the stored plan.
@@ -72,7 +73,7 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 ### 3.1 Keep-alive
 
 - `chrome.alarms.create("lbm-keepalive", { periodInMinutes: 0.5 })` at install and startup.
-- Alarm handler: if disconnected, connect now, unless the last close was 4002 or 4003 (TSD-01 section 6). If connected, do nothing.
+- Alarm handler: if disconnected, connect now, unless the last close was 4003 (TSD-01 section 6). After 4002 the alarm retries, so a rebuilt server or extension reconnects without user action. If connected, do nothing.
 
 ## 4. Settings
 
@@ -100,7 +101,7 @@ A change to `port` or `token` closes the socket and reconnects at once. A change
 
 - `ensureAgent()`:
   1. If `agentWindowId` and `groupId` from `storage.session` still exist, return them.
-  2. Else look for a group titled `"MCP Agent"` in any window. If found, adopt its window as the agent window.
+  2. Else look for a group titled `"MCP Agent"` in any window. Adopt that window as the agent window only if every tab in it belongs to the group. Otherwise ignore the group, so a user window is never adopted.
   3. Else `chrome.windows.create({ url: "about:blank", type: "normal", focused: false, width: 1280, height: 800 })`. Group its tab with `chrome.tabs.group`, then `chrome.tabGroups.update(gid, { title: "MCP Agent", color: "orange" })`.
 - `tabs.create` opens tabs with `windowId: agentWindowId` and groups them at once.
 - If the user closes the agent window, the group is gone. The next `createIfEmpty` or `tabs_create_mcp` opens a new agent window.
@@ -115,6 +116,8 @@ A tab is an MCP tab if one of these is true:
 
 `chrome.tabs.onRemoved` removes ids from `popupTabIds`. Every change to the MCP tab set updates the network rules (6.3).
 
+A new tab from the opener rule can start loading before its id is in the rules. On `webNavigation.onCommitted` (main frame) in an MCP tab, in `allowlist` mode, if the host is not allowed, the extension calls `chrome.tabs.update(tabId, { url: "blocked.html?host=<host>" })`. The extension page `blocked.html` names the host and tells the user to approve it in the popup. Gated calls on that tab return `DOMAIN_NOT_ALLOWED` with the host (D-032).
+
 ## 6. Permission gate
 
 Order of checks for each gated method:
@@ -122,7 +125,7 @@ Order of checks for each gated method:
 1. `tabId` exists, else `TAB_NOT_FOUND`.
 2. Tab is an MCP tab, or `allowAnyTab` is true, else `TAB_NOT_IN_GROUP`.
 3. Tab URL is not restricted, else `RESTRICTED_URL`.
-4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` always passes.
+4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank`, `file://` (when file access is on), and the extension's own `blocked.html` always pass.
 5. For `tabs.navigate` and `tabs.create`, step 4 also applies to the target URL before navigation.
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
 7. If the debugger is not attached to the tab, attach it (D-026).
@@ -144,17 +147,29 @@ Matcher in `shared/allowlist.ts`.
 
 Hostnames are compared after lowercasing and IDNA conversion (`new URL().hostname`). The pattern `localhost` matches `*.localhost` by the first rule.
 
-### 6.3 Network rules (D-023)
+Grammar: `["*."] host [":" port]`, where `host` is a DNS name or an IPv4 address. No scheme, path, or other wildcard. IPv6 literals and IP ranges are not supported in v1.
+
+Validation (D-032), applied when the user adds a pattern and when the popup approves plan domains:
+
+- Reject a pattern that does not match the grammar.
+- Reject a single-label host other than `localhost`.
+- Reject a host (after removing `*.`) that equals an entry in the built-in public-suffix list in `shared/allowlist.ts`.
+- The popup shows the reason for a rejection next to the input.
+
+### 6.3 Network rules (D-032)
 
 In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session rules:
 
 | Rule | Priority | Action | Condition |
 |---|---|---|---|
-| Block | 1 | `block` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`, `sub_frame` |
-| Allow, one per pattern | 2 | `allow` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`, `sub_frame`; `regexFilter` compiled from the pattern by `shared/allowlist.ts` |
+| Block | 1 | `block` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame` |
+| Allow, one per pattern | 2 | `allow` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`; `regexFilter` (RE2 syntax, under 2 KB) compiled from the pattern by `shared/allowlist.ts` |
 
 - With "Allow any tab" on, the rules apply to MCP tabs only. Other tabs are checked by step 4 of the gate only.
 - In `all` mode there are no rules.
+- While the MCP tab set is empty, there are no rules. Chrome rejects an empty `tabIds` list.
+- Iframes and subresources are not blocked (D-032).
+- Chrome allows at most 1000 regex rules, so the allowlist is limited to 900 patterns.
 - Rules are replaced as one `updateSessionRules` call (remove all, add all), so there is no gap.
 - A blocked load shows `net::ERR_BLOCKED_BY_CLIENT`. `navigation.ts` maps it to `DOMAIN_NOT_ALLOWED`.
 - The regex compiler is unit tested against the matcher, so both give the same answer for the same URL (EX-9).
@@ -227,8 +242,8 @@ Plain TypeScript and CSS. No framework, no remote resources. Width 360 px.
 | Status | Colored dot, state text, port, owner session label, server version, last error |
 | Connection | Port input; token input (password field) with Show and Paste; Save and reconnect button |
 | Token help | "Run `npm run token` in the Dev Container and paste the result." A Generate button makes a token and shows the command that writes it to `.local-browser-mcp/token`, for users who prefer to start from the browser. |
-| Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons; add-domain input; "Allow any tab" toggle |
-| Plan | Plan title and step checklist (read only); blocked domains with "Approve" (adds them to the allowlist) |
+| Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons and the effective scope of each pattern ("example.com and all subdomains"); add-domain input with validation messages; "Allow any tab" toggle |
+| Plan | Plan title and step checklist (read only); blocked domains with their effective scope and "Approve" (adds them to the allowlist). Domains that fail validation are shown as rejected, with no Approve button. |
 | Footer | Link to the options page (shortcuts) |
 
 Token generation: 32 bytes from `crypto.getRandomValues`, base64url without padding.
@@ -255,13 +270,23 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-8 | `onDetach` with `canceled_by_user`: next call returns `DEBUGGER_DETACHED`, the call after it attaches again | Unit |
 | EX-9 | Regex compiler and matcher agree on 200 generated URLs per pattern type | Unit |
 | EX-10 | Allowlist mode: a click on a link to a blocked host, a 302 redirect to a blocked host, and `javascript_tool` setting `location` all leave the tab on the allowed page or an error page; the next call returns `DOMAIN_NOT_ALLOWED` | E2E |
-| EX-11 | `window.open` with features from an MCP tab: the popup tab is an MCP tab, and the network rules apply to it | E2E |
+| EX-11 | `window.open` with features from an MCP tab: the popup tab is an MCP tab. If its first URL is a blocked host, the tab ends on `blocked.html?host=<host>` within 1 s, and a gated call returns `DOMAIN_NOT_ALLOWED`. | E2E |
 | EX-12 | Fresh install: settings are `allowlist` with `localhost` and `127.0.0.1` | E2E |
 | EX-13 | `hello` from a new session label clears the plan in the popup | E2E |
 | EX-14 | Content script after an extension reload: new build replaces the old guard, messages work | E2E |
+| EX-15 | Close 4002: alarm reconnects. Close 4003: alarm does not reconnect; a popup action does. | Unit (mocked socket and alarms) |
+| EX-16 | Alarm and backoff timer fire in the same tick: one socket only | Unit |
+| EX-17 | Empty MCP tab set: no rules installed; first MCP tab: rules installed with its id | Unit |
+| EX-18 | A user window with a group titled "MCP Agent" plus other tabs is not adopted; a new agent window opens | E2E |
+| EX-19 | Pattern validation: `com`, `co.uk`, `github.io`, `foo` rejected; `localhost`, `example.com`, `*.example.com`, `app.github.io`, `localhost:3000` accepted | Unit |
+| EX-20 | Allowlist mode: an allowed fixture page with a cross-origin iframe from a blocked host still loads the iframe | E2E |
+| EX-21 | `detachAll` after 60 s without the bridge | Unit (fake timers) |
+| EX-22 | Attach refused: returns `DEBUGGER_ATTACH_FAILED` | Unit (mocked `chrome.debugger`) |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
-| NV-1 | `navigate` to a fixture URL with each `waitUntil`; output has the final URL and title | E2E |
+| NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |
 | NV-3 | Hash change completes without a full load | E2E |
 | NV-4 | `javascript:alert(1)` and `data:` URLs return `INVALID_ARGUMENT` | E2E |
+| NV-5 | Allowlist mode: the gate passes a `file://` URL when file access is on, and returns `RESTRICTED_URL` when it is off | Unit (Playwright cannot turn on file access) |
+| NV-6 | `onTabReplaced` during `navigate`: the result has the new tab id, and the new tab is an MCP tab | Unit (mocked events) |
 | RW-1 | `resize_window` 800 × 600: window size matches; output gives the viewport size | E2E |

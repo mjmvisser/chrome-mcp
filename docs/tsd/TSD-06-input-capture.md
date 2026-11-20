@@ -26,7 +26,7 @@ function scaleFor(cssW: number, cssH: number, tier: Tier): number {
 }
 ```
 
-- The server sends the tier (`LOCAL_BROWSER_MCP_IMAGE_TIER`) with each `capture.screenshot` request. The extension keeps the last tier it received and uses it to convert coordinates for input calls.
+- The server sends the tier (`LOCAL_BROWSER_MCP_IMAGE_TIER`) in the `hello` result. The extension stores it in `chrome.storage.session` and uses it for screenshots, coordinate conversion, and the boxes in `find` and `read_page`, also before the first screenshot.
 - `s` is a pure function of the viewport and the tier, so no per-tab state is stored. If the viewport changes between a screenshot and a click, the click uses the new scale, which matches what a new screenshot would show.
 - Agent to CSS: `(x × s, y × s)`. CSS to agent (boxes in `find`, `read_page` header): divide by `s` and round.
 - Effective device ratio `r = bitmap.width / innerWidth`. This includes page zoom and the Retina factor.
@@ -66,12 +66,13 @@ CDP `Input.dispatchMouseEvent` with `x`, `y` in CSS px. Modifier bitmask: Alt 1,
 - Modifier aliases: `cmd`, `command`, `meta`, `super`, `win` → Meta; `ctrl`, `control` → Control; `alt`, `option`, `opt` → Alt; `shift` → Shift.
 - Key aliases: `Return` → Enter, `Esc` → Escape, `Del` → Delete, `Up`/`Down`/`Left`/`Right` → `Arrow*`, `PgUp`/`PgDn` → `PageUp`/`PageDown`.
 - Each key maps to `{ key, code, windowsVirtualKeyCode, text?, shiftText? }`. The table covers letters, digits, US punctuation, `F1`-`F12`, navigation keys, editing keys, and `Space`. `shiftText` gives the US shifted character (`1` → `!`, `/` → `?`), and `key` takes that value when Shift is held.
+- `text` is set for every key that produces input: printable characters, `Space` (`" "`), and `Enter` and `NumpadEnter` (`"\r"`). Chrome needs `text: "\r"` on Enter to submit a form or insert a newline.
 - An unknown key returns `INVALID_ARGUMENT` with the closest known name.
 
 ### 3.2 Dispatch
 
 1. For each modifier in order: `rawKeyDown` with the modifier bitmask so far.
-2. Main key: `keyDown` with `text` (or `shiftText`) if the key is printable and neither Ctrl nor Meta is held; else `rawKeyDown` without text. Then `keyUp`.
+2. Main key: `keyDown` with `text` (or `shiftText`) if the key table gives a text and neither Ctrl nor Meta is held; else `rawKeyDown` without text. Then `keyUp`.
 3. Release modifiers in reverse order with `keyUp`.
 
 ### 3.3 macOS editing commands
@@ -126,7 +127,7 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 3. If the window is minimized, return `WINDOW_MINIMIZED`.
 4. Wait for the capture throttle (5.3).
 5. `chrome.tabs.captureVisibleTab(windowId, { format, quality })` gives a data URL in device px.
-6. Viewport: `chrome.scripting.executeScript({ func: () => [innerWidth, innerHeight] })`. This needs no content script.
+6. Viewport: `chrome.tabs.get(tabId)` gives `width` and `height`, and `chrome.tabs.getZoom(tabId)` gives the page zoom. CSS viewport = tab size ÷ zoom. These calls do not use the renderer, so they work while a dialog blocks the page. IN-20 checks the result against `innerWidth`/`innerHeight`.
 7. Decode the data URL with `atob` into a `Blob` (not `fetch`, which the privacy lint rule bans). `createImageBitmap` from it.
 8. Target size = viewport ÷ `s` (section 1), rounded.
 9. Draw to an `OffscreenCanvas` with `imageSmoothingQuality = "high"`. `convertToBlob({ type, quality: quality / 100 })`.
@@ -146,7 +147,7 @@ The bridge method also accepts `maxEdge` instead of `tier`. The GIF recorder use
 
 ### 5.3 Capture throttle
 
-Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (2; not verified, IN-13 checks it). One global FIFO queue keeps 550 ms between calls. The open WebSocket keeps the worker alive while requests wait. Timers alone do not.
+Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (2). One global FIFO queue keeps 550 ms between calls. The open WebSocket keeps the worker alive while requests wait. Timers alone do not.
 
 ## 6. `javascript_tool` (D-012)
 
@@ -166,7 +167,7 @@ Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` 
 Notes:
 
 - This flow evaluates the code once. A second evaluation to get a different serialization would repeat side effects.
-- The CDP `timeout` probably limits only synchronous execution, not the wait for a promise (not verified). The bridge timeout (`timeoutMs` + 2 s) is the real limit. After it fires, the late CDP result is dropped.
+- The CDP `timeout` probably limits only synchronous execution, not the wait for a promise (not verified; IN-18 checks it). The bridge timeout (`timeoutMs` + 2 s) is the real limit. When the extension-side timer for `js.evaluate` fires, it calls `Runtime.terminateExecution` so a busy loop does not block the tab, and drops the late CDP result.
 - A dialog opened by the code (`alert(1)`) resolves the call with `dialog` set.
 
 ## 7. Dialog answer
@@ -193,7 +194,7 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-2 | macOS command table lookup with and without shift | Unit |
 | IN-3 | Click by ref on a button: fixture counter goes up by 1, and `event.isTrusted` is true | E2E |
 | IN-4 | `double_click` selects a word. `triple_click` selects a paragraph. `right_click` fires `contextmenu`. `hover` fires `mouseenter`. Modifier `shift` on click sets `event.shiftKey`. | E2E |
-| IN-5 | `scaleFor` table: 1280 × 800, 1512 × 900, 1920 × 1080, 3000 × 2000 for both tiers. Each result fits both limits, and `s × 0.999` does not. | Unit |
+| IN-5 | `scaleFor` table: 1280 × 800, 1512 × 900, 1920 × 1080, 3000 × 2000 for both tiers. Each result fits both limits. When `s > 1`, `s × 0.999` does not fit. | Unit |
 | IN-6 | Viewport 1920 × 1080: the screenshot size equals `scaleFor` output. A click at a known screenshot point hits the expected element. | E2E |
 | IN-7 | Chromium launched with `--force-device-scale-factor=2` and `viewport: null`: screenshot size equals the viewport CSS size (scale 1 at 1280 × 800). `zoom` on a 100 × 50 region returns 200 × 100. | E2E |
 | IN-8 | `left_click_drag` on an HTML5 drag-and-drop fixture moves the item (`mode: dnd`). On a pointer-events slider, it moves the slider (`mode: mouse`). | E2E |
@@ -204,10 +205,13 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-13 | Five screenshots in a row do not hit the Chrome rate limit error | E2E |
 | IN-14 | `javascript_tool` with `throw new Error("x")` returns `isError` with the message and a stack | E2E |
 | IN-15 | `key` `Enter` submits a form; `Tab` moves focus; `Escape` closes a fixture modal | E2E |
-| IN-16 | `scroll` down 3 ticks changes `scrollY` by 300; `scroll` on an inner panel scrolls only that panel; `scroll_to` brings an offscreen ref into the viewport | E2E |
+| IN-16 | `scroll` down 3 ticks changes `scrollY` by 300; `scroll` on an inner panel scrolls only that panel; `scroll_to` brings an offscreen ref into the viewport. The fixture sets `scroll-behavior: auto`, and the test polls until `scrollY` is stable. | E2E |
 | IN-17 | `wait` with `duration: 1` takes 1 s ± 100 ms; `duration: 40` takes 30 s | Unit (fake timers) |
-| DL-1 | Click a button that calls `confirm()`: the call returns `Dialog open: confirm`. `form_input` on the tab returns `DIALOG_OPEN`. `handle_dialog accept: true` closes it, and the page sees `true`. | E2E |
+| DL-1 | Click a button that calls `confirm()`: the call returns `Dialog open: confirm`. A `screenshot` works while the dialog is open. `form_input` on the tab returns `DIALOG_OPEN`. `handle_dialog accept: true` closes it, and the page sees `true`. | E2E |
 | DL-2 | `prompt()` answered with `text: "abc"`: the page receives `abc` | E2E |
 | DL-3 | `navigate` away from a page with a `beforeunload` handler: the call returns the dialog; `handle_dialog accept: true` completes the navigation | E2E |
 | DL-4 | Trusted click on a file input: no native chooser opens; the output says to use `upload_image` | E2E |
 | DL-5 | `upload_image` with a host `path` and no file access returns `FILE_ACCESS_REQUIRED` | E2E |
+| IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works | E2E |
+| IN-19 | Agent window minimized: `screenshot` returns `WINDOW_MINIMIZED` | E2E |
+| IN-20 | Viewport from `chrome.tabs.get` ÷ zoom equals `innerWidth` × `innerHeight` (±1 px) at zoom 100% and 125% | E2E |

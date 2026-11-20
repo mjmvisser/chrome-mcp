@@ -5,7 +5,7 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 ## 1. Execution context
 
 - Isolated world, top frame only (`frameIds: [0]`). Same-origin and cross-origin iframes are out of scope for v1 (backlog B-901).
-- Injected on demand (TSD-04 section 8). One instance per document. A navigation destroys it and its refs.
+- Injected on demand (TSD-04 section 9). One instance per document. A navigation destroys it and its refs.
 - Bundled as an IIFE with `dom-accessibility-api` and `@mozilla/readability`.
 
 ## 2. Operations
@@ -47,7 +47,12 @@ function resolve(ref: string): Element // REF_NOT_FOUND if unknown, collected, o
 - Root: `document.body`, or the element for `ref_id`.
 - Depth-first, in document order. Enter open shadow roots (`el.shadowRoot`) before light-DOM children, and follow `slot.assignedElements()`.
 - Skip `script`, `style`, `noscript`, `template`, `head`, `meta`, `link`.
-- Visibility: skip an element and its subtree if `!el.checkVisibility({ checkVisibilityCSS: true })`, or `aria-hidden="true"`, or `inert`. **Exception:** keep `input[type=file]` even when hidden, and mark it `hidden`, because most file inputs are visually hidden.
+- Visibility rules, per element:
+  - `display: contents` (including `<slot>` by default): the element has no box of its own. Treat it as transparent: emit no line for it, and always walk its children.
+  - `display: none`, `aria-hidden="true"`, or `inert`: skip the element and its subtree. Their descendants cannot be visible.
+  - `visibility: hidden` or `collapse`: skip the element's own line, but walk its children, because a child can set `visibility: visible`.
+  - Otherwise the element is visible if `el.checkVisibility({ checkVisibilityCSS: true })` is true and its box has a non-zero size.
+- **File inputs:** most file inputs are visually hidden, often inside a hidden wrapper. After the walk, a separate `querySelectorAll('input[type=file]')` pass (including open shadow roots) adds every file input that the walk did not emit. Each one is listed under the root with the `hidden` flag.
 - Stop at 20000 visited elements. Mark the output truncated.
 
 ### 4.2 Inclusion
@@ -196,3 +201,4 @@ Unit tests run with Vitest and happy-dom. Visibility checks need a layout engine
 | CS-12 | `find "email field"` on the login fixture returns the email textbox first, with a box that matches its screen position in screenshot px | E2E |
 | CS-13 | `read_page` with `filter: "all"`, `depth: 2`, and `ref_id` on the login fixture | E2E |
 | CS-14 | Hit test inside an open shadow root names the inner button, with no "covered by" warning | E2E |
+| CS-15 | Tree builder: slotted content inside `<slot>`, children of a `display: contents` wrapper, and a `visibility: visible` child of a `visibility: hidden` parent all appear; a file input inside a `display: none` wrapper appears with `hidden` | Unit |

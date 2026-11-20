@@ -29,7 +29,7 @@ Rules:
 | D-020 | 2026-11-20 | Screenshot activates the target tab | Superseded by D-024 |
 | D-021 | 2026-11-20 | Token from a gitignored file, env override | Accepted |
 | D-022 | 2026-11-20 | MCP SDK v2 with zod v4 | Accepted |
-| D-023 | 2026-11-20 | Allowlist enforced at the network layer | Accepted |
+| D-023 | 2026-11-20 | Allowlist enforced at the network layer | Superseded by D-032 |
 | D-024 | 2026-11-20 | Dedicated agent window | Accepted |
 | D-025 | 2026-11-20 | Screenshot size fits the standard image tier | Accepted |
 | D-026 | 2026-11-20 | Dialogs reported to the agent; file chooser intercepted | Accepted |
@@ -38,6 +38,9 @@ Rules:
 | D-029 | 2026-11-20 | Node 22 as the minimum | Proposed |
 | D-030 | 2026-11-20 | Tabs opened by MCP tabs count as MCP tabs | Proposed |
 | D-031 | 2026-11-20 | Default allowlist mode is `allowlist`, seeded with localhost | Accepted |
+| D-032 | 2026-11-20 | Allowlist: page loads only, popup fallback, validated patterns | Accepted |
+| D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Proposed |
+| D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Proposed |
 
 ---
 
@@ -45,7 +48,7 @@ Rules:
 
 - **Decision:** The bridge listens on port 18765 by default. `LOCAL_BROWSER_MCP_PORT` and the popup port setting change it.
 - **Alternatives:** 9229 (original spec value); 9339.
-- **Reason:** 9229 is the Node.js `--inspect` default port. VS Code's JavaScript debugger auto-attaches to it. The spec author chose 9229 arbitrarily.
+- **Reason:** 9229 is the Node.js `--inspect` default port, so any `node --inspect` process in the container would conflict with the bridge. The spec author chose 9229 arbitrarily.
 
 ## D-002: Bind to 127.0.0.1 by default
 
@@ -127,7 +130,7 @@ Rules:
 
 ## D-014: GIF frames stored and encoded in the server
 
-- **Decision:** The server stores recording frames (JPEG) in memory. On export, it decodes them with `jpeg-js`, encodes with `gifenc`, and writes the file to `LOCAL_BROWSER_MCP_OUTPUT_DIR`.
+- **Decision:** The server stores recording frames (JPEG) in memory. On export, it decodes them with `jpeg-js`, encodes with `gifenc`, and writes the file to `<data dir>/recordings/` (`LOCAL_BROWSER_MCP_DATA_DIR`).
 - **Alternatives:** Store frames and encode in the service worker.
 - **Reason:** The service worker can stop at any time and lose frames. Frames already reach the server as screenshots. The output file is needed in the container, and the default output directory is in the bind-mounted workspace, so the user can also open it on macOS.
 
@@ -187,6 +190,9 @@ Rules:
 
 ## D-023: Allowlist enforced at the network layer
 
+**Superseded by D-032.** Blocking `sub_frame` broke third-party iframes on allowed sites, popup first loads escaped the rules, and patterns were not validated.
+
+
 - **Decision:** In `allowlist` mode, the extension adds `chrome.declarativeNetRequest` session rules for the MCP tabs: one rule blocks `main_frame` and `sub_frame` requests, and one higher-priority allow rule per allowlist pattern. The rules are updated when MCP tabs are added or removed, and when the allowlist changes. Tool-level checks (D-009) stay, so the agent gets a clear `DOMAIN_NOT_ALLOWED` error. `update_plan` still grants nothing. It shows the plan and the blocked domains, and the user approves domains in the popup.
 - **Alternatives:** Tool-level checks only, with the limit documented.
 - **Reason:** Tool-level checks miss link clicks, redirects, `window.open`, and `location` changes from `javascript_tool`. Network rules catch all page loads in MCP tabs. Subresources (scripts, images, `fetch`) are not blocked, because sites load them from CDNs. The SDD threat model lists this as a remaining risk.
@@ -238,4 +244,26 @@ Rules:
 - **Decision:** A fresh install uses mode `allowlist` with the patterns `localhost` and `127.0.0.1`. The `localhost` pattern also matches `*.localhost` (TSD-04 section 6.2). Other sites fail with `DOMAIN_NOT_ALLOWED` until the user approves them in the popup, directly or from the blocked domains of an `update_plan`.
 - **Alternatives:** Mode `all` (D-019); `allowlist` with an empty list.
 - **Reason:** With network-layer enforcement (D-023) the allowlist is a real control. Page content can try to steer the agent (prompt injection) while the user is signed in to real sites. The main use is local development, which the seed covers. An empty list would make every first task fail.
+
+## D-032: Allowlist: page loads only, popup fallback, validated patterns
+
+- **Decision:** In `allowlist` mode:
+  - `declarativeNetRequest` session rules for the MCP tabs block `main_frame` requests to hosts that are not allowed. One block rule, plus one higher-priority allow rule per pattern. Iframes (`sub_frame`) and subresources are not blocked. While the MCP tab set is empty, no rules are installed (Chrome rejects an empty `tabIds` list).
+  - A new MCP tab (opener rule, D-030) can start loading before its id is in the rules. On `webNavigation.onCommitted` in such a tab, if the host is not allowed, the extension navigates it to the extension page `blocked.html?host=<host>`. The agent gets `DOMAIN_NOT_ALLOWED`.
+  - Patterns are validated in `shared/allowlist.ts` before they are saved or approved. A pattern is rejected if it has one label (except `localhost`), or if it equals an entry in a built-in list of common public suffixes (`com`, `net`, `org`, `io`, `dev`, `app`, `co.uk`, `com.au`, `github.io`, `vercel.app`, `netlify.app`, `pages.dev`, `herokuapp.com`, `azurewebsites.net`, `cloudfront.net`, `appspot.com`, and country codes). The popup shows the effective scope next to each pattern ("example.com and all subdomains") before Approve.
+  - Tool-level checks stay, so the agent gets clear errors. `update_plan` still grants nothing.
+- **Alternatives:** Also block `sub_frame` (D-023); close blocked popups instead of replacing the page; the full Public Suffix List (about 200 KB, needs updates); a two-label minimum only.
+- **Reason:** Third-party iframes (payment, CAPTCHA, sign-in, video) are part of many allowed sites. `fetch` and images can already reach any host, so blocking iframes adds little security. Replacing a blocked popup page keeps the tab, so an OAuth flow can continue after the user approves the host. A short built-in suffix list stops the common over-broad patterns that a prompt-injected `update_plan` could ask for, without a large data file. Remaining risk: the blocked page can run briefly before it is replaced, and suffixes missing from the list pass validation.
+
+## D-033: All 18 tool schemas defined in M1
+
+- **Decision:** B-030 defines the zod schemas, descriptions, and cross-field rules for all 18 tools. Tools without a handler yet return `INTERNAL: not implemented`. Test MS-13 compares the tool names and parameters in `shared/tools.ts` with TSD-02.
+- **Alternatives:** Add each schema with its tool.
+- **Reason:** Tests MS-1 and MS-10 need all schemas. One early pass over all schemas finds conflicts between tools before handlers depend on them.
+
+## D-034: Gated calls on one tab run one at a time
+
+- **Decision:** The extension router keeps one FIFO queue per tab for gated methods. Calls on different tabs run in parallel. `dialog.handle` and `capture.screenshot` skip the queue, so they work while a call waits on a dialog.
+- **Alternatives:** No ordering; a lock in the server.
+- **Reason:** Claude Code can send parallel tool calls. Two input sequences on one tab, or a click during `navigate`, would interleave CDP events. The extension is the one place that sees all calls for a tab.
 

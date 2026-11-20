@@ -6,7 +6,7 @@ Inputs: [SPEC](SPEC.md), [PRD](PRD.md), [SDD](SDD.md), [TSDs](tsd/), [DECISIONS]
 
 - Build a thin vertical slice first: one real tool working from Claude Code to real Chrome in M1. Then add tool families on that path.
 - Each milestone ends with automated checks that pass in the container, plus a short manual check in real Chrome on macOS where the milestone touches host behavior.
-- Write the zod schema in `shared` before the handler, for each tool. The MCP JSON schema comes from it, so TSD-02, the server, and the extension cannot drift.
+- Define all 18 tool schemas in `shared` in M1, with stub handlers (D-033). The MCP JSON schema comes from them. Test MS-13 compares them with TSD-02, so the code and the catalog cannot drift without a failing test.
 - Use the E2E harness (B-036) as soon as it exists. Each later tool lands with its E2E test in the same change.
 - Verify each "not verified" platform claim in the TSDs with a test before the milestone that depends on it is complete.
 
@@ -17,17 +17,17 @@ Sizes are **estimates** in focused working days, summed from the task sizes in B
 | Milestone | Result | Depends on | Size (estimate) |
 |---|---|---|---|
 | M0 Repository and tooling | Empty packages build, lint, and test. Chromium for E2E survives a container rebuild. | none | 3 |
-| M1 Protocol, first connection, first tool | Badge `ON` in real Chrome through the VS Code forward. `tabs_context_mcp` works from Claude Code. | M0 | 8.5 |
+| M1 Protocol, first connection, first tool | Badge `ON` in real Chrome through the VS Code forward. `tabs_context_mcp` works from Claude Code. | M0 | 8.75 |
 | M2 Session takeover | A second Claude Code session gets the browser on its first tool call. | M1 | 2.5 |
 | M3 Permissions, navigation, E2E harness | `navigate`, `resize_window`, network-layer allowlist. E2E harness runs. Capture spike done. | M1 | 7.75 |
-| M4 DOM tools | `read_page`, `find`, `get_page_text`, `form_input` | M3 | 8.5 |
+| M4 DOM tools | `read_page`, `find`, `get_page_text`, `form_input` | M3 | 8.75 |
 | M5 CDP input, capture, JavaScript, dialogs | `computer` (all actions), `javascript_tool`, dialog handling | M4 | 11.25 |
 | M6 Console, network, benchmark | `read_console_messages`, `read_network_requests`, `networkidle`, NFR-3 numbers | M5 | 4.25 |
-| **MVP** | All P0 requirements | M0-M6 | 45.75 |
+| **MVP** | All P0 requirements | M0-M6 | 46.25 |
 | M7 Media | `upload_image`, `gif_creator` | M4, M5 | 2.25 |
 | M8 Shortcuts and plan | `shortcuts_list`, `shortcuts_save`, `shortcuts_execute`, `update_plan`, options page | M5 | 3.75 |
 | M9 Release readiness | README, soak test, privacy check, manual checklist, decision review | all | 3 |
-| **v1.0** | All P0 and P1 requirements | M0-M9 | 54.75 |
+| **v1.0** | All P0 and P1 requirements | M0-M9 | 55.25 |
 
 M2 and M3 both depend only on M1, so they can run in parallel. The critical path is M0, M1, M3, M4, M5, M6. M5 depends on M4 because clicks by ref, `scroll_to`, and hit tests use the content script and ref registry from M4.
 
@@ -42,7 +42,7 @@ Tasks: B-001 to B-009.
 Steps:
 
 1. Create the workspaces and configs (B-001 to B-005).
-2. Add Playwright Chromium to the Dockerfile (B-006). Warning: the Playwright version in the Dockerfile and in `package.json` must be identical. A mismatch makes Playwright look for a browser build that the image does not have.
+2. Warning: the Playwright version in the Dockerfile and in `package.json` must be identical. A mismatch makes Playwright look for a browser build that the image does not have. Add Playwright Chromium to the Dockerfile (B-006).
 3. Update `devcontainer.json` and add `.mcp.json` (B-007, B-009).
 4. Confirm the MCP SDK v2 API (B-008).
 
@@ -55,7 +55,7 @@ Checks:
 
 ### M1: Protocol, first connection, first tool
 
-Tasks: B-010 to B-017, B-030, B-031.
+Tasks: B-010 to B-019, B-030, B-031.
 
 Steps:
 
@@ -67,7 +67,7 @@ Steps:
 
 Checks:
 
-- [ ] BP-1 to BP-7, BP-10, BP-11, MS-7, MS-11 pass.
+- [ ] All tests listed in B-016 pass.
 - [ ] `claude mcp list` shows the `local-browser` server as connected.
 - [ ] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
 - [ ] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
@@ -78,7 +78,7 @@ Tasks: B-020 to B-023.
 
 Checks:
 
-- [ ] BP-8, BP-9, BP-12, BP-13, MS-8 pass.
+- [ ] All tests listed in B-023 pass.
 - [ ] **Manual (user):** start Claude Code in a terminal and in the VS Code panel. Call `tabs_context_mcp` from each in turn. Each call works. The popup owner label changes each time and tells the two sessions apart.
 
 ### M3: Permissions, navigation, E2E harness
@@ -102,7 +102,7 @@ Checks:
 
 ### M4: DOM tools
 
-Tasks: B-040 to B-047.
+Tasks: B-040 to B-048.
 
 Checks:
 
@@ -130,7 +130,7 @@ Tasks: B-060 to B-064.
 
 Checks:
 
-- [ ] OB-1 to OB-10 pass.
+- [ ] All tests listed in B-063 pass.
 - [ ] `npm run bench` prints the three NFR-3 numbers. The container numbers meet NFR-3. The user records the real Chrome numbers in the B-064 task.
 - [ ] MVP review: every P0 row in PRD sections 6.1-6.4 has a passing test or a completed manual check. Gaps go into BACKLOG.md.
 
@@ -199,8 +199,8 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `read_page` | CS-13 (E2E), CS-1, CS-4, CS-11 (unit) |
 | `find` | CS-12 (E2E), CS-5 (unit) |
 | `get_page_text` | CS-8 |
-| `javascript_tool` | IN-10, IN-11, IN-12, IN-14 |
-| `computer` `screenshot` | IN-6, IN-7, IN-13 |
+| `javascript_tool` | IN-10, IN-11, IN-12, IN-14, IN-18 |
+| `computer` `screenshot` | IN-6, IN-7, IN-13, IN-19, IN-20, DL-1 |
 | `computer` `zoom` | IN-7 |
 | `computer` `left_click` | IN-3 |
 | `computer` `right_click`, `double_click`, `triple_click`, `hover`, modifiers | IN-4 |
@@ -208,7 +208,7 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `computer` `type` | IN-9 |
 | `computer` `key` | IN-15, M5 manual (`cmd` keys) |
 | `computer` `scroll`, `scroll_to` | IN-16 |
-| `computer` `wait` | IN-17 (unit), MS-9 |
+| `computer` `wait` | MS-9 (E2E), IN-17 (unit) |
 | `computer` `handle_dialog` | DL-1, DL-2, DL-3 |
 | `form_input` | CS-6, CS-7 |
 | `upload_image` | CS-9, CS-10, DL-5 |
@@ -218,7 +218,7 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `read_network_requests` | OB-5 to OB-7 |
 | `gif_creator` | GF-1 (E2E), MS-6 (unit) |
 | `shortcuts_list`, `shortcuts_save`, `shortcuts_execute` | SC-1, MS-4, MS-5 |
-| `update_plan` | PL-1, MS-9 |
+| `update_plan` | PL-1, MS-12 |
 
 ## 7. Definition of done (each task)
 

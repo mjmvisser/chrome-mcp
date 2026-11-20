@@ -44,6 +44,8 @@ Rules:
 
 Each tool is registered with its name, its description, and its `z.object` input schema from `shared/tools.ts`. The callback is `(args) => dispatch(name, args, ctx)`.
 
+All 18 tools are registered from M1 (D-033). A tool without a handler yet returns `INTERNAL: not implemented`.
+
 - `description` text lives next to the schema. It states the coordinate rules, the dialog rule, and the main errors, because the agent reads it.
 - `dispatch(name, args, ctx)` is the one entry point. MCP calls and shortcut steps both use it.
 - Rules that involve more than one field are checked at the start of each handler with a shared helper that returns `INVALID_ARGUMENT` (D-022).
@@ -105,7 +107,7 @@ Export:
 3. Build one global palette from a sample of frames with `gifenc` `quantize(…, 256)`. This avoids palette flicker between frames.
 4. Frame delay = time to the next frame, clamped to 200-2000 ms. The last frame shows for 1500 ms.
 5. Write `<data dir>/recordings/<filename>`. Create the directory if needed.
-6. Return the path, frame count, byte size, and dropped-frame count. With `inline`, also return `ImageContent` with `mimeType: "image/gif"` if the file is under 5 MiB.
+6. Return the path, frame count, byte size, and dropped-frame count. The GIF is not returned as image content, because Claude reads only the first frame of a GIF.
 
 ## 6. Shortcut runner (D-015)
 
@@ -119,7 +121,11 @@ Export:
 
 - `update_plan` stores the plan in memory. It sends `plan.set` when section 3.2 allows it.
 
-## 8. Logging
+## 8. Session label
+
+The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name` comes from the MCP `initialize` request. The server sends the label in the `hello` result and in `bridge.release`. It is cut to 100 bytes.
+
+## 9. Logging
 
 | Level | Content |
 |---|---|
@@ -128,7 +134,7 @@ Export:
 | `info` | Ownership changes, extension connect and disconnect with versions, token file created |
 | `debug` | Each bridge request: method, id, duration, size. No params, no tokens, no page content. |
 
-## 9. Tests
+## 10. Tests
 
 | ID | Test |
 |---|---|
@@ -140,9 +146,11 @@ Export:
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |
 | MS-7 | Token cases: no env and no file → file created with mode 0600 and a valid token; env set to the literal `${LOCAL_BROWSER_MCP_TOKEN}` → `CONFIG_INVALID_TOKEN`; unreadable data directory → server starts, `listTools` works, tool calls return `CONFIG_INVALID_TOKEN`. |
 | MS-8 | `SIGTERM` closes the port within 1 s, so a second server can bind it. |
-| MS-9 | `computer` `wait` works with no token and no extension. `update_plan` with no extension succeeds and says the domain check did not run. |
+| MS-9 | E2E over the MCP client: `computer` `wait` works with no token and no extension. |
 | MS-10 | `computer` with `action: "left_click"` and neither `coordinate` nor `ref` returns `INVALID_ARGUMENT`. `upload_image` with two sources returns `INVALID_ARGUMENT`. |
 | MS-11 | The server started from another working directory finds the same data directory. |
+| MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
+| MS-13 | Tool names, parameter names, and defaults in `shared/tools.ts` match the TypeScript blocks in TSD-02 (the test parses the markdown). |
 | GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. |
 | SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |

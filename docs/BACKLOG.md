@@ -6,13 +6,13 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 ## M0: Repository and tooling
 
-- [ ] B-001 Root `package.json` with npm workspaces and scripts `build`, `typecheck`, `lint`, `test`, `test:e2e`, `bench`, `dev:extension`, `token`. (S)
+- [ ] B-001 Root `package.json` with npm workspaces and scripts `build`, `typecheck`, `lint`, `test`, `test:e2e`, `bench`, `dev:extension`, `token`. Commit `package-lock.json`. (S)
 - [ ] B-002 `tsconfig.base.json` (strict, ES2022, `moduleResolution: bundler` for the extension, `node16` for the server) and project references. (S)
 - [ ] B-003 ESLint flat config: `import/no-extraneous-dependencies`, `no-console` in `mcp-server`, `no-restricted-syntax` for `fetch`/`XMLHttpRequest` and non-localhost URL literals. Prettier. (M)
 - [ ] B-004 Vitest workspace config. (S)
 - [ ] B-005 `.gitignore`: `node_modules`, `dist`, `.local-browser-mcp/`, `test-results`, `playwright-report`. (S)
 - [ ] B-006 Dockerfile: install Playwright's full Chromium build (not the headless shell) and its system libraries at image build, with the same exact version as `@playwright/test` in `package.json`. Set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`. (S)
-- [ ] B-007 `devcontainer.json`: port 18765 and `postCreateCommand: npm ci`. No token variables (D-021). (S)
+- [ ] B-007 `devcontainer.json`: replace the 9229 forward and its `portsAttributes` entry with 18765, and add `postCreateCommand: npm ci`. No token variables (D-021). (S)
 - [ ] B-008 Confirm the MCP SDK v2 package names, class names, and tool registration API, and the zod v4 version it needs. Pin both. Write the names in TSD-03 section 3.1. (S)
 - [ ] B-009 `.mcp.json` for Claude Code (SDD section 8). (S)
 
@@ -23,29 +23,30 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [ ] B-017 `npm run token`: print the token, and create the file if needed. (S)
 - [ ] B-012 `BridgeServer`: `verifyClient` auth (subprotocol and Bearer), explicit `handleProtocols`, Origin check, single connection, `hello`, heartbeat, request correlation, timeouts. (M)
 - [ ] B-013 Extension build script (esbuild, static copy, generated PNG icons). (M)
-- [ ] B-014 Extension `connection.ts`, `badge.ts`, `settings.ts` (with the D-031 defaults), keep-alive alarm. (M)
+- [ ] B-014 Extension `connection.ts` (one socket at a time, socket ids), `badge.ts`, `settings.ts` (with the D-031 defaults), keep-alive alarm. (M)
+- [ ] B-019 `router.ts` with one FIFO queue per tab for gated methods (D-034). (S)
 - [ ] B-015 Popup: status, port, token (paste, show, generate with command), help text. (M)
-- [ ] B-030 `shared/tools.ts` skeleton, tool registration, dispatch pipeline with `needsBridge`, cross-field check helper, formatter helpers. (D-028) (M)
+- [ ] B-030 `shared/tools.ts` with the schemas, descriptions, and cross-field rules of all 18 tools; registration with `INTERNAL: not implemented` stubs; dispatch pipeline with `needsBridge`; formatter helpers. (D-028, D-033) (M)
 - [ ] B-031 `agentWindow.ts` (agent window, group, MCP tab set) and tools `tabs_context_mcp`, `tabs_create_mcp`. (D-028) (M)
-- [ ] B-016 Tests BP-1 to BP-7, BP-10, BP-11, MS-7, MS-11. (M)
+- [ ] B-016 Tests BP-1 to BP-7, BP-10, BP-11, BP-15, MS-7, MS-11, EX-16. (M)
 
 ## M2: Session takeover
 
 - [ ] B-020 `ownership.ts`: bind at startup, `acquiring` state, `bridge.release` control role, retry bind, second release on a lost race, `TOKEN_MISMATCH`. (M)
 - [ ] B-021 Close code 4001 with fast reconnect, and the 4002/4003 no-reconnect rule, in the extension. (S)
 - [ ] B-022 Graceful shutdown on stdin end and signals. (S)
-- [ ] B-023 Tests BP-8, BP-9, BP-12, BP-13, MS-8. (M)
+- [ ] B-023 Tests BP-8, BP-9, BP-12 to BP-14, MS-8, EX-15. (M)
 
 ## M3: Permissions, navigation, E2E harness
 
-- [ ] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, allowlist matcher in `shared`, dialog gate hook. (M)
-- [ ] B-039 `netRules.ts` and the pattern-to-regex compiler in `shared/allowlist.ts` (D-023). (M)
+- [ ] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). (M)
+- [ ] B-039 `netRules.ts` (`main_frame` only, no rules for an empty tab set), the pattern-to-regex compiler, and the popup first-load fallback with `blocked.html` (D-032). (M)
 - [ ] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M)
 - [ ] B-034 Tool `resize_window`. (S)
-- [ ] B-035 Popup permissions section. (S)
+- [ ] B-035 Popup permissions section with effective scope and validation messages. (S)
 - [ ] B-036 E2E harness: Playwright launches full Chromium with the extension (`launchPersistentContext`), an MCP client spawns the server, the fixture site is served locally, and the token is injected into extension storage. (L)
-- [ ] B-038 Spike (manual, user): on real Chrome on macOS, take screenshots of the agent window while VS Code covers it completely and while it is on another Space. Record the result in DECISIONS.md, and switch to the CDP capture fallback if captures are blank or old (TSD-06 section 5.1). (S)
-- [ ] B-037 Tests MS-1, MS-2, MS-9, MS-10, EX-1 to EX-3, EX-5 to EX-7, EX-9 to EX-12, TB-1, NV-1 to NV-4, RW-1. (M)
+- [ ] B-038 Spike (manual, user): on real Chrome on macOS, open the agent window with `tabs_context_mcp`. In the extension service worker DevTools console, run `chrome.tabs.captureVisibleTab(<agentWindowId>)` while VS Code covers the window completely and while it is on another Space, and open the data URLs. Record the result in DECISIONS.md, and switch to the CDP capture fallback if captures are blank or old (TSD-06 section 5.1). (S)
+- [ ] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. (M)
 
 ## M4: DOM tools (content script)
 
@@ -56,7 +57,8 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [ ] B-044 Tool `get_page_text` (Readability and fallback). (M)
 - [ ] B-045 Tool `form_input`. (M)
 - [ ] B-046 Fixture pages: login form, React 18 controlled form, Vue 3 form, shadow DOM, article, long list, dialogs, drag-and-drop, file input, drop zone. (M)
-- [ ] B-047 Tests CS-1 to CS-8, CS-11 to CS-13, EX-14. (M)
+- [ ] B-048 `shared/imageScale.ts` (`scaleFor`, tier constants) and test IN-5. Needed by the boxes in `find` and the `read_page` header. (S)
+- [ ] B-047 Tests CS-1, CS-2, CS-4 to CS-8, CS-11 to CS-13, CS-15, EX-14. (M)
 
 ## M5: CDP input, capture, JavaScript, dialogs
 
@@ -66,18 +68,18 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [ ] B-052 Mouse actions with ref targets and shadow-aware hit-test warnings. (M)
 - [ ] B-053 `type`, `key`, `scroll`, `scroll_to`, `wait`, `handle_dialog`. (M)
 - [ ] B-054 `left_click_drag` with drag interception. (M)
-- [ ] B-055 `shared/imageScale.ts`, screenshot pipeline with scaling, throttle, and tab activation in the agent window. Screenshot store in the server. Re-check the image limits against the Claude vision documentation. (M)
+- [ ] B-055 Screenshot pipeline with scaling (B-048), viewport from `chrome.tabs.get`, throttle, and tab activation in the agent window. Screenshot store in the server. Re-check the image limits against the Claude vision documentation. (M)
 - [ ] B-056 `zoom`. (S)
 - [ ] B-057 Tool `javascript_tool`. (M)
-- [ ] B-058 Tests IN-1 to IN-17, DL-1 to DL-4, EX-4, EX-8, EX-13, CS-14. (L)
+- [ ] B-058 Tests IN-1 to IN-4, IN-6 to IN-20, DL-1 to DL-4, EX-4, EX-8, EX-10, EX-21, EX-22, CS-3, CS-14, MS-9. (L)
 
 ## M6: Console, network, benchmark
 
 - [ ] B-060 `observe.ts` console buffer and formatting. Tool `read_console_messages`. (M)
 - [ ] B-061 Network buffer, bodies. Tool `read_network_requests`. (M)
 - [ ] B-062 In-flight counter and `networkidle` for `navigate`. (S)
-- [ ] B-063 Tests OB-1 to OB-10. (M)
-- [ ] B-064 Benchmark script (`npm run bench`) for NFR-3: bridge round trip p50 over 1000 `tabs_context_mcp` calls, screenshot p50 over 20 captures, takeover time over 10 switches. Prints a table. Run in the container for the first two numbers, and on real Chrome for the manual record. (M)
+- [ ] B-063 Tests OB-1 to OB-11. (M)
+- [ ] B-064 Benchmark script (`npm run bench`) for NFR-3: bridge round trip p50 over 1000 `tabs_context_mcp` calls, screenshot p50 over 20 captures spaced 600 ms apart (outside the 550 ms capture throttle), takeover time over 10 switches. Prints a table. Run in the container for the first two numbers, and on real Chrome for the manual record. (M)
 
 **MVP checkpoint after M6:** all P0 tools work end to end.
 
@@ -94,7 +96,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [ ] B-082 Shortcut runner and tool `shortcuts_execute`. (M)
 - [ ] B-083 Options page: list, JSON editor, import, export. (M)
 - [ ] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M)
-- [ ] B-085 Tests MS-4, MS-5, SC-1, PL-1. (S)
+- [ ] B-085 Tests MS-4, MS-5, MS-12, SC-1, PL-1, EX-13. (S)
 
 ## M9: Release readiness
 
@@ -110,7 +112,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [ ] B-901 Iframe support in DOM tools: same-origin first, then cross-origin through `allFrames` injection and frame-relative coordinates.
 - [ ] B-902 Relay mode for simultaneous sessions (hub with leader election). Replaces or extends D-008.
 - [ ] B-903 Interactive domain approval (notification with buttons) instead of popup-only approval.
-- [ ] B-904 Dedicated agent window. Moved into v1 as part of B-031 (D-024).
+- [x] B-904 Dedicated agent window: covered by B-031 (D-024).
 - [ ] B-905 Per-key typing mode for `type` (`keyDown`/`keyUp` per character) for sites that listen to key events.
 - [ ] B-906 Pause switch in the popup that rejects all tool calls (`AGENT_PAUSED`). Not in v1 scope because nobody requested it.
 - [ ] B-907 Persist console and network buffers in `chrome.storage.session` to survive worker restarts.

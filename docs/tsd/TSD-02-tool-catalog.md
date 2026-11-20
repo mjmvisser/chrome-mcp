@@ -136,7 +136,7 @@ Output: `title`, `url`, `source: readability|fallback`, a blank line, then the t
 
 ```ts
 {
-  tabId: number,                       // optional only for action "wait"
+  tabId?: number,                      // required for every action except "wait" (cross-field check)
   action:
     | "screenshot" | "zoom"
     | "left_click" | "right_click" | "double_click" | "triple_click" | "hover"
@@ -227,10 +227,10 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 ```
 
 - A URL without a scheme gets `https://`, except `localhost`, `127.0.0.1`, and `*.localhost`, which get `http://`.
-- Allowed schemes: `http`, `https`, `about:blank`, and `file` if the extension has file access. Other schemes (`javascript:`, `data:`, `blob:`, `chrome:`) fail with `INVALID_ARGUMENT`.
+- Allowed schemes: `http`, `https`, `about:blank`, and `file` if the extension has file access. `file` URLs have no host, so they pass the allowlist like `about:blank`. Other schemes (`javascript:`, `data:`, `blob:`, `chrome:`) fail with `INVALID_ARGUMENT`.
 - `back` or `forward` with no history entry fails with `INVALID_ARGUMENT`.
 - If Chrome replaces the tab (prerender), the output gives the new `tabId`.
-- The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-023) and return `DOMAIN_NOT_ALLOWED`.
+- The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`.
 - On timeout, the tool returns success with `waited: timeout` and the current URL. Pages that never go idle should not fail the call.
 - Output: `Navigated to <final url> "<title>" (load, 840 ms)`.
 
@@ -280,8 +280,7 @@ Output: one line per request, `GET 200 Fetch 142ms 3.1kB https://api.acme.test/m
   action: "start_recording" | "stop_recording" | "export",
   tabId?: number,                   // required for start_recording
   filename?: string,                // export; default "recording-<timestamp>.gif"
-  width?: number = 800,             // export; 200-1600, keeps aspect ratio
-  inline?: boolean = false          // export; also return the GIF as image content
+  width?: number = 800              // export; 200-1600, keeps aspect ratio
 }
 ```
 
@@ -305,6 +304,7 @@ Output: `id`, `name`, `description`, and parameters of each shortcut.
 
 - `tabId` is available to steps as `{{tabId}}`.
 - Steps run in order. The first failed step stops the run.
+- A step cannot use a result of an earlier step (for example the `tabId` from `tabs_create_mcp`). Pass values in as parameters instead.
 - Output: one line per step (`1 navigate ok`, `2 form_input ok`, `3 computer error REF_NOT_FOUND ...`). If the last step returns an image, the image is included.
 
 ### 3.17 `shortcuts_save`
@@ -340,4 +340,4 @@ The `Shortcut` schema:
 ```
 
 - Replaces the current plan. The popup shows it.
-- Output: the plan as a checklist, then `Domains: allowed: a, b. blocked: c. Ask the user to approve blocked domains in the extension popup.` (D-023)
+- Output: the plan as a checklist, then `Domains: allowed: a, b. blocked: c. Ask the user to approve blocked domains in the extension popup.` (D-032)
