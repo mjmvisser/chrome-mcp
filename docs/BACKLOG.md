@@ -26,8 +26,8 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-014 Extension `connection.ts` (one socket at a time, socket ids), `badge.ts`, `settings.ts` (with the D-031 defaults), keep-alive alarm. (M)
 - [x] B-019 `router.ts` with one FIFO queue per tab for gated methods (D-034). (S)
 - [x] B-015 Popup: status, port, token (show, keyboard paste, generate with command), help text. (M) No Paste button (D-038).
-- [~] B-030 `shared/tools.ts` with the schemas, descriptions, and cross-field rules of all 18 tools; registration with `INTERNAL: not implemented` stubs; dispatch pipeline with `needsBridge`; formatter helpers. (D-028, D-033) (M)
-- [ ] B-031 `agentWindow.ts` (agent window, group, MCP tab set) and tools `tabs_context_mcp`, `tabs_create_mcp`. (D-028) (M)
+- [x] B-030 `shared/tools.ts` with the schemas, descriptions, and cross-field rules of all 18 tools; registration with `INTERNAL: not implemented` stubs; dispatch pipeline with `needsBridge`; formatter helpers. (D-028, D-033) (M)
+- [~] B-031 `agentWindow.ts` (agent window, group, MCP tab set) and tools `tabs_context_mcp`, `tabs_create_mcp`. (D-028) (M)
 - [ ] B-016 Tests BP-1 to BP-7, BP-10, BP-11, BP-15, MS-7, MS-11, EX-16. (M)
 
 ## M2: Session takeover
