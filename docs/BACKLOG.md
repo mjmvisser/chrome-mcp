@@ -19,10 +19,10 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 ## M1: Protocol, first connection, first tool
 
 - [x] B-010 `shared`: protocol envelopes, error codes, close codes, `hello` schema. (S)
-- [ ] B-011 `mcp-server`: config, token loading and token file creation, stderr logger with redaction, MCP server over stdio. (M)
+- [~] B-011 `mcp-server`: config, token loading and token file creation, stderr logger with redaction, MCP server over stdio. (M)
 - [ ] B-017 `npm run token`: print the token, and create the file if needed. (S)
 - [ ] B-012 `BridgeServer`: `verifyClient` auth (subprotocol and Bearer), explicit `handleProtocols`, Origin check, single connection, `hello`, heartbeat, request correlation, timeouts. (M)
-- [ ] B-013 Extension build script (esbuild, static copy, generated PNG icons). (M)
+- [x] B-013 Extension build script (esbuild, static copy, generated PNG icons). (M)
 - [ ] B-014 Extension `connection.ts` (one socket at a time, socket ids), `badge.ts`, `settings.ts` (with the D-031 defaults), keep-alive alarm. (M)
 - [ ] B-019 `router.ts` with one FIFO queue per tab for gated methods (D-034). (S)
 - [ ] B-015 Popup: status, port, token (paste, show, generate with command), help text. (M)

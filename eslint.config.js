@@ -44,7 +44,13 @@ const stdout = { object: "process", property: "stdout", message: "Log to stderr 
 
 export default defineConfig(
   {
-    ignores: ["**/dist/", "**/node_modules/", "test-results/", "playwright-report/"],
+    ignores: [
+      "**/dist/",
+      "**/node_modules/",
+      "test-results/",
+      "playwright-report/",
+      ".claude/worktrees/",
+    ],
   },
   js.configs.recommended,
   tseslint.configs.recommended,
