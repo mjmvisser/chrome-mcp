@@ -1,0 +1,43 @@
+import { defaultHint, type ErrorCode } from "@local-browser-mcp/shared";
+import type { CallToolResult } from "@modelcontextprotocol/server";
+
+export type TruncationUnit = "characters" | "elements" | "entries";
+
+/** The text of an error result: `<CODE>: <message>` then `Hint: <hint>` (TSD-02 section 1). */
+export function errorText(code: ErrorCode, message: string, hint?: string): string {
+  return `${code}: ${message}\nHint: ${hint ?? defaultHint[code]}`;
+}
+
+export function errorResult(code: ErrorCode, message: string, hint?: string): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: errorText(code, message, hint) }] };
+}
+
+export function textResult(text: string): CallToolResult {
+  return { content: [{ type: "text", text }] };
+}
+
+/** An image plus a text item with metadata (TSD-03 section 3.4). */
+export function imageResult(data: string, mimeType: string, text: string): CallToolResult {
+  return {
+    content: [
+      { type: "image", data, mimeType },
+      { type: "text", text },
+    ],
+  };
+}
+
+/** The one truncation marker format (TSD-02 section 1). */
+export function truncationMarker(
+  remaining: number,
+  unit: TruncationUnit,
+  howToSeeMore: string,
+): string {
+  return `[truncated: ${remaining} more ${unit}; ${howToSeeMore}]`;
+}
+
+/** Cuts `text` to `maxChars` characters and appends the marker when it was longer. */
+export function capText(text: string, maxChars: number, howToSeeMore: string): string {
+  if (text.length <= maxChars) return text;
+  const head = text.slice(0, maxChars);
+  return `${head}\n${truncationMarker(text.length - maxChars, "characters", howToSeeMore)}`;
+}

@@ -101,8 +101,18 @@ describe("MS-7 token loading", () => {
     });
   });
 
-  // The part "tool calls return CONFIG_INVALID_TOKEN" needs the tool layer
-  // from B-030. Add it there. It is not stubbed here.
+  it("returns CONFIG_INVALID_TOKEN from a tool call that needs the bridge", async () => {
+    const base = tempDir();
+    writeFileSync(join(base, "file"), "x");
+    const env = { LOCAL_BROWSER_MCP_DATA_DIR: join(base, "file", "data") };
+    await withClient(env, base, async (client) => {
+      const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      expect(result.isError).toBe(true);
+      const [content] = result.content as { type: string; text: string }[];
+      expect(content?.text).toMatch(/^CONFIG_INVALID_TOKEN: .*cannot (read|create) token file/);
+      expect(content?.text).toContain("\nHint: ");
+    });
+  });
 });
 
 describe("config", () => {

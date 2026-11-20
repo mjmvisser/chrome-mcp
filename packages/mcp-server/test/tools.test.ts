@@ -1,0 +1,319 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { TOOL_NAMES } from "@local-browser-mcp/shared";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { BridgeError } from "../src/bridge/BridgeError.js";
+import type { StartResult } from "../src/bridge/BridgeServer.js";
+import type { DispatchContext, ToolEnv, ToolHandlers } from "../src/tools/context.js";
+import { dispatch } from "../src/tools/dispatch.js";
+import {
+  capText,
+  errorText,
+  imageResult,
+  textResult,
+  truncationMarker,
+} from "../src/tools/format.js";
+import { handlers } from "../src/tools/handlers.js";
+
+const serverFile = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
+const temps: string[] = [];
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "lbm-tools-"));
+  temps.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+async function withClient<T>(
+  extra: Record<string, string>,
+  run: (client: Client) => Promise<T>,
+): Promise<T> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+  }
+  const dataDir = tempDir();
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [serverFile],
+    env: {
+      ...env,
+      LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
+      LOCAL_BROWSER_MCP_PORT: String(await freePort()),
+      LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: "100",
+      ...extra,
+    },
+    cwd: dataDir,
+    stderr: "ignore",
+  });
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await client.connect(transport);
+  try {
+    return await run(client);
+  } finally {
+    await client.close();
+  }
+}
+
+function text(result: { content: unknown }): string {
+  const [first] = result.content as { type: string; text?: string }[];
+  return first?.text ?? "";
+}
+
+describe("MS-1 listTools", () => {
+  it("returns 18 tools with object input schemas", async () => {
+    await withClient({}, async (client) => {
+      const { tools } = await client.listTools();
+      expect(tools).toHaveLength(18);
+      expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
+      for (const tool of tools) {
+        expect(tool.inputSchema.type).toBe("object");
+        expect(tool.description?.length).toBeGreaterThan(20);
+      }
+      const computer = tools.find((tool) => tool.name === "computer");
+      expect(computer?.inputSchema.required).toEqual(["action"]);
+    });
+  });
+});
+
+describe("MS-10 cross-field checks over MCP", () => {
+  it("rejects left_click with neither coordinate nor ref", async () => {
+    await withClient({}, async (client) => {
+      const result = await client.callTool({
+        name: "computer",
+        arguments: { action: "left_click", tabId: 1 },
+      });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toMatch(/^INVALID_ARGUMENT: .*coordinate or ref/);
+    });
+  });
+
+  it("rejects upload_image with two sources", async () => {
+    await withClient({}, async (client) => {
+      const result = await client.callTool({
+        name: "upload_image",
+        arguments: { tabId: 1, imageId: "img_1", base64: "AAAA", ref: "ref_1" },
+      });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toMatch(/^INVALID_ARGUMENT: .*exactly one source/);
+    });
+  });
+
+  it("reports a schema violation from the SDK without calling the handler", async () => {
+    await withClient({}, async (client) => {
+      const result = await client.callTool({
+        name: "read_page",
+        arguments: { tabId: 1, depth: 500 },
+      });
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("Input validation error");
+    });
+  });
+});
+
+describe("stub handlers over MCP", () => {
+  it("computer wait needs no token and no extension, and reaches the stub", async () => {
+    await withClient({ LOCAL_BROWSER_MCP_TOKEN: "bad" }, async (client) => {
+      const result = await client.callTool({
+        name: "computer",
+        arguments: { action: "wait", duration: 0 },
+      });
+      expect(text(result)).toMatch(/^INTERNAL: not implemented\nHint: /);
+    });
+  });
+
+  it("returns NOT_CONNECTED for a bridge tool when no extension connects", async () => {
+    await withClient({}, async (client) => {
+      const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      expect(text(result)).toMatch(/^NOT_CONNECTED: /);
+    });
+  });
+
+  it("returns PORT_IN_USE when another process holds the port", async () => {
+    const blocker = createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const address = blocker.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    try {
+      await withClient({ LOCAL_BROWSER_MCP_PORT: String(port) }, async (client) => {
+        const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+        expect(text(result)).toMatch(/^PORT_IN_USE: /);
+      });
+    } finally {
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+  });
+});
+
+type FakeBridge = NonNullable<ToolEnv["bridge"]>;
+
+function makeCtx(overrides: {
+  token?: ToolEnv["config"]["token"];
+  bridge?: FakeBridge | undefined;
+  start?: StartResult | undefined;
+}): { ctx: DispatchContext; logged: string[] } {
+  const logged: string[] = [];
+  const env: ToolEnv = {
+    config: {
+      token: overrides.token ?? { ok: true, token: TOKEN },
+      connectGraceMs: 50,
+      dataDir: "/unused",
+    },
+    log: {
+      error: (message) => logged.push(message),
+      warn: () => undefined,
+      info: () => undefined,
+      debug: () => undefined,
+    },
+    bridge: overrides.bridge,
+    bridgeStart: overrides.start === undefined ? undefined : Promise.resolve(overrides.start),
+  };
+  return { ctx: { depth: 0, signal: new AbortController().signal, env }, logged };
+}
+
+function fakeBridge(waitReady: () => Promise<void> = () => Promise.resolve()): FakeBridge {
+  return { waitReady: vi.fn(waitReady), request: vi.fn() } as unknown as FakeBridge;
+}
+
+const ok = () => textResult("handled");
+const custom = (handler: () => unknown): ToolHandlers =>
+  ({ ...handlers, tabs_context_mcp: handler, computer: handler }) as unknown as ToolHandlers;
+
+describe("dispatch pipeline", () => {
+  it("never: skips the token and bridge checks", async () => {
+    const { ctx } = makeCtx({ token: { ok: false, reason: "bad" } });
+    const result = await dispatch("computer", { action: "wait", duration: 1 }, ctx, custom(ok));
+    expect(result).toEqual(textResult("handled"));
+  });
+
+  it("never: still checks cross-field rules", async () => {
+    const { ctx } = makeCtx({});
+    const result = await dispatch("computer", { action: "wait" }, ctx, custom(ok));
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^INVALID_ARGUMENT: .*duration/);
+  });
+
+  it("always: an invalid token gives CONFIG_INVALID_TOKEN with the reason", async () => {
+    const bridge = fakeBridge();
+    const { ctx } = makeCtx({ token: { ok: false, reason: "no good" }, bridge });
+    const result = await dispatch("tabs_context_mcp", {}, ctx, custom(ok));
+    expect(text(result)).toBe(errorText("CONFIG_INVALID_TOKEN", "no good"));
+    expect(bridge.waitReady).not.toHaveBeenCalled();
+  });
+
+  it("always: a port in use gives PORT_IN_USE", async () => {
+    const bridge = fakeBridge();
+    const { ctx } = makeCtx({ bridge, start: "in-use" });
+    const result = await dispatch("tabs_context_mcp", {}, ctx, custom(ok));
+    expect(text(result)).toMatch(/^PORT_IN_USE: /);
+    expect(bridge.waitReady).not.toHaveBeenCalled();
+  });
+
+  it("always: waitReady rejection keeps its code", async () => {
+    for (const code of ["NOT_CONNECTED", "PROTOCOL_MISMATCH"] as const) {
+      const bridge = fakeBridge(() => Promise.reject(new BridgeError(code, "x")));
+      const { ctx } = makeCtx({ bridge, start: "listening" });
+      const result = await dispatch("tabs_context_mcp", {}, ctx, custom(ok));
+      expect(text(result)).toMatch(new RegExp(`^${code}: x\\nHint: `));
+    }
+  });
+
+  it("always: waits with the configured grace and then runs the handler", async () => {
+    const bridge = fakeBridge();
+    const { ctx } = makeCtx({ bridge, start: "listening" });
+    const result = await dispatch("tabs_context_mcp", {}, ctx, custom(ok));
+    expect(bridge.waitReady).toHaveBeenCalledWith(50);
+    expect(result).toEqual(textResult("handled"));
+  });
+
+  it("optional: update_plan runs without any bridge check", async () => {
+    const { ctx } = makeCtx({ token: { ok: false, reason: "bad" } });
+    const result = await dispatch("update_plan", { steps: [] }, ctx, {
+      ...handlers,
+      update_plan: ok,
+    });
+    expect(result).toEqual(textResult("handled"));
+  });
+
+  it("a BridgeError from a handler keeps its code and hint", async () => {
+    const bridge = fakeBridge();
+    const { ctx } = makeCtx({ bridge, start: "listening" });
+    const throwing = custom(() => {
+      throw new BridgeError("REF_NOT_FOUND", "ref_9 is gone", "Look again.");
+    });
+    const result = await dispatch("tabs_context_mcp", {}, ctx, throwing);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe("REF_NOT_FOUND: ref_9 is gone\nHint: Look again.");
+  });
+
+  it("a BridgeError without a hint gets the default hint", async () => {
+    const { ctx } = makeCtx({ bridge: fakeBridge(), start: "listening" });
+    const throwing = custom(() => Promise.reject(new BridgeError("TAB_NOT_FOUND", "no tab 3")));
+    const result = await dispatch("tabs_context_mcp", {}, ctx, throwing);
+    expect(text(result)).toBe("TAB_NOT_FOUND: no tab 3\nHint: Call `tabs_context_mcp`.");
+  });
+
+  it("a thrown Error gives INTERNAL and logs the stack", async () => {
+    const { ctx, logged } = makeCtx({ bridge: fakeBridge(), start: "listening" });
+    const throwing = custom(() => {
+      throw new Error("boom");
+    });
+    const result = await dispatch("tabs_context_mcp", {}, ctx, throwing);
+    expect(text(result)).toMatch(/^INTERNAL: boom\nHint: /);
+    expect(logged.join("")).toContain("boom");
+    expect(logged.join("")).toContain("at ");
+  });
+
+  it("a stub gives INTERNAL: not implemented", async () => {
+    const { ctx } = makeCtx({ bridge: fakeBridge(), start: "listening" });
+    const result = await dispatch("tabs_context_mcp", {}, ctx);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^INTERNAL: not implemented\nHint: /);
+  });
+});
+
+describe("format helpers", () => {
+  it("formats an error with a hint line", () => {
+    expect(errorText("TIMEOUT", "slow", "Wait.")).toBe("TIMEOUT: slow\nHint: Wait.");
+    expect(errorText("TIMEOUT", "slow")).toContain("\nHint: Retry");
+  });
+
+  it("builds the truncation marker", () => {
+    expect(truncationMarker(120, "elements", "use ref_id to read a subtree")).toBe(
+      "[truncated: 120 more elements; use ref_id to read a subtree]",
+    );
+  });
+
+  it("caps text and appends the marker only when needed", () => {
+    expect(capText("abc", 5, "raise max_chars")).toBe("abc");
+    expect(capText("abcdefgh", 5, "raise max_chars")).toBe(
+      "abcde\n[truncated: 3 more characters; raise max_chars]",
+    );
+  });
+
+  it("returns an image and a text item", () => {
+    expect(imageResult("QUJD", "image/jpeg", "imageId=img_1").content).toEqual([
+      { type: "image", data: "QUJD", mimeType: "image/jpeg" },
+      { type: "text", text: "imageId=img_1" },
+    ]);
+  });
+});

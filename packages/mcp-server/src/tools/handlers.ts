@@ -1,0 +1,30 @@
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import type { ToolHandlers } from "./context.js";
+import { errorResult } from "./format.js";
+
+const notImplemented = (): CallToolResult => errorResult("INTERNAL", "not implemented");
+
+/**
+ * One entry per tool. A task that implements a tool replaces `notImplemented`
+ * in its line with the handler. Nothing else changes.
+ */
+export const handlers: ToolHandlers = {
+  tabs_context_mcp: notImplemented,
+  tabs_create_mcp: notImplemented,
+  read_page: notImplemented,
+  find: notImplemented,
+  get_page_text: notImplemented,
+  javascript_tool: notImplemented,
+  computer: notImplemented,
+  form_input: notImplemented,
+  upload_image: notImplemented,
+  navigate: notImplemented,
+  resize_window: notImplemented,
+  read_console_messages: notImplemented,
+  read_network_requests: notImplemented,
+  gif_creator: notImplemented,
+  shortcuts_list: notImplemented,
+  shortcuts_execute: notImplemented,
+  shortcuts_save: notImplemented,
+  update_plan: notImplemented,
+};

@@ -1,0 +1,33 @@
+import type { ToolArgs, ToolName } from "@local-browser-mcp/shared";
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import type { BridgeServer, StartResult } from "../bridge/BridgeServer.js";
+import type { Config } from "../config.js";
+import type { Logger } from "../log.js";
+
+/** What the tools need from the bridge. */
+export type BridgeLike = Pick<BridgeServer, "waitReady" | "request">;
+
+/** Process-wide state that the tool layer reads. `index.ts` fills the bridge fields when it starts the bridge. */
+export interface ToolEnv {
+  config: Pick<Config, "token" | "connectGraceMs" | "dataDir">;
+  log: Logger;
+  /** Undefined when the token is invalid. */
+  bridge?: BridgeLike | undefined;
+  /** The result of `bridge.start()`. Undefined until the bridge starts. */
+  bridgeStart?: Promise<StartResult> | undefined;
+}
+
+export interface DispatchContext {
+  /** Shortcut nesting depth. MCP calls use 0. */
+  depth: number;
+  /** Aborts when the MCP request is cancelled. */
+  signal: AbortSignal;
+  env: ToolEnv;
+}
+
+export type ToolHandler<N extends ToolName> = (
+  args: ToolArgs<N>,
+  ctx: DispatchContext,
+) => CallToolResult | Promise<CallToolResult>;
+
+export type ToolHandlers = { [N in ToolName]: ToolHandler<N> };

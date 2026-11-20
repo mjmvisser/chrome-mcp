@@ -6,6 +6,8 @@ import { BridgeServer } from "./bridge/BridgeServer.js";
 import { loadConfig } from "./config.js";
 import { sessionLabel } from "./label.js";
 import { createLogger } from "./log.js";
+import type { ToolEnv } from "./tools/context.js";
+import { registerTools } from "./tools/register.js";
 
 function packageVersion(): string {
   const url = new URL("../package.json", import.meta.url);
@@ -37,6 +39,8 @@ async function main(): Promise<void> {
   }
 
   const server = new McpServer({ name: "local-browser-mcp", version: packageVersion() });
+  const toolEnv: ToolEnv = { config, log };
+  registerTools(server, toolEnv);
   await server.connect(new StdioServerTransport());
   const currentLabel = (): string =>
     sessionLabel(
@@ -47,8 +51,7 @@ async function main(): Promise<void> {
     );
   log.info(`server started; session label "${currentLabel()}"`);
 
-  // With an invalid token no client can authenticate. B-030 reports CONFIG_INVALID_TOKEN.
-  // B-030 uses `bridge` to send requests.
+  // With an invalid token no client can authenticate. The tools report CONFIG_INVALID_TOKEN.
   if (config.token.ok) {
     const bridge = new BridgeServer({
       host: config.host,
@@ -60,7 +63,9 @@ async function main(): Promise<void> {
       sessionLabel: currentLabel,
       log,
     });
-    await bridge.start();
+    toolEnv.bridge = bridge;
+    toolEnv.bridgeStart = bridge.start();
+    await toolEnv.bridgeStart;
     // The listener keeps the process alive, so close it when the MCP client closes stdin.
     process.stdin.on("end", () => void bridge.close());
   }
