@@ -1,22 +1,9 @@
-import { chromium, expect, test } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-// Assumes `npm run build` ran before this test.
-const extensionDir = fileURLToPath(new URL("../packages/extension/dist", import.meta.url));
+import { expect, test } from "@playwright/test";
+import { builtExtensionDir, launchExtension } from "./launch.js";
 
 test("popup validates, generates, saves, and shows the status", async () => {
-  const userDataDir = await mkdtemp(join(tmpdir(), "lbm-popup-"));
-  const context = await chromium.launchPersistentContext(userDataDir, {
-    channel: "chromium",
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
-  });
+  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lbm-popup");
   try {
-    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
-    const id = new URL(worker.url()).host;
-
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("console", (msg) => {
@@ -73,7 +60,6 @@ test("popup validates, generates, saves, and shows the status", async () => {
     await expect(page.locator("#state-text")).not.toHaveText("Not connected: paste the token");
     expect(errors).toEqual([]);
   } finally {
-    await context.close();
-    await rm(userDataDir, { recursive: true, force: true });
+    await close();
   }
 });

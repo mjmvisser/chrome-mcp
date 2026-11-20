@@ -13,6 +13,19 @@ export function isPopupMessage(value: unknown): value is PopupMessage {
   return type === "popup-open" || type === "popup-reconnect";
 }
 
+/**
+ * Accept a runtime message only from the extension's own pages (the popup).
+ * A content script has `sender.tab`. Another extension has a different `sender.id`.
+ */
+export function parsePopupMessage(
+  message: unknown,
+  sender: { id?: string | undefined; tab?: unknown },
+  extensionId: string,
+): PopupMessage | null {
+  if (sender.id !== extensionId || sender.tab !== undefined) return null;
+  return isPopupMessage(message) ? message : null;
+}
+
 export interface StoredConnection {
   state: ConnectionStateName;
   lastError?: string | undefined;

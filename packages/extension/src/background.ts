@@ -8,7 +8,7 @@ import {
   reconnectNow,
   setRequestHandler,
 } from "./connection.js";
-import { isPopupMessage } from "./popupModel.js";
+import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 
@@ -49,8 +49,9 @@ registerMethod("tabs.create", {
 
 setRequestHandler(route);
 
-chrome.runtime.onMessage.addListener((message: unknown) => {
-  if (!isPopupMessage(message)) return;
+chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
+  const message = parsePopupMessage(raw, sender, chrome.runtime.id);
+  if (!message) return;
   void (message.type === "popup-open" ? connectNow() : reconnectNow());
 });
 

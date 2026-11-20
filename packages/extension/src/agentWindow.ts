@@ -28,10 +28,11 @@ export async function findAgent(): Promise<AgentIds | null> {
   if (
     windowId !== undefined &&
     groupId !== undefined &&
-    (await exists(() => chrome.windows.get(windowId))) &&
-    (await exists(() => chrome.tabGroups.get(groupId)))
+    (await exists(() => chrome.windows.get(windowId)))
   ) {
-    return { windowId, groupId };
+    // The user can drag the group into their own window: then it is not the agent group.
+    const group = await chrome.tabGroups.get(groupId).catch(() => undefined);
+    if (group?.windowId === windowId) return { windowId, groupId };
   }
   for (const group of await chrome.tabGroups.query({ title: GROUP_TITLE })) {
     const tabs = await chrome.tabs.query({ windowId: group.windowId });
@@ -82,6 +83,24 @@ async function popupTabIds(): Promise<number[]> {
   return (stored.popupTabIds as number[] | undefined) ?? [];
 }
 
+let popupChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * Change `popupTabIds` with read, change, write in one queue, so overlapping events lose no id.
+ * Returns true when the list changed.
+ */
+function changePopupTabIds(change: (ids: number[]) => number[]): Promise<boolean> {
+  const run = popupChain.then(async () => {
+    const ids = await popupTabIds();
+    const next = change(ids);
+    if (next.length === ids.length && next.every((id, i) => id === ids[i])) return false;
+    await chrome.storage.session.set({ popupTabIds: next });
+    return true;
+  });
+  popupChain = run.catch(() => undefined);
+  return run;
+}
+
 /** TSD-04 section 5.2: a tab in the MCP group, or a popup tab stored from the opener rule. */
 export async function isMcpTab(tabId: number): Promise<boolean> {
   if ((await popupTabIds()).includes(tabId)) return true;
@@ -115,19 +134,17 @@ export async function handleTabCreated(tab: chrome.tabs.Tab): Promise<void> {
     if (groupId === undefined || tab.groupId === groupId) return;
     await chrome.tabs.group({ tabIds: [tab.id], groupId: groupId as number });
   } else {
-    const ids = await popupTabIds();
-    if (ids.includes(tab.id)) return;
-    await chrome.storage.session.set({ popupTabIds: [...ids, tab.id] });
+    const tabId = tab.id;
+    const added = await changePopupTabIds((ids) => (ids.includes(tabId) ? ids : [...ids, tabId]));
+    if (!added) return;
   }
   onMcpSetChanged();
 }
 
 /** `chrome.tabs.onRemoved`: drop the id from `popupTabIds`. */
 export async function handleTabRemoved(tabId: number): Promise<void> {
-  const ids = await popupTabIds();
-  if (!ids.includes(tabId)) return;
-  await chrome.storage.session.set({ popupTabIds: ids.filter((id) => id !== tabId) });
-  onMcpSetChanged();
+  const removed = await changePopupTabIds((ids) => ids.filter((id) => id !== tabId));
+  if (removed) onMcpSetChanged();
 }
 
 export async function tabsContext(createIfEmpty: boolean): Promise<{

@@ -159,12 +159,22 @@ describe("ensureAgent", () => {
     expect(chromeMock.windows.create).toHaveBeenCalledTimes(2);
   });
 
+  it("does not reuse stored ids after the user drags the group into their own window", async () => {
+    const first = await ensureAgent();
+    windows.set(1, { id: 1, type: "normal" });
+    groups.find((g) => g.id === first.groupId)!.windowId = 1;
+    const second = await ensureAgent();
+    expect(second.windowId).not.toBe(1);
+    expect(second.windowId).not.toBe(first.windowId);
+    expect(chromeMock.windows.create).toHaveBeenCalledTimes(2);
+  });
+
   it("shares one run between concurrent calls", async () => {
     await Promise.all([ensureAgent(), ensureAgent()]);
     expect(chromeMock.windows.create).toHaveBeenCalledTimes(1);
   });
 
-  it("adopts a window whose tabs are all in the MCP Agent group", async () => {
+  it("adoption rule (unit part of EX-18): adopts a window whose tabs are all in the MCP Agent group", async () => {
     windows.set(7, { id: 7, type: "normal" });
     groups.push({ id: 8, windowId: 7, title: "MCP Agent" });
     tabs.push({ id: 9, windowId: 7, groupId: 8, active: true });
@@ -172,7 +182,7 @@ describe("ensureAgent", () => {
     expect(chromeMock.windows.create).not.toHaveBeenCalled();
   });
 
-  it("does not adopt a user window that has the group plus other tabs (EX-18)", async () => {
+  it("adoption rule (unit part of EX-18): does not adopt a user window with the group plus other tabs", async () => {
     windows.set(7, { id: 7, type: "normal" });
     groups.push({ id: 8, windowId: 7, title: "MCP Agent" });
     tabs.push({ id: 9, windowId: 7, groupId: 8, active: true });
@@ -248,6 +258,29 @@ describe("MCP tab set", () => {
     expect(session.popupTabIds).toEqual([700]);
     expect(popup.groupId).toBe(-1);
     expect(await isMcpTab(700)).toBe(true);
+  });
+
+  it("keeps both ids when two popup tabs are created at the same time", async () => {
+    const { tab } = await tabsCreate({});
+    windows.set(2, { id: 2, type: "popup" });
+    const mk = (id: number): FakeTab => ({
+      id,
+      windowId: 2,
+      groupId: -1,
+      active: true,
+      openerTabId: tab.tabId,
+    });
+    const a = mk(700);
+    const b = mk(701);
+    tabs.push(a, b);
+    await Promise.all([
+      handleTabCreated(a as unknown as chrome.tabs.Tab),
+      handleTabCreated(b as unknown as chrome.tabs.Tab),
+    ]);
+    expect(session.popupTabIds).toEqual([700, 701]);
+    session.popupTabIds = [700, 701, 702];
+    await Promise.all([handleTabRemoved(700), handleTabRemoved(702)]);
+    expect(session.popupTabIds).toEqual([701]);
   });
 
   it("onRemoved removes the id from popupTabIds", async () => {

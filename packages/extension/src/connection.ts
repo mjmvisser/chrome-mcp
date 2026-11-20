@@ -39,12 +39,16 @@ export interface ConnectionState {
 export type RequestHandler = (method: string, params: unknown) => Promise<unknown>;
 
 const HELLO_ID = 1;
+/** Session storage key that only `onHello` writes: the session label of the last accepted hello. */
+const LAST_HELLO_LABEL_KEY = "lastHelloLabel";
 
 let current: { id: number; ws: WebSocket } | null = null;
 let nextSocketId = 1;
 let starting = false;
 let generation = 0;
 let opened = false;
+/** Id of the socket whose hello result was accepted. Server requests run only on this socket. */
+let helloSocketId: number | null = null;
 let failures = 0;
 let attempt = 0;
 let backoffTimer: ReturnType<typeof setTimeout> | undefined;
@@ -154,14 +158,14 @@ export async function connectNow(): Promise<void> {
       return;
     }
     // Open the socket before the first await after this point, so `current` is set at once.
-    openSocket(settings);
-    await setState("connecting", status.lastError);
+    if (openSocket(settings)) await setState("connecting", status.lastError);
   } finally {
     if (gen === generation) starting = false;
   }
 }
 
-function openSocket(settings: Settings): void {
+/** Returns false when the socket cannot be created. The state is then `error` and a retry is scheduled. */
+function openSocket(settings: Settings): boolean {
   const id = nextSocketId++;
   opened = false;
   let ws: WebSocket;
@@ -174,7 +178,7 @@ function openSocket(settings: Settings): void {
     failures += 1;
     void setState("error", err instanceof Error ? err.message : String(err));
     scheduleReconnect();
-    return;
+    return false;
   }
   current = { id, ws };
   const isCurrent = (): boolean => current?.id === id;
@@ -197,6 +201,7 @@ function openSocket(settings: Settings): void {
   ws.addEventListener("error", () => {
     // A close event always follows. Handle the failure there.
   });
+  return true;
 }
 
 async function sendHello(ws: WebSocket, id: number): Promise<void> {
@@ -239,19 +244,23 @@ async function onHello(ws: WebSocket, id: number, result: unknown): Promise<void
     return;
   }
   const hello = parsed.data;
-  const stored = await chrome.storage.session.get("connection");
+  const stored = await chrome.storage.session.get(LAST_HELLO_LABEL_KEY);
   if (current?.id !== id) return;
-  const previous = (stored["connection"] as { sessionLabel?: string } | undefined)?.sessionLabel;
+  const previous = stored[LAST_HELLO_LABEL_KEY] as string | undefined;
   if (previous !== undefined && previous !== hello.sessionLabel) {
     await chrome.storage.session.remove("plan");
   }
-  await chrome.storage.session.set({ imageTier: hello.imageTier });
+  await chrome.storage.session.set({
+    imageTier: hello.imageTier,
+    [LAST_HELLO_LABEL_KEY]: hello.sessionLabel,
+  });
   if (current?.id !== id) return;
   attempt = 0;
   failures = 0;
   status.sessionLabel = hello.sessionLabel;
   status.serverVersion = hello.serverVersion;
   status.lastCloseCode = undefined;
+  helloSocketId = id;
   startHeartbeat(ws, id);
   await setState("connected");
 }
@@ -280,6 +289,12 @@ async function onMessage(ws: WebSocket, id: number, data: unknown): Promise<void
   }
   const req = RequestSchema.safeParse(msg);
   if (req.success) {
+    if (helloSocketId !== id) {
+      // The hello result is not accepted yet: run nothing.
+      const reply = failure(req.data.id, JSONRPC_ERRORS.INVALID_REQUEST, "Hello is not complete");
+      if (current?.id === id) send(ws, reply);
+      return;
+    }
     await onRequest(ws, id, req.data.id, req.data.method, req.data.params);
     return;
   }
@@ -381,6 +396,7 @@ export function resetConnectionForTests(): void {
   current = null;
   starting = false;
   opened = false;
+  helloSocketId = null;
   failures = 0;
   attempt = 0;
   handler = null;

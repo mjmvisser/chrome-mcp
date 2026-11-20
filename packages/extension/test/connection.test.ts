@@ -181,17 +181,33 @@ describe("connection", () => {
     });
   });
 
-  it("EX-16: an alarm and a backoff timer in the same tick open one socket", async () => {
+  it("EX-16a: the alarm fires while the backoff timer's connect waits on settings", async () => {
     setSettings({});
     await connectNow();
     FakeWebSocket.instances[0]!.serverClose(1006); // schedules a backoff timer of 500 ms
     await flush();
     expect(FakeWebSocket.instances).toHaveLength(1);
-    // The alarm fires first, then the backoff timer in the same tick.
-    const alarm = handleAlarm(KEEPALIVE_ALARM);
-    await vi.advanceTimersByTimeAsync(500);
+    // Hold `getSettings` so the connect of the backoff timer stays in flight.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const realGet = local["get"] as (key: string) => Promise<unknown>;
+    local["get"] = vi.fn(async (key: string) => {
+      await gate;
+      return realGet(key);
+    });
+    await vi.advanceTimersByTimeAsync(500); // the timer fires: connectNow waits on the gate
+    const alarm = handleAlarm(KEEPALIVE_ALARM); // fires while the first connect waits
+    release();
     await alarm;
+    await flush();
     expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("EX-16b: connectNow and handleAlarm back to back open one socket", async () => {
+    setSettings({});
+    await Promise.all([connectNow(), handleAlarm(KEEPALIVE_ALARM)]);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
   it("ignores events from a stale socket after a reconnect", async () => {
@@ -311,6 +327,61 @@ describe("connection", () => {
     ws3.receive(helloResult("label-b"));
     await flush();
     expect(session.data["plan"]).toBeUndefined();
+  });
+
+  it("keeps the plan decision across a service worker restart (EX-13)", async () => {
+    setSettings({});
+    await connectFully("label-a");
+    for (const [label, kept] of [
+      ["label-a", true],
+      ["label-b", false],
+    ] as const) {
+      // A restart: module state is gone, session storage stays. Publishing clears the stored label.
+      resetConnectionForTests();
+      session.data["plan"] = { steps: ["b"] };
+      await connectNow();
+      const ws = FakeWebSocket.instances.at(-1)!;
+      ws.open();
+      await flush();
+      ws.receive(helloResult(label));
+      await flush();
+      expect(session.data["plan"]).toEqual(kept ? { steps: ["b"] } : undefined);
+    }
+  });
+
+  it("reports error, not connecting, when the WebSocket constructor throws", async () => {
+    setSettings({});
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        constructor() {
+          throw new Error("bad url");
+        }
+      },
+    );
+    await connectNow();
+    expect(getConnectionState()).toMatchObject({ state: "error", lastError: "bad url" });
+    expect(session.data["connection"]).toMatchObject({ state: "error", lastError: "bad url" });
+  });
+
+  it("answers a request before the hello result with -32600 and runs no handler", async () => {
+    setSettings({});
+    const handlerFn = vi.fn(() => Promise.resolve("done"));
+    await connectNow();
+    setRequestHandler(handlerFn);
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    await flush();
+    expect(getConnectionState().state).toBe("handshaking");
+    ws.receive({ jsonrpc: "2.0", id: 5, method: "tabs.context", params: {} });
+    await flush();
+    expect(handlerFn).not.toHaveBeenCalled();
+    expect(ws.sent.at(-1)).toMatchObject({ jsonrpc: "2.0", id: 5, error: { code: -32600 } });
+    ws.receive(helloResult());
+    await flush();
+    ws.receive({ jsonrpc: "2.0", id: 6, method: "tabs.context", params: {} });
+    await flush();
+    expect(handlerFn).toHaveBeenCalledTimes(1);
   });
 
   it("answers an unknown server request with -32601", async () => {

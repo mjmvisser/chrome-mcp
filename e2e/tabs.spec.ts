@@ -1,14 +1,14 @@
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { chromium, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { builtExtensionDir, launchExtension, type LaunchedExtension } from "./launch.js";
 
 // Assumes `npm run build` ran before this test.
-const extensionDir = fileURLToPath(new URL("../packages/extension/dist", import.meta.url));
 const serverFile = fileURLToPath(new URL("../packages/mcp-server/dist/index.js", import.meta.url));
 
 async function freePort(): Promise<number> {
@@ -24,8 +24,7 @@ function text(result: { content: unknown }): string {
   return (result.content as { text?: string }[])[0]?.text ?? "";
 }
 
-test("tabs_context_mcp and tabs_create_mcp use a separate agent window and group", async () => {
-  const userDataDir = await mkdtemp(join(tmpdir(), "lbm-tabs-profile-"));
+test("TB-1: tabs_context_mcp and tabs_create_mcp use a separate agent window and group", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "lbm-tabs-data-"));
   const port = await freePort();
   const env: Record<string, string> = {};
@@ -44,14 +43,12 @@ test("tabs_context_mcp and tabs_create_mcp use a separate agent window and group
     stderr: "ignore",
   });
   const client = new Client({ name: "e2e-tabs", version: "0.0.0" });
-  const context = await chromium.launchPersistentContext(userDataDir, {
-    channel: "chromium",
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
-  });
+  let launched: LaunchedExtension | undefined;
   try {
     await client.connect(transport);
     const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
-    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    launched = await launchExtension(builtExtensionDir, "lbm-tabs-profile");
+    const { worker } = launched;
     await worker.evaluate(
       async ({ port, token }) => {
         const stored = await chrome.storage.local.get("settings");
@@ -74,7 +71,7 @@ test("tabs_context_mcp and tabs_create_mcp use a separate agent window and group
           });
           return result.isError ? text(result) : "ok";
         },
-        { timeout: 30_000 },
+        { timeout: 30_000, message: "the bridge did not connect within 30 s" },
       )
       .toBe("ok");
     const before = await windowIds();
@@ -118,8 +115,7 @@ test("tabs_context_mcp and tabs_create_mcp use a separate agent window and group
     expect(firstWindowTabs).toBe(1);
   } finally {
     await client.close().catch(() => undefined);
-    await context.close();
-    await rm(userDataDir, { recursive: true, force: true });
+    await launched?.close();
     await rm(dataDir, { recursive: true, force: true });
   }
 });

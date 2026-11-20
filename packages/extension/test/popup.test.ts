@@ -3,6 +3,7 @@ import { TOKEN_REGEX } from "@local-browser-mcp/shared";
 import {
   generateToken,
   isPopupMessage,
+  parsePopupMessage,
   parsePort,
   statusView,
   tokenCommand,
@@ -87,5 +88,22 @@ describe("isPopupMessage", () => {
     expect(isPopupMessage({ type: "popup-reconnect" })).toBe(true);
     expect(isPopupMessage({ type: "other" })).toBe(false);
     expect(isPopupMessage(null)).toBe(false);
+  });
+});
+
+describe("parsePopupMessage", () => {
+  const msg = { type: "popup-open" };
+  it("accepts a message from an extension page", () => {
+    expect(parsePopupMessage(msg, { id: "me" }, "me")).toEqual(msg);
+  });
+  it("rejects a message from a content script (sender.tab)", () => {
+    expect(parsePopupMessage(msg, { id: "me", tab: { id: 1 } }, "me")).toBeNull();
+  });
+  it("rejects a message from another extension", () => {
+    expect(parsePopupMessage(msg, { id: "other" }, "me")).toBeNull();
+    expect(parsePopupMessage(msg, {}, "me")).toBeNull();
+  });
+  it("rejects an unknown message", () => {
+    expect(parsePopupMessage({ type: "x" }, { id: "me" }, "me")).toBeNull();
   });
 });
