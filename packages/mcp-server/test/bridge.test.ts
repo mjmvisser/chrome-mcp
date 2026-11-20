@@ -5,6 +5,7 @@ import { WebSocket } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { BridgeError, BridgeServer, type BridgeServerOptions } from "../src/bridge/BridgeServer.js";
 import { createLogger } from "../src/log.js";
+import { dispatch } from "../src/tools/dispatch.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 const EXT_PROTOCOL = "local-browser-mcp.v1";
@@ -159,6 +160,9 @@ describe("BridgeServer authentication", () => {
     const wrong = [EXT_PROTOCOL, `lbm-token.${TOKEN.replace(/^./, "Z")}`];
     expect(await attempt(port, wrong, { Origin: ORIGIN })).toEqual({ status: 401 });
     expect(await attempt(port, [EXT_PROTOCOL], { Origin: ORIGIN })).toEqual({ status: 401 });
+    // No `connection` event: the ws server never accepted a socket.
+    const wss = (bridge as unknown as { wss: { clients: Set<unknown> } }).wss;
+    expect(wss.clients.size).toBe(0);
     expect(bridge.ready).toBe(false);
   });
 
@@ -269,7 +273,7 @@ describe("BridgeServer hello", () => {
     expect(bridge.ready).toBe(false);
   });
 
-  it("BP-15: closes with 4002 on a protocol mismatch and waitReady rejects", async () => {
+  it("BP-15: closes with 4002 on a protocol mismatch and a tool call returns PROTOCOL_MISMATCH", async () => {
     const { port, bridge } = await startBridge();
     const ws = await connect(port, extProtocols, { Origin: ORIGIN });
     const done = closed(ws);
@@ -283,6 +287,24 @@ describe("BridgeServer hello", () => {
     );
     expect((await done).code).toBe(4002);
     await expect(bridge.waitReady(1000)).rejects.toMatchObject({ code: "PROTOCOL_MISMATCH" });
+    const result = await dispatch(
+      "tabs_context_mcp",
+      { createIfEmpty: false },
+      {
+        depth: 0,
+        signal: new AbortController().signal,
+        env: {
+          config: { token: { ok: true, token: TOKEN }, connectGraceMs: 1000, dataDir: "/unused" },
+          log: createLogger({ level: "error", write: () => {} }),
+          bridge,
+          bridgeStart: Promise.resolve("listening"),
+        },
+      },
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringMatching(/^PROTOCOL_MISMATCH: /),
+    });
     const good = await fakeExtension(port);
     expect(good.reply.result.protocolVersion).toBe(PROTOCOL_VERSION);
     await expect(bridge.waitReady(1000)).resolves.toBeUndefined();
