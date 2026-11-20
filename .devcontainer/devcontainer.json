@@ -1,0 +1,32 @@
+// See https://containers.dev/implementors/json_reference/ for configuration reference
+{
+	"name": "local-browser-mcp",
+	"build": {
+		"dockerfile": "Dockerfile"
+	},
+	"remoteUser": "node",
+	"forwardPorts": [9229],
+	"portsAttributes": {
+		"9229": {
+			"label": "Local Browser MCP Bridge",
+			"onAutoForward": "silent"
+		}
+	},
+	"mounts": [
+		"source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind,consistency=cached"
+	],
+	"containerEnv": {
+		"CLAUDE_CONFIG_DIR": "/home/node/.claude",
+		"CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}"
+	},
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"anthropic.claude-code",
+				"dbaeumer.vscode-eslint",
+				"esbenp.prettier-vscode",
+				"usernamehw.errorlens"
+			]
+		}
+	}
+}

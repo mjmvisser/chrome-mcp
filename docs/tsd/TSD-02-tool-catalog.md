@@ -1,0 +1,334 @@
+# TSD-02: MCP tool catalog
+
+Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/tools.ts`. Keep this file and that module the same.
+
+## 1. Conventions
+
+- **Names:** tool names and parameter names follow the original spec (`snake_case` where the spec used it, `tabId` where the spec used it).
+- **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. If the viewport's long edge is 1568 CSS px or less, one screenshot pixel equals one CSS pixel. Above that, scale = long edge / 1568 (D-013, TSD-06 section 1).
+- **Tab scope:** every `tabId` must be in the MCP group (D-006), unless "Allow any tab" is on.
+- **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
+- **Text caps:** each tool has a `max_chars` or `limit`. Truncated output ends with `[truncated: <n> more characters; <how to see more>]`.
+- **Images:** returned as MCP `ImageContent` (`type: "image"`, `data`, `mimeType`) plus a text item with metadata.
+
+## 2. Tool list
+
+| # | Tool | Runs in |
+|---|---|---|
+| 1 | `tabs_context_mcp` | extension |
+| 2 | `tabs_create_mcp` | extension |
+| 3 | `read_page` | content script |
+| 4 | `find` | content script |
+| 5 | `get_page_text` | content script |
+| 6 | `javascript_tool` | extension (CDP) |
+| 7 | `computer` | extension (CDP, capture); `wait` in server |
+| 8 | `form_input` | content script |
+| 9 | `upload_image` | server (bytes) + content script |
+| 10 | `navigate` | extension |
+| 11 | `resize_window` | extension |
+| 12 | `read_console_messages` | extension (CDP) |
+| 13 | `read_network_requests` | extension (CDP) |
+| 14 | `gif_creator` | server |
+| 15a | `shortcuts_list` | extension storage |
+| 15b | `shortcuts_execute` | server runner |
+| 15c | `shortcuts_save` | extension storage |
+| 16 | `update_plan` | server + extension popup |
+
+## 3. Tools
+
+### 3.1 `tabs_context_mcp`
+
+List the tabs in the MCP group.
+
+```ts
+{ createIfEmpty?: boolean = false }
+```
+
+- If no group exists and `createIfEmpty` is true, create a tab with `about:blank` in the last focused window, group it, and name the group "MCP Agent" (color `orange`).
+- If no group exists and `createIfEmpty` is false, return an empty list with a hint to use `createIfEmpty: true`.
+
+Output (text):
+
+```
+MCP group 412 (3 tabs)
+- tabId 1093 [active] "Login - Acme" https://app.acme.test/login
+- tabId 1101 "Docs" https://docs.acme.test/
+- tabId 1102 "about:blank" about:blank
+```
+
+### 3.2 `tabs_create_mcp`
+
+```ts
+{ url?: string = "about:blank", active?: boolean = true }
+```
+
+- Creates the group if it does not exist. Adds the new tab to it.
+- `url` is subject to the allowlist.
+- Output: `Created tabId 1104 in MCP group 412: <url>`.
+
+### 3.3 `read_page`
+
+Return a compact accessibility tree with refs.
+
+```ts
+{
+  tabId: number,
+  filter?: "interactive" | "all" = "interactive",
+  depth?: number = 30,          // 1-100, levels below the root
+  ref_id?: string,              // "ref_12": use this element as the root
+  max_chars?: number = 40000    // 1000-100000
+}
+```
+
+Output header, then one line per node, indented by depth (format in TSD-05 section 4):
+
+```
+url: https://app.acme.test/login  title: "Login - Acme"  viewport: 1280x800  scale: 1
+[ref_1] main
+  [ref_2] heading "Sign in" level=1
+  [ref_3] textbox "Email" placeholder="you@example.com" value=""
+  [ref_4] textbox "Password" type=password
+  [ref_5] checkbox "Remember me" checked=false
+  [ref_6] button "Continue"
+  [ref_7] link "Forgot password?" href=/reset offscreen
+```
+
+Errors: `REF_NOT_FOUND` for an unknown `ref_id`.
+
+### 3.4 `find`
+
+```ts
+{ tabId: number, query: string, limit?: number = 10 /* 1-50 */ }
+```
+
+- Heuristic search. It does not use a model (TSD-05 section 5).
+- Output: one line per match, best first:
+
+```
+[ref_6] button "Continue" box=(560,412,160,40) score=0.94
+[ref_9] link "Continue as guest" box=(560,470,140,20) score=0.71 offscreen
+```
+
+`box` is `(x, y, width, height)` of the element, in screenshot pixels.
+
+### 3.5 `get_page_text`
+
+```ts
+{ tabId: number, max_chars?: number = 50000 /* 1000-200000 */ }
+```
+
+Output: `title`, `url`, `source: readability|fallback`, a blank line, then the text. Headings start with `#` marks, list items with `- `.
+
+### 3.6 `javascript_tool`
+
+```ts
+{ tabId: number, code: string, timeoutMs?: number = 10000 /* 100-60000 */ }
+```
+
+- Evaluates `code` in the page main world with CDP `Runtime.evaluate` (D-012). Top-level `await` works. The value of the last expression is the result.
+- Serializable results are returned as JSON. DOM nodes, functions, and other non-serializable values return the CDP `description` string (for example `HTMLButtonElement`).
+- An exception returns `isError: true` with the exception text and the stack.
+- Output cap: 20000 characters.
+
+### 3.7 `computer`
+
+```ts
+{
+  tabId: number,                       // optional only for action "wait"
+  action:
+    | "screenshot" | "zoom"
+    | "left_click" | "right_click" | "double_click" | "triple_click" | "hover"
+    | "left_click_drag"
+    | "type" | "key"
+    | "scroll" | "scroll_to"
+    | "wait",
+  coordinate?: [number, number],       // click/hover target, drag end, scroll position
+  ref?: string,                        // alternative target for click/hover/scroll_to
+  start_coordinate?: [number, number], // drag start
+  modifiers?: ("shift" | "ctrl" | "alt" | "meta" | "cmd")[],
+  text?: string,                       // "type": text to insert; "key": combos, space separated
+  repeat?: number = 1,                 // "key": 1-50
+  scroll_direction?: "up" | "down" | "left" | "right",
+  scroll_amount?: number = 3,          // 1-20 wheel ticks of 100 px
+  region?: [number, number, number, number], // "zoom": x0, y0, x1, y1
+  duration?: number,                   // "wait": seconds, 0-30
+  format?: "jpeg" | "png" = "jpeg",    // "screenshot", "zoom"
+  quality?: number = 80                // jpeg only, 1-100
+}
+```
+
+Required fields per action:
+
+| Action | Required | Notes |
+|---|---|---|
+| `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. |
+| `zoom` | `region` | Captures the region at device resolution (2x on Retina). Long edge ≤ 1568 px. Does not change the stored scale. |
+| `left_click`, `right_click`, `double_click`, `triple_click`, `hover` | `coordinate` or `ref` | `ref`: scroll into view, use the box center. Output names the element hit at that point. |
+| `left_click_drag` | `start_coordinate`, `coordinate` | Uses HTML5 drag-and-drop interception if the page starts a drag (TSD-06 section 4). |
+| `type` | `text` | Inserts text into the focused element (`Input.insertText`). |
+| `key` | `text` | For example `"Enter"`, `"cmd+a Backspace"`, `"ctrl+shift+Tab"`. Each space-separated combo is pressed `repeat` times. |
+| `scroll` | `scroll_direction` | `coordinate` defaults to the viewport center. |
+| `scroll_to` | `ref` | `scrollIntoView({block: "center"})`. |
+| `wait` | `duration` | Values above 30 are clamped to 30. Runs in the server. |
+
+Text output examples: `left_click at (612,431) hit button "Continue" [ref_6]`; `key cmd+a x1, Backspace x1`.
+
+### 3.8 `form_input`
+
+```ts
+{ tabId: number, ref: string, value: string | number | boolean | string[] }
+```
+
+| Element | `value` | Behavior |
+|---|---|---|
+| `input` (text-like, number, date, range, color) | string or number | Native value setter, then `input` and `change`, then `blur` |
+| `textarea` | string | Same as text input |
+| `select` | string or `string[]` (multiple) | Match option `value`, then option label text (exact, then case-insensitive) |
+| checkbox | boolean | `click()` if the state differs |
+| radio | `true` | `click()` if not checked |
+| contenteditable | string | Focus, select all, `insertText` |
+
+Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` for a wrong value type or no matching option.
+
+### 3.9 `upload_image`
+
+```ts
+{
+  tabId: number,
+  // exactly one source
+  imageId?: string,                 // from a computer screenshot or zoom
+  base64?: string, mimeType?: string, filename?: string,
+  path?: string,                    // absolute path on the macOS host (CDP DOM.setFileInputFiles)
+  // exactly one target
+  ref?: string,                     // a file input, or an element to drop on
+  coordinate?: [number, number]     // drop target
+}
+```
+
+- `imageId` and `base64` use the in-page `DataTransfer` method (D-004).
+- `path` is valid only with `ref` on an `input[type=file]`.
+- Default filename: `<imageId>.<ext>` or `upload.<ext>`.
+- Size limit: 25 MiB decoded.
+
+### 3.10 `navigate`
+
+```ts
+{
+  tabId: number,
+  url: string,                      // URL, or "back" | "forward" | "reload"
+  waitUntil?: "domcontentloaded" | "load" | "networkidle" = "load",
+  timeoutMs?: number = 30000        // 1000-120000
+}
+```
+
+- A URL without a scheme gets `https://`, except `localhost`, `127.0.0.1`, and `*.localhost`, which get `http://`.
+- The allowlist applies to the target URL.
+- On timeout, the tool returns success with `waited: timeout` and the current URL. Pages that never go idle should not fail the call.
+- Output: `Navigated to <final url> "<title>" (load, 840 ms)`.
+
+### 3.11 `resize_window`
+
+```ts
+{ tabId: number, width: number /* 200-10000 */, height: number /* 200-10000 */ }
+```
+
+- Sets the window `state` to `normal` first if it is maximized, minimized, or fullscreen.
+- Output: `Window 77 resized to 1280x800 (viewport 1280x713)`.
+
+### 3.12 `read_console_messages`
+
+```ts
+{
+  tabId: number,
+  pattern?: string,                 // JavaScript regular expression, matched against text
+  onlyErrors?: boolean = false,     // error level and uncaught exceptions only
+  limit?: number = 100,             // 1-1000, newest last
+  clear?: boolean = false           // clear the buffer after reading
+}
+```
+
+Output: `[12:03:44.120] error  Uncaught TypeError: x is undefined (app.js:41:7)`, one line per entry. The first call on a tab notes when capture started.
+
+### 3.13 `read_network_requests`
+
+```ts
+{
+  tabId: number,
+  urlPattern?: string,              // JavaScript regular expression
+  limit?: number = 100,             // 1-1000
+  clear?: boolean = false,
+  includeBodies?: boolean = false,
+  maxBodyBytes?: number = 10000     // per body, 0-1000000
+}
+```
+
+Output: one line per request, `GET 200 fetch 142ms 3.1kB https://api.acme.test/me`. With `includeBodies`, request and response bodies follow each line, indented.
+
+### 3.14 `gif_creator`
+
+```ts
+{
+  action: "start_recording" | "stop_recording" | "export",
+  tabId?: number,                   // required for start_recording
+  filename?: string,                // export; default "recording-<timestamp>.gif"
+  width?: number = 800,             // export; 200-1600, keeps aspect ratio
+  inline?: boolean = false          // export; also return the GIF as image content
+}
+```
+
+- `start_recording` clears old frames, captures one frame, and records a frame after each later `computer` action on that tab.
+- `stop_recording` keeps the frames for export.
+- `export` writes `<LOCAL_BROWSER_MCP_OUTPUT_DIR>/recordings/<filename>` and returns the container path, frame count, and size.
+
+### 3.15 `shortcuts_list`
+
+```ts
+{}
+```
+
+Output: `id`, `name`, `description`, and parameters of each shortcut.
+
+### 3.16 `shortcuts_execute`
+
+```ts
+{ id: string, params?: Record<string, string | number | boolean>, tabId?: number }
+```
+
+- `tabId` is available to steps as `{{tabId}}`.
+- Steps run in order. The first failed step stops the run.
+- Output: one line per step (`1 navigate ok`, `2 form_input ok`, `3 computer error REF_NOT_FOUND ...`). If the last step returns an image, the image is included.
+
+### 3.17 `shortcuts_save`
+
+```ts
+{ shortcut: Shortcut } | { id: string, delete: true }
+```
+
+The `Shortcut` schema:
+
+```ts
+{
+  id: string,                       // [a-z0-9-]{1,64}
+  name: string,
+  description?: string,
+  params?: { name: string, description?: string, required?: boolean, default?: string | number | boolean }[],
+  steps: { tool: ToolName, args: Record<string, unknown> }[]  // 1-50 steps
+}
+```
+
+- String values in `args` can contain `{{param}}` placeholders. A value that is only a placeholder keeps the parameter type.
+- Steps cannot call `shortcuts_execute`, `shortcuts_save`, or `update_plan`.
+- `shortcuts_save` validates each step's `args` against that tool's schema, with placeholders replaced by type-correct sample values.
+
+### 3.18 `update_plan`
+
+```ts
+{
+  title?: string,
+  steps: { description: string, status?: "pending" | "in_progress" | "done" | "skipped" = "pending" }[],
+  domains?: string[]                // patterns, same syntax as the allowlist
+}
+```
+
+- Replaces the current plan. The popup shows it.
+- Output: the plan as a checklist, then `Domains: allowed: a, b. blocked: c. Ask the user to approve blocked domains in the extension popup.` (D-009)
