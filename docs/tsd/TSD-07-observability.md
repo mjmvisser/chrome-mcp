@@ -5,9 +5,9 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/background/observe.ts`
 ## 1. Capture start
 
 - Capture starts when the debugger attaches to a tab (TSD-04 section 7). The attach enables `Runtime`, `Log`, and `Network`.
-- The debugger attaches lazily, on the first CDP need. Input uses CDP (D-007), so in most sessions capture starts with the first click.
-- If `read_console_messages` or `read_network_requests` is the first CDP call on a tab, it attaches and returns what exists. `Runtime.enable` replays console messages that the page logged before the attach (Chrome keeps a limited number). Network requests from before the attach are not available. The output says `capture started at <time>; reload the page to capture page-load requests`.
-- Buffers live in service worker memory per tab (SDD section 5). A worker restart clears them. The output then shows a new `captureSince` time.
+- The debugger attaches on the first gated call to a tab (D-026), so capture starts with the agent's first action on that tab.
+- If `read_console_messages` or `read_network_requests` is the first call on a tab, it attaches and returns what exists. `Runtime.enable` replays console messages that the page logged before the attach (Chrome keeps a limited number). Network requests from before the attach are not available. The output says `capture started at <time>; reload the page to capture page-load requests`.
+- Buffers live in service worker memory per tab (SDD section 5). An attached debugger keeps the worker alive (Chrome ≥ 118), so buffers are lost only after `detachAll` (60 s without the bridge) lets the worker stop. The output then shows a new `captureSince` time.
 - Buffers clear on tab close and on debugger detach. They do **not** clear on navigation, so the agent can see errors from a page that redirected. Each entry records the page URL at capture time.
 
 ## 2. Console

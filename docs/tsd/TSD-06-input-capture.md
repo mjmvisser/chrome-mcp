@@ -1,8 +1,8 @@
 # TSD-06: Input, capture, and JavaScript
 
-Parent: [SDD](../SDD.md) · Files: `packages/extension/src/background/{input,capture,js}.ts`, `packages/shared/src/keys.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-013, D-020
+Parent: [SDD](../SDD.md) · Files: `packages/extension/src/background/{input,capture,js}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026
 
-## 1. Coordinate spaces
+## 1. Coordinate spaces and scale
 
 | Space | Unit | Used by |
 |---|---|---|
@@ -10,11 +10,35 @@ Parent: [SDD](../SDD.md) · Files: `packages/extension/src/background/{input,cap
 | Screenshot px | Pixels of the image returned to the agent | All agent-facing coordinates (TSD-02 section 1) |
 | Device px | `captureVisibleTab` output | Internal only |
 
-- `maxEdge = 1568`.
-- Scale `s = max(1, max(innerWidth, innerHeight) / maxEdge)`. One screenshot px equals `s` CSS px.
-- `s` is a pure function of the current viewport. The extension computes it on each call, so it needs no stored state. If the viewport changes between a screenshot and a click, the click uses the new scale, which matches what a new screenshot would show.
+### 1.1 Scale function (`shared/imageScale.ts`, D-025)
+
+```ts
+const TIERS = {
+  standard: { maxEdge: 1568, maxTokens: 1568 },
+  high:     { maxEdge: 2576, maxTokens: 4784 },
+};
+const tokens = (w: number, h: number) => Math.ceil(w / 28) * Math.ceil(h / 28);
+
+function scaleFor(cssW: number, cssH: number, tier: Tier): number {
+  // smallest s >= 1 with round(cssW/s), round(cssH/s) inside both limits
+  let s = Math.max(1, Math.max(cssW, cssH) / tier.maxEdge);
+  // binary search on s in [s, s * 4] until tokens(...) <= maxTokens; precision 0.001
+}
+```
+
+- The server sends the tier (`LOCAL_BROWSER_MCP_IMAGE_TIER`) with each `capture.screenshot` request. The extension keeps the last tier it received and uses it to convert coordinates for input calls.
+- `s` is a pure function of the viewport and the tier, so no per-tab state is stored. If the viewport changes between a screenshot and a click, the click uses the new scale, which matches what a new screenshot would show.
 - Agent to CSS: `(x × s, y × s)`. CSS to agent (boxes in `find`, `read_page` header): divide by `s` and round.
 - Effective device ratio `r = bitmap.width / innerWidth`. This includes page zoom and the Retina factor.
+- Re-check the limit values against the Claude vision documentation at M5 (B-055).
+
+Examples (standard tier, approximate until the unit test fixes them):
+
+| Viewport (CSS px) | Tokens at s = 1 | Result |
+|---|---|---|
+| 1280 × 800 | 46 × 29 = 1334 | s = 1 |
+| 1512 × 900 | 54 × 33 = 1782 | s ≈ 1.07 |
+| 1920 × 1080 | 69 × 39 = 2691 | s ≈ 1.32 |
 
 ## 2. Mouse
 
@@ -31,6 +55,7 @@ CDP `Input.dispatchMouseEvent` with `x`, `y` in CSS px. Modifier bitmask: Alt 1,
 - `buttons` is set on `mousePressed` (left 1, right 2) and is 0 on release.
 - Target by `ref`: `geom.resolveRef` scrolls the element into view if needed, then returns its center. After the click, `geom.hitTest` at the same point names the element. If the hit element is not the target or a descendant of it, the output adds `warning: covered by <description>`.
 - Target by `coordinate`: convert to CSS px. If outside the viewport, return `INVALID_ARGUMENT`.
+- If a dialog or file chooser opens during the sequence, the call resolves with that event (TSD-04 section 8).
 
 ## 3. Keyboard
 
@@ -40,18 +65,18 @@ CDP `Input.dispatchMouseEvent` with `x`, `y` in CSS px. Modifier bitmask: Alt 1,
 - A literal plus key is `plus` (for example `ctrl+plus`). A literal space key is `Space`.
 - Modifier aliases: `cmd`, `command`, `meta`, `super`, `win` → Meta; `ctrl`, `control` → Control; `alt`, `option`, `opt` → Alt; `shift` → Shift.
 - Key aliases: `Return` → Enter, `Esc` → Escape, `Del` → Delete, `Up`/`Down`/`Left`/`Right` → `Arrow*`, `PgUp`/`PgDn` → `PageUp`/`PageDown`.
-- Each key maps to `{ key, code, windowsVirtualKeyCode, text? }`. The table covers letters, digits, US punctuation, `F1`-`F12`, navigation keys, editing keys, and `Space`.
+- Each key maps to `{ key, code, windowsVirtualKeyCode, text?, shiftText? }`. The table covers letters, digits, US punctuation, `F1`-`F12`, navigation keys, editing keys, and `Space`. `shiftText` gives the US shifted character (`1` → `!`, `/` → `?`), and `key` takes that value when Shift is held.
 - An unknown key returns `INVALID_ARGUMENT` with the closest known name.
 
 ### 3.2 Dispatch
 
 1. For each modifier in order: `rawKeyDown` with the modifier bitmask so far.
-2. Main key: `keyDown` with `text` if the key is printable and neither Ctrl nor Meta is held; else `rawKeyDown` without text. Then `keyUp`.
+2. Main key: `keyDown` with `text` (or `shiftText`) if the key is printable and neither Ctrl nor Meta is held; else `rawKeyDown` without text. Then `keyUp`.
 3. Release modifiers in reverse order with `keyUp`.
 
 ### 3.3 macOS editing commands
 
-On macOS, editing shortcuts come from the native menu, not from the renderer's keydown handling. Chrome needs the CDP `commands` field on the main key's `keyDown`. The table applies when `chrome.runtime.getPlatformInfo().os === "mac"`.
+On macOS, editing shortcuts come from the native menu, not from the renderer's keydown handling. Chrome needs the CDP `commands` field on the main key's `keyDown`. The table applies when `chrome.runtime.getPlatformInfo().os === "mac"`. The command names are not verified yet. IN-2 and the M5 manual check confirm them.
 
 | Combo | `commands` |
 |---|---|
@@ -96,29 +121,32 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 
 ### 5.1 `capture.screenshot`
 
-1. Run the permission gate (TSD-04 section 6).
-2. If the tab is not active in its window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint (D-020). The window is not focused or raised.
-3. If the window is minimized, return `INVALID_ARGUMENT: window is minimized`.
+1. Run the permission gate (TSD-04 section 6). Screenshots are allowed while a dialog is open.
+2. If the tab is not active in the agent window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint. The agent window is not focused or raised (D-024).
+3. If the window is minimized, return `WINDOW_MINIMIZED`.
 4. Wait for the capture throttle (5.3).
 5. `chrome.tabs.captureVisibleTab(windowId, { format, quality })` gives a data URL in device px.
 6. Viewport: `chrome.scripting.executeScript({ func: () => [innerWidth, innerHeight] })`. This needs no content script.
-7. `createImageBitmap` from the decoded bytes. Target size = viewport ÷ `s` (section 1), rounded.
-8. Draw to an `OffscreenCanvas` with `imageSmoothingQuality = "high"`. `convertToBlob({ type, quality: quality / 100 })`.
-9. Return `base64`, `mimeType`, `width`, `height`, `scale: s`.
+7. Decode the data URL with `atob` into a `Blob` (not `fetch`, which the privacy lint rule bans). `createImageBitmap` from it.
+8. Target size = viewport ÷ `s` (section 1), rounded.
+9. Draw to an `OffscreenCanvas` with `imageSmoothingQuality = "high"`. `convertToBlob({ type, quality: quality / 100 })`.
+10. Return `base64`, `mimeType`, `width`, `height`, `scale: s`.
 
-The bridge method accepts an optional `maxEdge`. The GIF recorder uses 1280 to make smaller frames. Frames are not used for coordinates.
+The bridge method also accepts `maxEdge` instead of `tier`. The GIF recorder uses `maxEdge: 1280` for smaller frames. Frames are not used for coordinates.
+
+**Covered agent window.** If the agent window is behind other windows, macOS can stop painting it. Spike B-038 (M3) tests this on real Chrome. If captures are blank or old, step 5 changes to CDP `Page.captureScreenshot { format, quality, fromSurface: true }` for the agent window, and the throttle in 5.3 no longer applies. The rest of the pipeline stays the same.
 
 ### 5.2 `capture.zoom`
 
 1. Validate `region`: `x0 < x1`, `y0 < y1`, inside the viewport in screenshot px (viewport ÷ `s`).
 2. Capture as in 5.1 steps 1-7.
 3. Crop rectangle in device px = region × `s` × `r`.
-4. Output size = crop size, scaled down (never up) to a long edge of 1568 px.
-5. Return the image. Do not change `s`.
+4. Output size = crop size, scaled down (never up) until it fits the tier limits (`scaleFor` on the crop size).
+5. Return the image.
 
 ### 5.3 Capture throttle
 
-Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (2). One global queue keeps 550 ms between calls. The queue is FIFO and is not dropped when the worker sleeps, because pending work keeps the worker alive.
+Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (2; not verified, IN-13 checks it). One global FIFO queue keeps 550 ms between calls. The open WebSocket keeps the worker alive while requests wait. Timers alone do not.
 
 ## 6. `javascript_tool` (D-012)
 
@@ -135,32 +163,51 @@ Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` 
 4. `Runtime.releaseObject` for each `objectId`.
 5. Output: `type: <type>` then the value. Cap 20000 characters.
 
-This flow evaluates the code once. A second evaluation to get a different serialization would repeat side effects.
+Notes:
 
-## 7. File input by host path
+- This flow evaluates the code once. A second evaluation to get a different serialization would repeat side effects.
+- The CDP `timeout` probably limits only synchronous execution, not the wait for a promise (not verified). The bridge timeout (`timeoutMs` + 2 s) is the real limit. After it fires, the late CDP result is dropped.
+- A dialog opened by the code (`alert(1)`) resolves the call with `dialog` set.
 
-`upload_image` with `path`:
+## 7. Dialog answer
+
+`computer` `handle_dialog` sends `dialog.handle { tabId, accept, text }`. The extension calls `Page.handleJavaScriptDialog { accept, promptText: text }` (TSD-04 section 8). Output: `Dialog <type> "<message>" accepted` or `dismissed`.
+
+## 8. File input by host path
+
+`upload_image` with `path` uses bridge method `upload.path`:
 
 1. `DOM.getDocument { depth: 0 }`.
 2. Mark the target: the content script sets `data-lbm-target="<nonce>"` on the ref's element.
 3. `DOM.querySelector { nodeId: root, selector: "[data-lbm-target='<nonce>']" }`.
-4. `DOM.setFileInputFiles { files: [path], nodeId }`.
+4. `DOM.setFileInputFiles { files: [path], nodeId }`. A "Not allowed" error maps to `FILE_ACCESS_REQUIRED`. Chrome needs "Allow access to file URLs" on the extension for host paths.
 5. The content script removes the attribute.
 
-## 8. Tests
+## 9. Tests
+
+The CDP behavior marked "not verified" in this document must have a test below before M5 is complete.
 
 | ID | Test | Level |
 |---|---|---|
-| IN-1 | Key parser: `cmd+shift+z`, `ctrl+plus`, `Return`, `Space`, unknown key | Unit |
+| IN-1 | Key parser: `cmd+shift+z`, `ctrl+plus`, `shift+1` gives `!`, `Return`, `Space`, unknown key | Unit |
 | IN-2 | macOS command table lookup with and without shift | Unit |
 | IN-3 | Click by ref on a button: fixture counter goes up by 1, and `event.isTrusted` is true | E2E |
-| IN-4 | `double_click` selects a word. `triple_click` selects a paragraph. | E2E |
-| IN-5 | Viewport 2000 px wide: screenshot is 1568 px wide, scale 1.2755. Click at a known screenshot point hits the expected element. | E2E |
-| IN-6 | Device scale factor 2 (Playwright `deviceScaleFactor: 2`): screenshot width equals viewport CSS width | E2E |
-| IN-7 | `zoom` on a 100 × 50 region at device scale factor 2 returns 200 × 100 | E2E |
+| IN-4 | `double_click` selects a word. `triple_click` selects a paragraph. `right_click` fires `contextmenu`. `hover` fires `mouseenter`. Modifier `shift` on click sets `event.shiftKey`. | E2E |
+| IN-5 | `scaleFor` table: 1280 × 800, 1512 × 900, 1920 × 1080, 3000 × 2000 for both tiers. Each result fits both limits, and `s × 0.999` does not. | Unit |
+| IN-6 | Viewport 1920 × 1080: the screenshot size equals `scaleFor` output. A click at a known screenshot point hits the expected element. | E2E |
+| IN-7 | Chromium launched with `--force-device-scale-factor=2` and `viewport: null`: screenshot size equals the viewport CSS size (scale 1 at 1280 × 800). `zoom` on a 100 × 50 region returns 200 × 100. | E2E |
 | IN-8 | `left_click_drag` on an HTML5 drag-and-drop fixture moves the item (`mode: dnd`). On a pointer-events slider, it moves the slider (`mode: mouse`). | E2E |
 | IN-9 | `type` with a newline into a `textarea` gives two lines | E2E |
 | IN-10 | `javascript_tool` on a page with CSP `script-src 'self'` returns `document.title` | E2E |
 | IN-11 | `javascript_tool` with `await new Promise(r => setTimeout(() => r(5), 100))` returns 5 | E2E |
 | IN-12 | `javascript_tool` returning `document.body` gives `HTMLBodyElement`. A cyclic object gives `[Circular]`. | E2E |
 | IN-13 | Five screenshots in a row do not hit the Chrome rate limit error | E2E |
+| IN-14 | `javascript_tool` with `throw new Error("x")` returns `isError` with the message and a stack | E2E |
+| IN-15 | `key` `Enter` submits a form; `Tab` moves focus; `Escape` closes a fixture modal | E2E |
+| IN-16 | `scroll` down 3 ticks changes `scrollY` by 300; `scroll` on an inner panel scrolls only that panel; `scroll_to` brings an offscreen ref into the viewport | E2E |
+| IN-17 | `wait` with `duration: 1` takes 1 s ± 100 ms; `duration: 40` takes 30 s | Unit (fake timers) |
+| DL-1 | Click a button that calls `confirm()`: the call returns `Dialog open: confirm`. `form_input` on the tab returns `DIALOG_OPEN`. `handle_dialog accept: true` closes it, and the page sees `true`. | E2E |
+| DL-2 | `prompt()` answered with `text: "abc"`: the page receives `abc` | E2E |
+| DL-3 | `navigate` away from a page with a `beforeunload` handler: the call returns the dialog; `handle_dialog accept: true` completes the navigation | E2E |
+| DL-4 | Trusted click on a file input: no native chooser opens; the output says to use `upload_image` | E2E |
+| DL-5 | `upload_image` with a host `path` and no file access returns `FILE_ACCESS_REQUIRED` | E2E |

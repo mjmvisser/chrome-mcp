@@ -15,18 +15,29 @@ Rules:
 | D-006 | 2026-11-20 | Tools act only on the MCP group | Accepted |
 | D-007 | 2026-11-20 | CDP for all mouse and keyboard input | Accepted |
 | D-008 | 2026-11-20 | Multi-session: take over on use | Accepted |
-| D-009 | 2026-11-20 | Allowlist is enforced; update_plan only reports | Accepted |
+| D-009 | 2026-11-20 | Allowlist is enforced; update_plan only reports | Superseded by D-023 |
 | D-010 | 2026-11-20 | npm workspaces | Accepted |
 | D-011 | 2026-11-20 | Repository-only project knowledge | Accepted |
 | D-012 | 2026-11-20 | javascript_tool uses CDP Runtime.evaluate | Proposed |
-| D-013 | 2026-11-20 | Screenshots scaled to CSS pixels | Proposed |
+| D-013 | 2026-11-20 | Screenshots scaled to CSS pixels | Superseded by D-025 |
 | D-014 | 2026-11-20 | GIF frames stored and encoded in the server | Proposed |
 | D-015 | 2026-11-20 | Shortcuts run in the server | Proposed |
 | D-016 | 2026-11-20 | Content script injected on demand | Proposed |
 | D-017 | 2026-11-20 | Third-party libraries for accessible names and readable text | Proposed |
 | D-018 | 2026-11-20 | Bind at startup if the port is free | Proposed |
-| D-019 | 2026-11-20 | Default allowlist mode is `all` | Proposed |
-| D-020 | 2026-11-20 | Screenshot activates the target tab | Proposed |
+| D-019 | 2026-11-20 | Default allowlist mode is `all` | Superseded by D-031 |
+| D-020 | 2026-11-20 | Screenshot activates the target tab | Superseded by D-024 |
+| D-021 | 2026-11-20 | Token from a gitignored file, env override | Accepted |
+| D-022 | 2026-11-20 | MCP SDK v2 with zod v4 | Accepted |
+| D-023 | 2026-11-20 | Allowlist enforced at the network layer | Accepted |
+| D-024 | 2026-11-20 | Dedicated agent window | Accepted |
+| D-025 | 2026-11-20 | Screenshot size fits the standard image tier | Accepted |
+| D-026 | 2026-11-20 | Dialogs reported to the agent; file chooser intercepted | Accepted |
+| D-027 | 2026-11-20 | Original spec kept as docs/SPEC.md | Accepted |
+| D-028 | 2026-11-20 | Tool layer and first tool move to M1 | Proposed |
+| D-029 | 2026-11-20 | Node 22 as the minimum | Proposed |
+| D-030 | 2026-11-20 | Tabs opened by MCP tabs count as MCP tabs | Proposed |
+| D-031 | 2026-11-20 | Default allowlist mode is `allowlist`, seeded with localhost | Accepted |
 
 ---
 
@@ -70,7 +81,7 @@ Rules:
 
 - **Decision:** Clicks, hover, drag, scroll, `type`, and `key` use `chrome.debugger` `Input.*` commands.
 - **Alternatives:** Synthetic DOM events from the content script, with CDP for keys only.
-- **Reason:** CDP events have `isTrusted=true`, real hover, and real focus. Many sites ignore synthetic events. Trade-off: Chrome shows the "started debugging this browser" infobar after the first input on a tab.
+- **Reason:** CDP events have `isTrusted=true`, real hover, and real focus. Many sites ignore synthetic events. Trade-off: Chrome shows the "started debugging this browser" infobar while the debugger is attached. The Chrome flag `--silent-debugger-extension-api` hides it, but it needs a custom Chrome launch and hides a security warning, so the project does not use or recommend it.
 
 ## D-008: Multi-session: take over on use
 
@@ -79,6 +90,9 @@ Rules:
 - **Reason:** The user switches between sessions (CLI and VS Code panel). An idle session must not block the active one. Simultaneous use is not a requirement, so a hub is more code than the need justifies. Relay mode stays in the backlog.
 
 ## D-009: Allowlist is enforced; update_plan only reports
+
+**Superseded by D-023.** Tool-level checks miss link clicks, redirects, and script navigation.
+
 
 - **Decision:** In `allowlist` mode, the extension rejects tools on tabs with a non-allowed URL, and navigation to a non-allowed URL, with `DOMAIN_NOT_ALLOWED`. `update_plan` grants nothing. It shows the plan in the popup and lists blocked domains. The user approves them in the popup.
 - **Alternatives:** The plan grants domains after an approval prompt, and tool calls wait; advisory only.
@@ -98,11 +112,14 @@ Rules:
 
 ## D-012: javascript_tool uses CDP Runtime.evaluate
 
-- **Decision:** `javascript_tool` calls `Runtime.evaluate` with `awaitPromise: true`, `returnByValue: true`, `userGesture: true`, and `replMode: true`.
+- **Decision:** `javascript_tool` calls `Runtime.evaluate` with `awaitPromise: true`, `returnByValue: false`, `userGesture: true`, and `replMode: true`. Objects are serialized afterwards with `Runtime.callFunctionOn` (TSD-06 section 6), so cyclic objects and DOM nodes do not fail.
 - **Alternatives:** `chrome.scripting.executeScript` with `world: "MAIN"` and `eval`.
 - **Reason:** Pages with a strict CSP (for example github.com) block `eval` in the main world. `Runtime.evaluate` is not subject to page CSP. `replMode` allows top-level `await` and `const` re-declaration. The debugger is already attached for input (D-007).
 
 ## D-013: Screenshots scaled to CSS pixels
+
+**Superseded by D-025.** The formula ignored the image token limit.
+
 
 - **Decision:** The extension scales each screenshot so one image pixel equals one CSS pixel. If the viewport's long edge exceeds 1568 CSS px, it scales down more, with scale = long edge / 1568. The scale depends only on the current viewport, so no state is stored. Coordinates from the agent are in screenshot pixels. The extension converts them to CSS pixels before input.
 - **Alternatives:** Return device-pixel images and make the agent divide by `devicePixelRatio`.
@@ -140,12 +157,85 @@ Rules:
 
 ## D-019: Default allowlist mode is `all`
 
+**Superseded by D-031.**
+
+
 - **Decision:** A fresh install uses mode `all`. The MCP group limit (D-006) still applies.
 - **Alternatives:** Default to `allowlist` with an empty list (secure by default, but every first task fails until the user adds domains).
 - **Reason:** First-run usability. The tab-group limit already keeps the agent away from the user's other tabs. Review this before any public release.
 
 ## D-020: Screenshot activates the target tab
 
+**Superseded by D-024.**
+
+
 - **Decision:** Before `captureVisibleTab`, the extension makes the target tab the active tab in its window. It does not focus the window.
 - **Alternatives:** CDP `Page.captureScreenshot` on background tabs; a dedicated agent window.
 - **Reason:** `captureVisibleTab` captures only the active tab. Chrome does not render hidden tabs reliably, so CDP captures of background tabs can be blank or out of date. A dedicated agent window is in the backlog (B-904).
+
+## D-021: Token from a gitignored file, env override
+
+- **Decision:** The server reads the token from `LOCAL_BROWSER_MCP_TOKEN` if it is set and well formed. Else it reads `<data dir>/token`, where the data directory is `<repository root>/.local-browser-mcp/` (gitignored). If the file does not exist, the server makes a new token, writes the file with mode 0600, and logs where it is. The user copies the token into the popup (`npm run token` prints it). `.mcp.json` does not pass the token.
+- **Alternatives:** `containerEnv` from `${localEnv:...}` (first design); `remoteEnv`.
+- **Reason:** `containerEnv` is fixed when the container is built, so a new token needs a rebuild. `remoteEnv` still needs a shell profile edit and a full VS Code restart. The file is in the bind mount, so it survives rebuilds and the user can also open it on macOS. Also, an unset `${VAR}` in `.mcp.json` reaches the server as literal text, which the file method avoids.
+
+## D-022: MCP SDK v2 with zod v4
+
+- **Decision:** Use the v2 line of the MCP TypeScript SDK (`@modelcontextprotocol/server`, and `@modelcontextprotocol/client` for tests) with zod v4. Each tool input schema is one `z.object`. Rules that involve more than one field (required fields per `computer` action, exactly one source in `upload_image`) are checked in the handler and fail with `INVALID_ARGUMENT`.
+- **Alternatives:** SDK v1 (`@modelcontextprotocol/sdk`).
+- **Reason:** v2 has been the stable line since 2026-07-27. v1 gets fixes for at least six months after that, which ends near this project's v1.0. MCP tool input schemas must be type `object`, so unions at the top level do not work in either version. B-008 confirms the exact v2 API names before tool code starts.
+
+## D-023: Allowlist enforced at the network layer
+
+- **Decision:** In `allowlist` mode, the extension adds `chrome.declarativeNetRequest` session rules for the MCP tabs: one rule blocks `main_frame` and `sub_frame` requests, and one higher-priority allow rule per allowlist pattern. The rules are updated when MCP tabs are added or removed, and when the allowlist changes. Tool-level checks (D-009) stay, so the agent gets a clear `DOMAIN_NOT_ALLOWED` error. `update_plan` still grants nothing. It shows the plan and the blocked domains, and the user approves domains in the popup.
+- **Alternatives:** Tool-level checks only, with the limit documented.
+- **Reason:** Tool-level checks miss link clicks, redirects, `window.open`, and `location` changes from `javascript_tool`. Network rules catch all page loads in MCP tabs. Subresources (scripts, images, `fetch`) are not blocked, because sites load them from CDNs. The SDD threat model lists this as a remaining risk.
+
+## D-024: Dedicated agent window
+
+- **Decision:** When the MCP group is created, the extension opens a new normal window (`focused: false`, 1280 × 800) and creates the group there. Tabs from `tabs_create_mcp` open in that window. Screenshots activate tabs only in that window. `resize_window` changes only that window.
+- **Alternatives:** The group lives in the user's last focused window (D-020).
+- **Reason:** Screenshots and recordings switch the active tab, and `resize_window` changes window size and state. In the user's own window this changes what the user sees. Risk: if the agent window is covered by other windows, macOS can stop painting it, so a capture can be blank or old. Spike B-038 checks this in M3 and selects the fallback (CDP `Page.captureScreenshot`) if needed.
+
+## D-025: Screenshot size fits the standard image tier
+
+- **Decision:** Screenshots must fit both image limits of the selected tier. Standard tier (default): long edge ≤ 1568 px and ≤ 1568 image tokens, where tokens = ceil(width / 28) × ceil(height / 28). High tier (`LOCAL_BROWSER_MCP_IMAGE_TIER=high`): 2576 px and 4784 tokens. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 for which both limits hold. It depends only on the viewport and the tier, so no state is stored.
+- **Alternatives:** High tier as the default; long-edge limit only (D-013).
+- **Reason:** If an image exceeds a limit, Claude shrinks it without telling the tool. Claude then gives coordinates in the shrunk image, so clicks miss. Example: a 1512 × 900 viewport is 54 × 33 = 1782 tokens, over the standard limit, although the long edge is under 1568. The standard tier is safe for every model that Claude Code can use. The limit values come from the Claude vision documentation. Keep them as named constants and check them again at M5.
+
+## D-026: Dialogs reported to the agent; file chooser intercepted
+
+- **Decision:** The extension handles `Page.javascriptDialogOpening`. The tool call that caused the dialog returns at once with the dialog type and text. While a dialog is open, other calls on that tab fail with `DIALOG_OPEN`. The agent answers with the `computer` action `handle_dialog` (`accept`, optional `text`). After attach, the extension enables `Page.setInterceptFileChooserDialog`. When a file chooser would open, the tool output tells the agent to use `upload_image`. To catch dialogs from any tool, the debugger attaches on the first gated call to a tab, not only on the first CDP call.
+- **Alternatives:** Auto-dismiss all dialogs.
+- **Reason:** A JavaScript dialog blocks the page, so every later call on that tab would wait until the timeout. A trusted click on a file input opens the macOS file chooser, which the agent cannot use. The agent must be able to answer a `confirm` with OK. Attaching on the first gated call shows the infobar slightly earlier. In practice the first call on a tab is usually input, which attaches anyway (D-007).
+
+## D-027: Original spec kept as docs/SPEC.md
+
+- **Decision:** The original request is committed without changes as `docs/SPEC.md`. The PRD is correct where the two differ.
+- **Alternatives:** Remove references to the spec.
+- **Reason:** The documents refer to the original spec. D-011 requires a self-contained repository.
+
+## D-028: Tool layer and first tool move to M1
+
+- **Decision:** The tool registration and dispatch pipeline (B-030) and `tabs_context_mcp` (B-031) move from M3 to M1.
+- **Alternatives:** A test-only entry point for ownership in M2; M3 before M2.
+- **Reason:** Takeover (M2) runs on a tool call. Without a real tool, the M2 checks cannot run. One real tool in M1 also gives an end-to-end check from Claude Code to Chrome earlier.
+
+## D-029: Node 22 as the minimum
+
+- **Decision:** The server targets Node 22 (`engines.node: ">=22"`, `target: node22`).
+- **Alternatives:** Node 20.
+- **Reason:** Node 20 reached end of life in April 2026. The Dev Container image ships Node 22.
+
+## D-030: Tabs opened by MCP tabs count as MCP tabs
+
+- **Decision:** A tab whose `openerTabId` is an MCP tab is also an MCP tab, including tabs in popup windows (`window.open` with features, OAuth sign-in). If it is in a normal window, the extension adds it to the group. Popup windows cannot hold tab groups, so the extension tracks those tabs by id in `chrome.storage.session`.
+- **Alternatives:** Only grouped tabs count, and such tabs return `TAB_NOT_IN_GROUP`.
+- **Reason:** OAuth and payment flows often open a popup. Without this rule the agent cannot finish them. The allowlist rules (D-023) also apply to these tabs.
+
+## D-031: Default allowlist mode is `allowlist`, seeded with localhost
+
+- **Decision:** A fresh install uses mode `allowlist` with the patterns `localhost` and `127.0.0.1`. The `localhost` pattern also matches `*.localhost` (TSD-04 section 6.2). Other sites fail with `DOMAIN_NOT_ALLOWED` until the user approves them in the popup, directly or from the blocked domains of an `update_plan`.
+- **Alternatives:** Mode `all` (D-019); `allowlist` with an empty list.
+- **Reason:** With network-layer enforcement (D-023) the allowlist is a real control. Page content can try to steer the agent (prompt injection) while the user is signed in to real sites. The main use is local development, which the seed covers. An empty list would make every first task fail.
+

@@ -8,6 +8,7 @@ Instructions for Claude Code in this repository.
 
 Read `README.md` first (when it exists). Then read the documents in `docs/`:
 
+- `docs/SPEC.md`: the original request (a record; do not change it).
 - `docs/PRD.md`: what the product must do.
 - `docs/SDD.md`: the system design.
 - `docs/tsd/`: technical specifications per subsystem.
@@ -92,6 +93,7 @@ Do not use many of these words in one passage: "seamless", "meticulous", "compre
 - When you change a tool schema, change it in `docs/tsd/TSD-02-tool-catalog.md` and in `packages/shared`. Keep the two the same.
 - Keep `docs/BACKLOG.md` up to date when you complete or add tasks.
 - Mark estimates as estimates. Do not show an estimate as a fact.
+- Do not put version numbers or dates in document headers. Do not write change history ("changed X to Y", "after review") in documents. Git records it. Exceptions: the date column and supersession links in `docs/DECISIONS.md`, and dates that are facts about the subject (for example a dependency's end-of-life date).
 
 ## Work method
 

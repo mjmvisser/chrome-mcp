@@ -19,10 +19,12 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 | `page.upload` | `upload_image` | `{ target, fileCount }` |
 | `geom.viewport` | capture, input | `{ innerWidth, innerHeight, devicePixelRatio, scrollX, scrollY }` |
 | `geom.resolveRef` | click/hover by ref | Scroll into view if needed, then `{ rect, center, description }` in CSS px |
-| `geom.hitTest` | after click | `{ description, ref, matchesTarget }` for `elementFromPoint(x, y)` |
+| `geom.hitTest` | after click | `{ description, ref, matchesTarget }` for the deepest element at `(x, y)`: call `document.elementFromPoint`, then repeat `shadowRoot.elementFromPoint` while the hit element has an open shadow root |
 | `geom.scrollToRef` | `scroll_to` | `{ rect }` |
 
 The service worker converts between CSS px and screenshot px (TSD-06 section 1). The content script works in CSS px only.
+
+If the click navigated the page, the hit test after it has no receiver. That is not an error: the click result omits the hit description.
 
 ## 3. Ref registry
 
@@ -191,3 +193,6 @@ Unit tests run with Vitest and happy-dom. Visibility checks need a layout engine
 | CS-9 | Upload to a hidden file input: the fixture's `change` handler shows the file name and size | E2E |
 | CS-10 | Drop upload onto a drop zone: the fixture's `drop` handler receives one file | E2E |
 | CS-11 | `max_chars` truncation marker appears and names a `ref_id` | Unit |
+| CS-12 | `find "email field"` on the login fixture returns the email textbox first, with a box that matches its screen position in screenshot px | E2E |
+| CS-13 | `read_page` with `filter: "all"`, `depth: 2`, and `ref_id` on the login fixture | E2E |
+| CS-14 | Hit test inside an open shadow root names the inner button, with no "covered by" warning | E2E |

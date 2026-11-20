@@ -1,37 +1,35 @@
 # Development plan
 
-| | |
-|---|---|
-| Date | 2026-11-20 |
-| Inputs | [PRD](PRD.md), [SDD](SDD.md), [TSDs](tsd/), [DECISIONS](DECISIONS.md) |
-| Tasks | [BACKLOG](BACKLOG.md) (B-xxx ids) |
+Inputs: [SPEC](SPEC.md), [PRD](PRD.md), [SDD](SDD.md), [TSDs](tsd/), [DECISIONS](DECISIONS.md). Tasks: [BACKLOG](BACKLOG.md) (B-xxx ids).
 
 ## 1. Approach
 
-- Build a thin vertical slice first: one tool working from Claude Code to real Chrome (M1-M3). Then add tool families on that path.
+- Build a thin vertical slice first: one real tool working from Claude Code to real Chrome in M1. Then add tool families on that path.
 - Each milestone ends with automated checks that pass in the container, plus a short manual check in real Chrome on macOS where the milestone touches host behavior.
-- Write the zod schema in `shared` before the handler, for each tool. Generate the MCP JSON schema from it, so TSD-02, the server, and the extension cannot drift.
+- Write the zod schema in `shared` before the handler, for each tool. The MCP JSON schema comes from it, so TSD-02, the server, and the extension cannot drift.
 - Use the E2E harness (B-036) as soon as it exists. Each later tool lands with its E2E test in the same change.
+- Verify each "not verified" platform claim in the TSDs with a test before the milestone that depends on it is complete.
 
 ## 2. Milestones
 
-Sizes are **estimates** in focused working days. They assume one developer working with Claude Code.
+Sizes are **estimates** in focused working days, summed from the task sizes in BACKLOG.md (S ≈ 0.25, M ≈ 1, L ≈ 3). They assume one developer working with Claude Code.
 
 | Milestone | Result | Depends on | Size (estimate) |
 |---|---|---|---|
-| M0 Repository and tooling | Empty packages build, lint, and test. Chromium for E2E survives a container rebuild. | none | 1 |
-| M1 Protocol and first connection | Badge `ON` in real Chrome through the VS Code forward. | M0 | 2-3 |
-| M2 Session takeover | A second Claude Code session gets the browser on its first tool call. | M1 | 1-2 |
-| M3 Tabs, permissions, navigation | `tabs_context_mcp`, `tabs_create_mcp`, `navigate`, `resize_window`. E2E harness runs. | M2 | 3-4 |
-| M4 DOM tools | `read_page`, `find`, `get_page_text`, `form_input` | M3 | 3-4 |
-| M5 CDP input, capture, JavaScript | `computer` (all actions), `javascript_tool` | M3 | 4-5 |
-| M6 Console and network | `read_console_messages`, `read_network_requests`, `networkidle` | M5 | 2 |
-| **MVP** | All P0 requirements | M0-M6 | |
-| M7 Media | `upload_image`, `gif_creator` | M4, M5 | 2 |
-| M8 Shortcuts and plan | `shortcuts_list`, `shortcuts_save`, `shortcuts_execute`, `update_plan`, options page | M3 (M7 for GIF steps) | 2-3 |
-| M9 Release readiness | README, soak test, privacy check, manual checklist, decision review | all | 2 |
+| M0 Repository and tooling | Empty packages build, lint, and test. Chromium for E2E survives a container rebuild. | none | 3 |
+| M1 Protocol, first connection, first tool | Badge `ON` in real Chrome through the VS Code forward. `tabs_context_mcp` works from Claude Code. | M0 | 8.5 |
+| M2 Session takeover | A second Claude Code session gets the browser on its first tool call. | M1 | 2.5 |
+| M3 Permissions, navigation, E2E harness | `navigate`, `resize_window`, network-layer allowlist. E2E harness runs. Capture spike done. | M1 | 7.75 |
+| M4 DOM tools | `read_page`, `find`, `get_page_text`, `form_input` | M3 | 8.5 |
+| M5 CDP input, capture, JavaScript, dialogs | `computer` (all actions), `javascript_tool`, dialog handling | M4 | 11.25 |
+| M6 Console, network, benchmark | `read_console_messages`, `read_network_requests`, `networkidle`, NFR-3 numbers | M5 | 4.25 |
+| **MVP** | All P0 requirements | M0-M6 | 45.75 |
+| M7 Media | `upload_image`, `gif_creator` | M4, M5 | 2.25 |
+| M8 Shortcuts and plan | `shortcuts_list`, `shortcuts_save`, `shortcuts_execute`, `update_plan`, options page | M5 | 3.75 |
+| M9 Release readiness | README, soak test, privacy check, manual checklist, decision review | all | 3 |
+| **v1.0** | All P0 and P1 requirements | M0-M9 | 54.75 |
 
-M4 and M5 both depend only on M3, so they can run in parallel. M5 is on the critical path because M6 needs its debugger manager.
+M2 and M3 both depend only on M1, so they can run in parallel. The critical path is M0, M1, M3, M4, M5, M6. M5 depends on M4 because clicks by ref, `scroll_to`, and hit tests use the content script and ref registry from M4.
 
 ## 3. Milestone details
 
@@ -39,38 +37,40 @@ Each milestone lists its tasks and the checks that show it is complete. Run ever
 
 ### M0: Repository and tooling
 
-Tasks: B-001 to B-008.
+Tasks: B-001 to B-009.
 
 Steps:
 
 1. Create the workspaces and configs (B-001 to B-005).
 2. Add Playwright Chromium to the Dockerfile (B-006). Warning: the Playwright version in the Dockerfile and in `package.json` must be identical. A mismatch makes Playwright look for a browser build that the image does not have.
-3. Update `devcontainer.json` (B-007).
-4. Check the SDK and zod compatibility (B-008).
+3. Update `devcontainer.json` and add `.mcp.json` (B-007, B-009).
+4. Confirm the MCP SDK v2 API (B-008).
 
 Checks:
 
 - [ ] `npm ci && npm run build && npm run lint && npm test` exits 0.
-- [ ] After a container rebuild, `npx playwright --version` matches `package.json`, and a smoke test launches Chromium headless.
+- [ ] After a container rebuild, `npx playwright --version` matches `package.json`, and a smoke test launches Chromium with a trivial unpacked extension and reads its service worker URL.
 - [ ] A test file with `fetch("https://example.com")` in `packages/extension` fails lint.
-- [ ] DECISIONS.md has the zod/SDK entry.
+- [ ] TSD-03 section 3.1 names the confirmed v2 API.
 
-### M1: Protocol and first connection
+### M1: Protocol, first connection, first tool
 
-Tasks: B-010 to B-016.
+Tasks: B-010 to B-017, B-030, B-031.
 
 Steps:
 
 1. Shared envelopes and schemas.
-2. Server: stdio MCP with zero tools, then the bridge.
-3. Extension: build, connection, badge, popup.
-4. Integration tests with a Node WebSocket client acting as the extension.
+2. Server: token loading, stdio MCP, the bridge, then the tool layer.
+3. Extension: build, connection, badge, popup, agent window.
+4. Tool `tabs_context_mcp` and `tabs_create_mcp` end to end.
+5. Integration tests with a Node WebSocket client acting as the extension.
 
 Checks:
 
-- [ ] BP-1 to BP-7 and BP-10 pass.
-- [ ] Claude Code lists the `local-browser` server as connected (`claude mcp list`).
-- [ ] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
+- [ ] BP-1 to BP-7, BP-10, BP-11, MS-7, MS-11 pass.
+- [ ] `claude mcp list` shows the `local-browser` server as connected.
+- [ ] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
+- [ ] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
 
 ### M2: Session takeover
 
@@ -78,26 +78,27 @@ Tasks: B-020 to B-023.
 
 Checks:
 
-- [ ] BP-8, BP-9, MS-7, MS-8 pass.
-- [ ] **Manual (user):** start Claude Code in a terminal and in the VS Code panel. Call a tool from each in turn. Each call works. The popup owner label changes each time.
+- [ ] BP-8, BP-9, BP-12, BP-13, MS-8 pass.
+- [ ] **Manual (user):** start Claude Code in a terminal and in the VS Code panel. Call `tabs_context_mcp` from each in turn. Each call works. The popup owner label changes each time and tells the two sessions apart.
 
-### M3: Tabs, permissions, navigation
+### M3: Permissions, navigation, E2E harness
 
-Tasks: B-030 to B-037.
+Tasks: B-032 to B-039.
 
 Steps:
 
-1. Tool layer skeleton and dispatch pipeline (B-030).
-2. Tab group, then tools (B-031).
-3. Permission gate (B-032).
-4. Navigation, resize, popup permissions (B-033 to B-035).
-5. E2E harness (B-036). This is the largest risk in M3: extension loading in headless Chromium. If `--headless=new` cannot load the extension, use `xvfb-run` with headed Chromium and add `xvfb` to the Dockerfile.
+1. Permission gate and MCP tab set (B-032).
+2. Network rules (B-039).
+3. Navigation, resize, popup permissions (B-033 to B-035).
+4. E2E harness (B-036). If extensions do not load in the container's Chromium without a display, run it under `xvfb-run` and add `xvfb` to the Dockerfile.
+5. Capture spike on real Chrome (B-038), early in the milestone, because its result can change M5.
 
 Checks:
 
-- [ ] MS-1, MS-2, EX-1 to EX-3, EX-5 to EX-7 pass.
-- [ ] `npm run test:e2e` runs in the container with no display attached.
-- [ ] **Manual (user):** ask Claude "open example.com in the agent tab group" and see an orange "MCP Agent" group with the page.
+- [ ] All tests listed in B-037 pass.
+- [ ] `npm run test:e2e` runs in the container with no display attached (directly or under `xvfb-run`).
+- [ ] B-038 result is recorded in DECISIONS.md.
+- [ ] **Manual (user):** with the default allowlist, ask Claude to open example.com. The call fails with `DOMAIN_NOT_ALLOWED`. Approve example.com in the popup, and the next call works.
 
 ### M4: DOM tools
 
@@ -105,27 +106,33 @@ Tasks: B-040 to B-047.
 
 Checks:
 
-- [ ] CS-1 to CS-8 and CS-11 pass.
+- [ ] All tests listed in B-047 pass.
 - [ ] `read_page` on the long-list fixture (5000 items) returns in under 1 s and is truncated with a marker.
-- [ ] **Manual (user):** `read_page` and `form_input` on a real React site sign-in form (any site the user picks).
+- [ ] **Manual (user):** `read_page` and `form_input` on the sign-in form of a real React site the user picks (after approving its domain).
 
-### M5: CDP input, capture, JavaScript
+### M5: CDP input, capture, JavaScript, dialogs
 
-Tasks: B-050 to B-058.
+Tasks: B-050 to B-059.
 
 Checks:
 
-- [ ] IN-1 to IN-13, EX-4, EX-8 pass.
-- [ ] **Manual (user), on a Retina Mac:** a screenshot is the viewport's CSS size. A click at a point read from the screenshot hits that element. `cmd+a` then `Backspace` clears a text field. The debugging infobar appears, and cancelling it gives `DEBUGGER_DETACHED` once.
+- [ ] All tests listed in B-058 pass.
+- [ ] The image tier limits in `shared/imageScale.ts` match the current Claude vision documentation.
+- [ ] **Manual (user), on a Retina Mac:**
+  - A screenshot has the size that `scaleFor` gives for the viewport. A click at a point read from the screenshot hits that element.
+  - `cmd+a` then `Backspace` clears a text field. `cmd+z` restores it.
+  - The debugging infobar appears. Cancelling it gives `DEBUGGER_DETACHED` once.
+  - A screenshot taken while VS Code covers the agent window shows the current page.
 
-### M6: Console and network
+### M6: Console, network, benchmark
 
-Tasks: B-060 to B-063.
+Tasks: B-060 to B-064.
 
 Checks:
 
 - [ ] OB-1 to OB-10 pass.
-- [ ] MVP review: every P0 row in PRD sections 6.1-6.4 has a passing test or a completed manual check. List any gaps in BACKLOG.md.
+- [ ] `npm run bench` prints the three NFR-3 numbers. The container numbers meet NFR-3. The user records the real Chrome numbers in the B-064 task.
+- [ ] MVP review: every P0 row in PRD sections 6.1-6.4 has a passing test or a completed manual check. Gaps go into BACKLOG.md.
 
 ### M7: Media
 
@@ -133,8 +140,8 @@ Tasks: B-070 to B-072.
 
 Checks:
 
-- [ ] CS-9, CS-10, MS-6 pass.
-- [ ] A recorded 10-action session exports a GIF under 5 MB at width 800, and it opens in macOS Preview from the bind-mounted `.local-browser-mcp/recordings/`.
+- [ ] CS-9, CS-10, DL-5, MS-6, GF-1 pass.
+- [ ] **Manual (user):** a GIF from a 10-action session opens in macOS Preview from the bind-mounted `.local-browser-mcp/recordings/`.
 
 ### M8: Shortcuts and plan
 
@@ -142,9 +149,8 @@ Tasks: B-080 to B-085.
 
 Checks:
 
-- [ ] MS-4, MS-5 pass.
-- [ ] E2E: save a 4-step login shortcut with `{{email}}`, list it, execute it against the fixture, and see the logged-in state.
-- [ ] E2E: `update_plan` with a blocked domain lists it as blocked. After a simulated Approve in the popup, `navigate` to it succeeds.
+- [ ] MS-4, MS-5, SC-1, PL-1 pass.
+- [ ] The options page imports the JSON it exported, with no change.
 
 ### M9: Release readiness
 
@@ -153,19 +159,21 @@ Tasks: B-090 to B-095.
 Checks:
 
 - [ ] A fresh clone, set up by following README.md only, reaches `ON` in under 10 minutes (timed by the user).
-- [ ] 60-minute soak: zero unrecovered disconnects.
-- [ ] Net-export from the soak shows no host other than `127.0.0.1`.
+- [ ] 60-minute soak (B-092): zero unrecovered failures.
+- [ ] Privacy check (B-094) passes.
 - [ ] Each Proposed entry in DECISIONS.md is Accepted, changed, or superseded.
+- [ ] Every row in the tool test matrix (section 6) has a passing test.
 
 ## 4. Risks to the plan
 
 | Risk | Milestone | Response |
 |---|---|---|
-| Extensions do not load in headless Chromium in the container | M3 | `xvfb-run` with headed Chromium (one Dockerfile line). |
-| Headless Chromium differs from Chrome on macOS for `captureVisibleTab`, device scale, or the `cmd` commands | M5 | These items have required manual checks. Do not mark M5 done on E2E alone. |
-| `@modelcontextprotocol/sdk` API changes (tool registration, zod version) | M0, M3 | B-008 pins versions before any tool code exists. |
+| Extensions do not load in the container's Chromium without a display | M0, M3 | `xvfb-run` with headed Chromium (one Dockerfile line). The M0 smoke test finds this early. |
+| macOS does not paint a covered agent window | M3 | Spike B-038 decides between `captureVisibleTab` and the CDP fallback before M5 starts. |
+| Container Chromium differs from Chrome on macOS for capture, device scale, or the `cmd` commands | M5 | These items have required manual checks. Do not mark M5 done on E2E alone. |
+| MCP SDK v2 API differs from what the docs assume | M0, M1 | B-008 confirms the API before any tool code exists. |
 | VS Code maps a different host port | M1 | Popup shows the port and the last error. README covers the Ports panel. |
-| The scope grows during build (pause switch, iframes, relay mode) | all | New ideas go to the BACKLOG "Later" section, and the user decides. |
+| New ideas grow the scope during the build | all | New ideas go to the BACKLOG "Later" section, and the user decides. |
 
 ## 5. Manual macOS checklist (B-093)
 
@@ -173,14 +181,46 @@ The user runs this in Chrome on macOS, with the Dev Container open in VS Code.
 
 1. `npm run build` in the container.
 2. In Chrome, open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and select `<repo on Mac>/packages/extension/dist`.
-3. Open the popup. Generate a token. Add `export LOCAL_BROWSER_MCP_TOKEN=<token>` to `~/.zshrc`.
-4. Quit VS Code fully (Cmd+Q), reopen it, and reopen the folder in the container. Check that `echo $LOCAL_BROWSER_MCP_TOKEN` in the container prints the token.
-5. Start Claude Code. Check that the badge shows `ON`. If it does not, check the VS Code Ports panel for the host port of 18765, and set that port in the popup.
-6. Ask Claude: "Use tabs_context_mcp with createIfEmpty, open the fixture or example.com, take a screenshot, and click the first link."
-7. Check the items in the M1, M2, and M5 manual checks.
-8. Close the agent tab group. Ask Claude for a screenshot. The error is `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP` with a hint.
+3. In the container, run `npm run token`. Paste the token into the extension popup and click Save.
+4. Start Claude Code. Check that the badge shows `ON`. If it does not, check the VS Code Ports panel for the host port of 18765, and set that port in the popup.
+5. Ask Claude: "Use tabs_context_mcp with createIfEmpty, open localhost or the fixture site, take a screenshot, and click the first link."
+6. Check that the agent window opened without taking focus, and that your own windows did not change.
+7. Do the manual checks of M1, M2, M3, M5, and M7.
+8. Close the agent window. Ask Claude for a screenshot. The error is `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP` with a hint.
 
-## 6. Definition of done (each task)
+## 6. Tool test matrix
+
+Each row must have at least one passing E2E test before v1.0. Test IDs are defined in the TSDs.
+
+| Tool / action | Tests |
+|---|---|
+| `tabs_context_mcp` | EX-7, M1 manual |
+| `tabs_create_mcp` | TB-1 |
+| `read_page` | CS-13 (E2E), CS-1, CS-4, CS-11 (unit) |
+| `find` | CS-12 (E2E), CS-5 (unit) |
+| `get_page_text` | CS-8 |
+| `javascript_tool` | IN-10, IN-11, IN-12, IN-14 |
+| `computer` `screenshot` | IN-6, IN-7, IN-13 |
+| `computer` `zoom` | IN-7 |
+| `computer` `left_click` | IN-3 |
+| `computer` `right_click`, `double_click`, `triple_click`, `hover`, modifiers | IN-4 |
+| `computer` `left_click_drag` | IN-8 |
+| `computer` `type` | IN-9 |
+| `computer` `key` | IN-15, M5 manual (`cmd` keys) |
+| `computer` `scroll`, `scroll_to` | IN-16 |
+| `computer` `wait` | IN-17 (unit), MS-9 |
+| `computer` `handle_dialog` | DL-1, DL-2, DL-3 |
+| `form_input` | CS-6, CS-7 |
+| `upload_image` | CS-9, CS-10, DL-5 |
+| `navigate` | NV-1 to NV-4, EX-6, EX-10, OB-10, DL-3 |
+| `resize_window` | RW-1 |
+| `read_console_messages` | OB-1 to OB-4 |
+| `read_network_requests` | OB-5 to OB-7 |
+| `gif_creator` | GF-1 (E2E), MS-6 (unit) |
+| `shortcuts_list`, `shortcuts_save`, `shortcuts_execute` | SC-1, MS-4, MS-5 |
+| `update_plan` | PL-1, MS-9 |
+
+## 7. Definition of done (each task)
 
 - Code, zod schema, and TSD agree.
 - Unit or E2E test for the behavior. Manual check recorded if the task is in a manual checklist.

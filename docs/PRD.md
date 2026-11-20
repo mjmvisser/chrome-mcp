@@ -1,10 +1,6 @@
 # PRD: local-browser-mcp
 
-| | |
-|---|---|
-| Status | Draft v1 |
-| Date | 2026-11-20 |
-| Related | [SDD](SDD.md) · [TSDs](tsd/) · [DECISIONS](DECISIONS.md) · [BACKLOG](BACKLOG.md) · [PLAN](PLAN.md) |
+Related: [SPEC](SPEC.md) · [SDD](SDD.md) · [TSDs](tsd/) · [DECISIONS](DECISIONS.md) · [BACKLOG](BACKLOG.md) · [PLAN](PLAN.md)
 
 ## 1. Summary
 
@@ -14,8 +10,8 @@
 
 Claude Code in a Dev Container cannot see or drive a browser:
 
-- A headless browser inside the container can't use the user's sessions, cookies, extensions, or the real rendering the user sees.
-- Existing browser-agent integrations depend on proprietary extensions, cloud relays, or slash-command workflows. These are unsuitable for privacy-sensitive or offline work, and for anyone who wants an auditable stack they control.
+- A headless browser inside the container cannot use the user's sessions, cookies, extensions, or the real rendering the user sees.
+- Existing browser-agent integrations depend on proprietary extensions, cloud relays, or slash-command workflows. A user who needs offline work, privacy, or code they can audit cannot use them.
 
 ## 3. Goals
 
@@ -25,7 +21,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | G2 | **100% local.** Screenshots, DOM, and commands travel only over host↔container localhost. No telemetry and no remote endpoints. |
 | G3 | Work in the **Dev Container on macOS** topology with only VS Code's port forwarding. No host-side daemons or native messaging hosts. |
 | G4 | **Clean-room** implementation. No proprietary code, branding, IDs, or endpoints. |
-| G5 | **Safe by default.** Shared-secret auth, a loopback bind, an agent sandbox inside a dedicated tab group, an enforced domain allowlist, and visible connection status. |
+| G5 | **Safe by default.** Shared-secret auth, a loopback bind, a dedicated agent window and tab group, a domain allowlist enforced at the network layer, and visible connection status. |
 | G6 | Resilient to MV3 service-worker termination, debugger detaches, container restarts, and switching between Claude Code sessions. |
 | G7 | Simple setup: `npm install && npm run build`, load the unpacked extension, paste the token, done. |
 
@@ -33,7 +29,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 
 - Browsers other than Chrome. Chromium-family browsers will probably work, but they are not tested.
 - Publishing to the Chrome Web Store.
-- Linux or Windows hosts. The design shouldn't preclude them, but they aren't tested.
+- Linux or Windows hosts. The design does not prevent them, but they are not tested.
 - Remote access to the browser from another machine.
 - Custom slash commands, or any non-MCP control surface for the agent.
 - Cross-origin iframe content in DOM tools (see [BACKLOG](BACKLOG.md)).
@@ -52,7 +48,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | S5 | "Save that login flow as a macro, then run it against staging." | `shortcuts_save`, `shortcuts_list`, `shortcuts_execute` |
 | S6 | "Upload this screenshot to the bug tracker form." | `computer` (screenshot), `upload_image` |
 | S7 | "Plan: log in, go to settings, change the theme. These are the domains you'll need." | `update_plan` |
-| S8 | The user switches from the VS Code Claude panel to a CLI session. The CLI session's first browser tool call just works. | (any tool; bridge takeover) |
+| S8 | The user switches from the VS Code Claude panel to a CLI session. The CLI session's first browser tool call succeeds with no user action. | (any tool; bridge takeover) |
 
 ## 6. Functional requirements
 
@@ -63,9 +59,9 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | FR-C1 | Claude Code spawns the MCP server over `stdio` from `.mcp.json`. | P0 |
 | FR-C2 | The server hosts a WebSocket bridge on `${LOCAL_BROWSER_MCP_HOST:-127.0.0.1}:${LOCAL_BROWSER_MCP_PORT:-18765}`. It binds at startup if the port is free, else on the first browser tool call (D-018). | P0 |
 | FR-C3 | The extension connects to `ws://127.0.0.1:<port>` and reconnects with exponential backoff (with jitter, capped at 30 s). It reconnects immediately when the service worker wakes or when a takeover is announced. | P0 |
-| FR-C4 | The handshake requires the shared token `LOCAL_BROWSER_MCP_TOKEN`, sent as a WebSocket subprotocol or as an `Authorization: Bearer` header. Unauthenticated connections are rejected before the upgrade completes. | P0 |
+| FR-C4 | The handshake requires the shared token, sent as a WebSocket subprotocol or as an `Authorization: Bearer` header. Unauthenticated connections are rejected before the upgrade completes. The server reads the token from `LOCAL_BROWSER_MCP_TOKEN`, else from a gitignored token file that it creates on first start (D-021). | P0 |
 | FR-C5 | The toolbar badge shows `ON` (green) when connected and authenticated, and `OFF` (red) otherwise. | P0 |
-| FR-C6 | If the extension isn't connected, tool calls return a clear, actionable MCP error within the connect grace period (default 5 s). They don't hang. | P0 |
+| FR-C6 | If the extension is not connected, tool calls return a clear, actionable MCP error within the connect grace period (default 5 s). They do not hang. | P0 |
 | FR-C7 | A keep-alive (WebSocket heartbeat plus `chrome.alarms`) keeps the connection healthy and recovers from service-worker termination. | P0 |
 | FR-C8 | **Take over on use.** When a session's server needs the bridge and another session's server holds the port, it sends a token-authenticated release request. The holder releases the port, and the new server binds it. The extension is back within about 1 s. The session that most recently used a browser tool owns the browser. | P0 |
 
@@ -81,7 +77,7 @@ There are 18 MCP tool names: the spec's 16 items, with item 15 expanded to three
 | 4 | `find` | Natural-language element search returning refs and bounding boxes. | P0 |
 | 5 | `get_page_text` | Readable main text with navigation and boilerplate removed. | P0 |
 | 6 | `javascript_tool` | Evaluate JavaScript in the page's main world (await supported). | P0 |
-| 7 | `computer` | Screenshot, click variants, hover, drag, type, key, scroll, scroll_to, zoom, wait. | P0 |
+| 7 | `computer` | Screenshot, click variants, hover, drag, type, key, scroll, scroll_to, zoom, wait, handle_dialog. | P0 |
 | 8 | `form_input` | Set form control values with framework-compatible events. | P0 |
 | 9 | `upload_image` | Put a screenshot or base64 file into a file input or drop target. | P1 |
 | 10 | `navigate` | Go to a URL, back, forward, or reload, then wait for the page to load. | P0 |
@@ -100,16 +96,17 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-P1 | Tools act only on tabs in the `"MCP Agent"` tab group. Other tab ids get `TAB_NOT_IN_GROUP`. The popup toggle "Allow any tab" (off by default) lifts this. | P0 |
-| FR-P2 | Domain allowlist with modes `all` (default for first-run usability) and `allowlist`. In `allowlist` mode the extension **enforces** the list: tools on a tab whose URL isn't allowed, and navigation to a non-allowed URL, fail with `DOMAIN_NOT_ALLOWED`. | P1 |
-| FR-P3 | `update_plan` doesn't grant anything. It shows the plan in the popup, reports which declared domains are blocked, and lets the user approve them there with one click, which adds them to the allowlist. | P1 |
+| FR-P1 | Tools act only on MCP tabs: tabs in the `"MCP Agent"` group, and tabs opened from them (D-030). Other tab ids get `TAB_NOT_IN_GROUP`. The popup toggle "Allow any tab" (off by default) lifts this. | P0 |
+| FR-P1a | The MCP group lives in a dedicated agent window that the extension opens. Agent actions never change the user's other windows (D-024). | P0 |
+| FR-P2 | Domain allowlist with modes `all` and `allowlist`. The default is `allowlist` with `localhost` and `127.0.0.1` (D-031). In `allowlist` mode, page loads of other hosts in MCP tabs are blocked at the network layer, including link clicks, redirects, and script navigation. Tools on a tab with a blocked URL, and `navigate` to a blocked URL, fail with `DOMAIN_NOT_ALLOWED` (D-023). | P1 |
+| FR-P3 | `update_plan` grants nothing. It shows the plan in the popup, reports which declared domains are blocked, and lets the user approve them there with one click, which adds them to the allowlist. | P1 |
 
 ### 6.4 Extension UI
 
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-U1 | The popup shows connection status (state, port, last error, server version, owning session label). | P0 |
-| FR-U2 | The popup can set the port (default 18765) and paste or generate the token. Settings persist in `chrome.storage.local`. | P0 |
+| FR-U2 | The popup can set the port (default 18765) and paste the token. It can also generate a token and show the command that writes it to the server's token file. Settings persist in `chrome.storage.local`. | P0 |
 | FR-U3 | The popup has the allowlist mode toggle, domain add/remove, and the "Allow any tab" toggle. | P1 |
 | FR-U4 | The popup shows the current plan from `update_plan`, with an "Approve blocked domains" button. | P1 |
 | FR-U5 | An options page shows shortcuts: list, JSON editor with validation, delete, import/export. | P1 |
@@ -118,13 +115,13 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 
 | ID | Category | Requirement |
 |---|---|---|
-| NFR-1 | Privacy | No outbound network calls other than the localhost WebSocket. Enforced by a CI lint rule plus code review. |
-| NFR-2 | Security | Token is at least 128 bits and compared in constant time. Origin must be `chrome-extension://…` (optionally pinned to one extension id). Only one extension connection at a time. Loopback bind by default. |
-| NFR-3 | Latency | Bridge round-trip overhead under 20 ms p50. Screenshot under 500 ms p50 on a Retina MacBook. Takeover under 1.5 s end to end. |
-| NFR-4 | Output size | Text output stays within Claude Code's MCP output budget (default ~25k tokens). Larger results are truncated with an explicit marker and a hint for continuing. |
+| NFR-1 | Privacy | The extension and the server make no network connections except the localhost bridge. Pages the agent opens are user-directed traffic and are not counted. Enforced by a lint rule in `npm run lint` plus code review. |
+| NFR-2 | Security | Token is 256 bits (32 random bytes, 43 base64url characters) and compared in constant time. Origin must be `chrome-extension://…` (optionally pinned to one extension id). Only one extension connection at a time. Loopback bind by default. |
+| NFR-3 | Latency | Bridge round-trip overhead under 20 ms p50. Screenshot under 500 ms p50 on a Retina MacBook. Takeover under 1.5 s end to end. Measured by benchmark task B-064. |
+| NFR-4 | Output size | Text output stays within Claude Code's MCP output budget (default about 25k tokens; the user can raise it with `MAX_MCP_OUTPUT_TOKENS`). Text caps are at most 80000 characters. Larger results are truncated with an explicit marker and a hint for continuing. |
 | NFR-5 | Resilience | Recovers without user action from: service-worker termination, container restart, MCP server restart, session switch, debugger detach, and tab close. |
 | NFR-6 | Logging | The server never writes non-protocol bytes to stdout. Logs go to stderr, with level set by `LOCAL_BROWSER_MCP_LOG`. |
-| NFR-7 | Compatibility | Chrome ≥ 120 (MV3, 30 s `chrome.alarms`, WebSocket activity extends service-worker lifetime). Node ≥ 20 in the container (image ships 22). |
+| NFR-7 | Compatibility | Chrome ≥ 120 (MV3, 30 s `chrome.alarms`, WebSocket activity extends service-worker lifetime). Node ≥ 22 in the container (D-029). |
 | NFR-8 | Quality | TypeScript strict. Zod validation on both ends of the bridge. Unit tests plus a Playwright end-to-end suite running in the container with Chromium. |
 
 ## 8. Constraints
@@ -136,7 +133,7 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 
 ## 9. Spec deviations
 
-The product owner resolved these on 2026-11-20. See [DECISIONS.md](DECISIONS.md) for alternatives and reasons.
+The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternatives and reasons.
 
 | Original spec | Resolution | Decision |
 |---|---|---|
@@ -145,24 +142,30 @@ The product owner resolved these on 2026-11-20. See [DECISIONS.md](DECISIONS.md)
 | Token via subprotocol or header | Extension uses the subprotocol. Server accepts both. | D-003 |
 | `upload_image` via `DOM.setFileInputFiles` | In-page `DataTransfer` from bytes | D-004 |
 | Shortcuts: list and execute only | Added `shortcuts_save` (18 tools) | D-005 |
-| (unspecified) tab scope | MCP group only by default | D-006 |
+| Token via `LOCAL_BROWSER_MCP_TOKEN` | Env var, else a gitignored token file | D-021 |
+| `@modelcontextprotocol/sdk` | SDK v2 packages with zod v4 | D-022 |
+| (unspecified) dialogs | Reported to the agent, `handle_dialog` action | D-026 |
+| Debugger attaches for CDP tools only | Attaches on the first gated call to a tab | D-026 |
+| (unspecified) tab scope | MCP group only by default, plus tabs opened from it | D-006, D-030 |
+| (unspecified) window | Dedicated agent window | D-024 |
 | CDP only for `key` | CDP for all input | D-007 |
 | (unspecified) multi-session | Take over on use | D-008 |
-| (unspecified) allowlist semantics | Enforced. `update_plan` reports. | D-009 |
-| npm workspaces | Kept after review | D-010 |
+| (unspecified) allowlist semantics | Enforced at the network layer; default `allowlist` with localhost. `update_plan` reports. | D-023, D-031 |
+| npm workspaces | Kept (pnpm considered) | D-010 |
 
 ## 10. Known platform realities
 
-1. `chrome.debugger` shows a "started debugging this browser" infobar. This is unavoidable and is documented in setup.
-2. Retina screenshots are 2× CSS pixels, so screenshots are scaled so that image coordinates are the same as click coordinates.
-3. Strict security policies (CSP) block `eval` in the page's main world, so `javascript_tool` uses CDP `Runtime.evaluate`, which isn't subject to page CSP.
+1. `chrome.debugger` shows a "started debugging this browser" infobar while attached. Only a Chrome launch flag hides it, and the project does not use it (D-007).
+2. Retina screenshots are 2× CSS pixels, and Claude shrinks images above its size limits. Screenshots are scaled to fit those limits, and the extension converts coordinates (D-025).
+3. Strict security policies (CSP) block `eval` in the page's main world, so `javascript_tool` uses CDP `Runtime.evaluate`, which is not subject to page CSP.
 4. macOS editing shortcuts (`cmd+a`, `cmd+c`, …) need CDP `commands` alongside key events.
-5. Restricted pages (`chrome://`, the Chrome Web Store, other extensions) can't be scripted or debugged. Tools return `RESTRICTED_URL`.
+5. Restricted pages (`chrome://`, the Chrome Web Store, other extensions) cannot be scripted or debugged. Tools return `RESTRICTED_URL`.
 6. `captureVisibleTab` captures only the active tab of a window, and is limited to about 2 calls per second.
+7. JavaScript dialogs block the page until someone answers them (D-026).
 
 ## 11. Success metrics
 
-- All 18 tools pass the end-to-end suite against the fixture site.
+- Each of the 18 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
 - Fresh-clone setup takes under 10 minutes by following the README.
 - Zero unrecovered disconnects in a 60-minute soak (idle and active, with forced service-worker termination every 5 minutes and session switches every 10 minutes).
-- Zero outbound non-localhost connections (checked with Chrome's net-export during the soak).
+- During the soak, the Chrome net-log shows no request started by the extension except to `127.0.0.1`, and `ss` shows that the server process uses only loopback sockets.

@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D-006, D-009, D-016, D-019, D-020
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D-006, D-016, D-023, D-024, D-026, D-030, D-031
 
 ## 1. Manifest
 
@@ -14,7 +14,7 @@ Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_popup": "popup.html", "default_title": "local-browser-mcp" },
   "options_page": "options.html",
-  "permissions": ["tabs", "tabGroups", "scripting", "debugger", "storage", "alarms", "webNavigation"],
+  "permissions": ["tabs", "tabGroups", "scripting", "debugger", "storage", "alarms", "webNavigation", "declarativeNetRequest"],
   "host_permissions": ["<all_urls>"],
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
 }
@@ -22,14 +22,15 @@ Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D
 
 | Permission | Why |
 |---|---|
-| `tabs` | Tab URLs and titles, `captureVisibleTab` |
+| `tabs` | Read the URL of every tab, including `chrome://` pages, for the restricted-URL check. Host permissions do not cover `chrome://` URLs. |
 | `tabGroups` | MCP group |
-| `scripting` | Inject the content script |
-| `debugger` | CDP input, JavaScript, console, network, file input |
+| `scripting` | Inject the content script; read the viewport size |
+| `debugger` | CDP input, JavaScript, console, network, dialogs, file input |
 | `storage` | Settings, shortcuts, session state |
 | `alarms` | Wake the worker every 30 s |
 | `webNavigation` | Wait for `DOMContentLoaded` and `load` |
-| `<all_urls>` | Script injection and capture on any page the agent opens |
+| `declarativeNetRequest` | Allowlist enforcement for MCP tabs (D-023) |
+| `<all_urls>` | `captureVisibleTab`, script injection, and network rules on any page the agent opens |
 
 There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension ids depend on the folder path, so the server does not pin the id by default.
 
@@ -42,12 +43,14 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 | `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Apply the permission gate. |
 | `badge.ts` | Badge text and color. |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
-| `tabGroup.ts` | Find, create, and check the MCP group. |
+| `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
 | `permissions.ts` | Permission gate and restricted-URL check. |
+| `netRules.ts` | `declarativeNetRequest` session rules (section 6.3). |
 | `debugger.ts` | Attach, detach, send commands, route events (section 7). |
+| `dialogs.ts` | Dialog state per tab, file chooser events (section 8). |
 | `contentBridge.ts` | Inject the content script and send messages to it. |
 | `navigation.ts` | `tabs.navigate` with wait conditions. |
-| `capture.ts` | Screenshot pipeline (TSD-06 section 6). |
+| `capture.ts` | Screenshot pipeline (TSD-06 section 5). |
 | `input.ts` | CDP mouse and keyboard (TSD-06). |
 | `observe.ts` | Console and network buffers (TSD-07). |
 | `shortcuts.ts`, `plan.ts` | Storage-backed handlers. |
@@ -62,13 +65,14 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 | any other | `OFF` | `#cf222e` (red) | `Not connected: <last error or "waiting for server">` |
 
 - `boot()` reads settings. If a token is set, it connects.
-- If no token is set, the badge is `OFF` and the tooltip says "Set the token in the popup".
+- If no token is set, the badge is `OFF` and the tooltip says "Paste the token in the popup".
 - The connection state and last error are mirrored to `chrome.storage.session`, so the popup can read them while the worker sleeps.
+- On `hello` from a session label different from the last one, the extension clears the stored plan.
 
 ### 3.1 Keep-alive
 
 - `chrome.alarms.create("lbm-keepalive", { periodInMinutes: 0.5 })` at install and startup.
-- Alarm handler: if not connected, connect now. If connected, do nothing. The heartbeat keeps the worker alive.
+- Alarm handler: if disconnected, connect now, unless the last close was 4002 or 4003 (TSD-01 section 6). If connected, do nothing.
 
 ## 4. Settings
 
@@ -78,42 +82,54 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 {
   port: number = 18765,
   token: string = "",
-  allowlistMode: "all" | "allowlist" = "all",   // D-019
-  allowlist: string[] = [],
-  allowAnyTab: boolean = false                  // D-006
+  allowlistMode: "all" | "allowlist" = "allowlist",   // D-031
+  allowlist: string[] = ["localhost", "127.0.0.1"],   // D-031
+  allowAnyTab: boolean = false                        // D-006
 }
 ```
 
 Other keys: `shortcuts: Shortcut[]`.
 
-`chrome.storage.session` keys: `groupId`, `plan`, `connection: { state, lastError, sessionLabel, serverVersion }`.
+`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan`, `connection: { state, lastError, sessionLabel, serverVersion }`.
 
-A change to `port` or `token` closes the socket and reconnects at once.
+A change to `port` or `token` closes the socket and reconnects at once. A change to the allowlist updates the network rules.
 
-## 5. MCP group
+## 5. Agent window, MCP group, MCP tabs
 
-- Title `"MCP Agent"`, color `"orange"`.
-- `getGroup()`:
-  1. Read `groupId` from `storage.session`. If `chrome.tabGroups.get(groupId)` works, return it.
-  2. Else query all groups with title `"MCP Agent"`. Use the first one. Store its id.
-  3. Else return `null`.
-- `ensureGroup()`: if `getGroup()` returns `null`, create a tab with `about:blank` in the last focused normal window, then `chrome.tabs.group({ tabIds: [id] })`, then `chrome.tabGroups.update(gid, { title, color })`.
-- New tabs from `tabs.create` go into the group's window and get grouped at once.
-- Chrome deletes a group when its last tab closes. `getGroup()` then returns `null`.
+### 5.1 Agent window (D-024)
+
+- `ensureAgent()`:
+  1. If `agentWindowId` and `groupId` from `storage.session` still exist, return them.
+  2. Else look for a group titled `"MCP Agent"` in any window. If found, adopt its window as the agent window.
+  3. Else `chrome.windows.create({ url: "about:blank", type: "normal", focused: false, width: 1280, height: 800 })`. Group its tab with `chrome.tabs.group`, then `chrome.tabGroups.update(gid, { title: "MCP Agent", color: "orange" })`.
+- `tabs.create` opens tabs with `windowId: agentWindowId` and groups them at once.
+- If the user closes the agent window, the group is gone. The next `createIfEmpty` or `tabs_create_mcp` opens a new agent window.
+- The extension never focuses the agent window and never changes other windows.
+
+### 5.2 MCP tabs (D-030)
+
+A tab is an MCP tab if one of these is true:
+
+- It is in the MCP group.
+- Its `openerTabId` is an MCP tab. In a normal window, the extension adds it to the group (`chrome.tabs.onCreated`). In a popup window, it stores the id in `popupTabIds`.
+
+`chrome.tabs.onRemoved` removes ids from `popupTabIds`. Every change to the MCP tab set updates the network rules (6.3).
 
 ## 6. Permission gate
 
 Order of checks for each gated method:
 
 1. `tabId` exists, else `TAB_NOT_FOUND`.
-2. Tab is in the MCP group, or `allowAnyTab` is true, else `TAB_NOT_IN_GROUP`.
+2. Tab is an MCP tab, or `allowAnyTab` is true, else `TAB_NOT_IN_GROUP`.
 3. Tab URL is not restricted, else `RESTRICTED_URL`.
 4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` always passes.
 5. For `tabs.navigate` and `tabs.create`, step 4 also applies to the target URL before navigation.
+6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
+7. If the debugger is not attached to the tab, attach it (D-026).
 
 ### 6.1 Restricted URLs
 
-`chrome://`, `chrome-untrusted://`, `devtools://`, `edge://`, `view-source:`, `chrome-extension://` (any), `https://chromewebstore.google.com/`, `https://chrome.google.com/webstore`. `file://` is restricted unless `chrome.extension.isAllowedFileSchemeAccess()` is true. `about:` pages other than `about:blank` are restricted.
+`chrome://`, `chrome-untrusted://`, `chrome-error://`, `devtools://`, `edge://`, `view-source:`, `chrome-extension://` (any), `https://chromewebstore.google.com/`, `https://chrome.google.com/webstore`. `file://` is restricted unless `chrome.extension.isAllowedFileSchemeAccess()` is true. `about:` pages other than `about:blank` are restricted.
 
 ### 6.2 Allowlist patterns
 
@@ -126,39 +142,65 @@ Matcher in `shared/allowlist.ts`.
 | `localhost:3000` | That host and port only |
 | `127.0.0.1` | That IP, any port |
 
-Hostnames are compared after lowercasing and IDNA conversion (`new URL().hostname`).
+Hostnames are compared after lowercasing and IDNA conversion (`new URL().hostname`). The pattern `localhost` matches `*.localhost` by the first rule.
+
+### 6.3 Network rules (D-023)
+
+In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session rules:
+
+| Rule | Priority | Action | Condition |
+|---|---|---|---|
+| Block | 1 | `block` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`, `sub_frame` |
+| Allow, one per pattern | 2 | `allow` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`, `sub_frame`; `regexFilter` compiled from the pattern by `shared/allowlist.ts` |
+
+- With "Allow any tab" on, the rules apply to MCP tabs only. Other tabs are checked by step 4 of the gate only.
+- In `all` mode there are no rules.
+- Rules are replaced as one `updateSessionRules` call (remove all, add all), so there is no gap.
+- A blocked load shows `net::ERR_BLOCKED_BY_CLIENT`. `navigation.ts` maps it to `DOMAIN_NOT_ALLOWED`.
+- The regex compiler is unit tested against the matcher, so both give the same answer for the same URL (EX-9).
 
 ## 7. Debugger manager
 
 ```ts
-attach(tabId): Promise<void>           // idempotent; shares one in-flight promise per tab
+attach(tabId): Promise<void>                 // idempotent; shares one in-flight promise per tab
 send<T>(tabId, method, params): Promise<T>   // attaches first if needed
-on(method, handler)                     // event routing by CDP method
+on(method, handler)                          // event routing by CDP method
 detach(tabId), detachAll()
 ```
 
 - Protocol version `"1.3"`.
-- After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`. TSD-07 owns the event handlers.
+- After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`, `Page.setInterceptFileChooserDialog { enabled: true }`. TSD-07 owns the console and network handlers. Section 8 owns the dialog handlers.
+- The ids of attached tabs are stored in `attachedTabIds`.
 - `onDetach(source, reason)`:
   - `target_closed`: drop the tab state.
-  - `canceled_by_user`: drop the tab state and mark it `declined`. The next CDP call on that tab returns `DEBUGGER_DETACHED` once, so the agent asks the user, then the call after that may attach again.
-  - Other reasons: drop the tab state.
-- On wake, `chrome.debugger.getTargets()` gives tabs still attached by this extension. The worker re-adopts them and enables the domains again (enable calls are idempotent).
+  - `canceled_by_user`: drop the tab state and mark it `declined`. The next gated call on that tab returns `DEBUGGER_DETACHED` once, so the agent asks the user. The call after that may attach again.
+  - `onDetach` also fires when DevTools opens on the tab. Treat it like `canceled_by_user`.
+- On wake: for each id in `attachedTabIds`, send `Runtime.evaluate { expression: "1" }`. If it fails with a "not attached" error, drop the tab state. Else enable the domains again (enable calls are idempotent). `chrome.debugger.getTargets()` is not used for this, because its `attached` flag is true for any debugger client.
 - `detachAll()` runs after 60 s with no bridge connection.
-- Attach fails on restricted URLs and when DevTools for that tab is already attached by another client. Both map to clear errors.
+- Attach failures map to `DEBUGGER_ATTACH_FAILED` (another client, or a page type that refuses) or `RESTRICTED_URL`.
 
-## 8. Content script bridge
+## 8. Dialogs and file chooser (D-026)
 
-- `ensureContent(tabId)`: `chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] })`. The script sets `globalThis.__lbmContent` and returns early if it is already set.
+| CDP event | Action |
+|---|---|
+| `Page.javascriptDialogOpening` | Store `{ type, message, defaultPrompt, url }` in `dialogs[tabId]`. Resolve every pending request on that tab with `dialog` set. Abandon the underlying calls; drop their late results. |
+| `Page.javascriptDialogClosed` | Delete `dialogs[tabId]`. |
+| `Page.fileChooserOpened` | The pending request on that tab resolves with a note: `File chooser intercepted. Use upload_image with the ref of the file input (read_page shows hidden file inputs).` |
+
+`dialog.handle` calls `Page.handleJavaScriptDialog { accept, promptText }`. If no dialog is open, it returns `INVALID_ARGUMENT`.
+
+## 9. Content script bridge
+
+- `ensureContent(tabId)`: `chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] })`. The script compares `globalThis.__lbmContent` with its own build id. If equal, it returns early. If different (an older build after an extension reload), it replaces the old instance.
 - Messages: `chrome.tabs.sendMessage(tabId, { op, params }, { frameId: 0 })`. The content script returns `{ ok: true, result } | { ok: false, code, message }`.
 - If `sendMessage` fails with "Receiving end does not exist" (new document), inject and retry once.
 
-## 9. Navigation
+## 10. Navigation
 
 | `url` | Chrome call |
 |---|---|
 | URL | `chrome.tabs.update(tabId, { url })` |
-| `back` / `forward` | `chrome.tabs.goBack` / `chrome.tabs.goForward` |
+| `back` / `forward` | `chrome.tabs.goBack` / `chrome.tabs.goForward`. A rejection (no history) maps to `INVALID_ARGUMENT`. |
 | `reload` | `chrome.tabs.reload(tabId)` |
 
 Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
@@ -167,42 +209,59 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 |---|---|
 | `domcontentloaded` | `webNavigation.onDOMContentLoaded` |
 | `load` | `webNavigation.onCompleted` |
-| `networkidle` | `onCompleted`, then 500 ms with zero in-flight requests (from the debugger `Network` events; this attaches the debugger) |
+| `networkidle` | `onCompleted`, then 500 ms with zero in-flight requests (TSD-07 section 3.4) |
 
-- Listeners are registered before the navigation call, to avoid a race.
-- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`.
+- Listeners are registered before the navigation call.
+- Only events after this call's own `webNavigation.onCommitted` count. An `onCompleted` from an earlier load is ignored.
+- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`. `net::ERR_BLOCKED_BY_CLIENT` maps to `DOMAIN_NOT_ALLOWED`.
 - A same-document navigation (hash change) completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`.
+- `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.
+- A dialog during navigation (`beforeunload`) resolves the call with `dialog` set (section 8).
 
-## 10. Popup
+## 11. Popup
 
 Plain TypeScript and CSS. No framework, no remote resources. Width 360 px.
 
 | Section | Content |
 |---|---|
 | Status | Colored dot, state text, port, owner session label, server version, last error |
-| Connection | Port input; token input (password field) with Show, Generate, Copy; Save and reconnect button |
-| Setup help | After Generate: the shell line `export LOCAL_BROWSER_MCP_TOKEN=<token>` and the note "Add to ~/.zshrc, quit VS Code fully, then reopen the Dev Container" |
+| Connection | Port input; token input (password field) with Show and Paste; Save and reconnect button |
+| Token help | "Run `npm run token` in the Dev Container and paste the result." A Generate button makes a token and shows the command that writes it to `.local-browser-mcp/token`, for users who prefer to start from the browser. |
 | Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons; add-domain input; "Allow any tab" toggle |
 | Plan | Plan title and step checklist (read only); blocked domains with "Approve" (adds them to the allowlist) |
 | Footer | Link to the options page (shortcuts) |
 
 Token generation: 32 bytes from `crypto.getRandomValues`, base64url without padding.
 
-## 11. Options page
+## 12. Options page
 
 - List of shortcuts: name, id, step count, Delete.
 - JSON editor (`textarea`) for one shortcut, with validation through `shared/shortcuts.ts` on Save.
 - Export all as a `.json` download (a `Blob` URL; no `downloads` permission). Import from a file input.
 
-## 12. Tests
+## 13. Tests
+
+Playwright cannot stop a service worker directly. EX-4 closes the worker target through a browser CDP session (`Target.closeTarget`). An extension-initiated detach does not fire `onDetach`, and headless Chromium shows no infobar, so EX-8 is a unit test with a mocked `chrome.debugger`, and the manual checklist covers the real infobar.
 
 | ID | Test | Level |
 |---|---|---|
 | EX-1 | Allowlist matcher table in 6.2, plus IDNA and port cases | Unit |
 | EX-2 | Restricted URL list | Unit |
 | EX-3 | Badge `ON` after `hello`, `OFF` after server stop | E2E |
-| EX-4 | Worker stopped (Playwright: stop the service worker target): it reconnects within 30 s | E2E |
-| EX-5 | Tool on a tab outside the group returns `TAB_NOT_IN_GROUP` | E2E |
-| EX-6 | Allowlist mode blocks navigation to a non-listed host | E2E |
-| EX-7 | User closes the group's last tab, then `tabs_context_mcp { createIfEmpty: true }` makes a new group | E2E |
-| EX-8 | Debugger detached externally: next CDP call returns `DEBUGGER_DETACHED`, the call after it works | E2E |
+| EX-4 | Worker target closed: it reconnects within 30 s | E2E |
+| EX-5 | Tool on a tab outside the MCP tabs returns `TAB_NOT_IN_GROUP` | E2E |
+| EX-6 | Allowlist mode: `navigate` to a non-listed host returns `DOMAIN_NOT_ALLOWED` | E2E |
+| EX-7 | User closes the agent window, then `tabs_context_mcp { createIfEmpty: true }` opens a new agent window and group | E2E |
+| EX-8 | `onDetach` with `canceled_by_user`: next call returns `DEBUGGER_DETACHED`, the call after it attaches again | Unit |
+| EX-9 | Regex compiler and matcher agree on 200 generated URLs per pattern type | Unit |
+| EX-10 | Allowlist mode: a click on a link to a blocked host, a 302 redirect to a blocked host, and `javascript_tool` setting `location` all leave the tab on the allowed page or an error page; the next call returns `DOMAIN_NOT_ALLOWED` | E2E |
+| EX-11 | `window.open` with features from an MCP tab: the popup tab is an MCP tab, and the network rules apply to it | E2E |
+| EX-12 | Fresh install: settings are `allowlist` with `localhost` and `127.0.0.1` | E2E |
+| EX-13 | `hello` from a new session label clears the plan in the popup | E2E |
+| EX-14 | Content script after an extension reload: new build replaces the old guard, messages work | E2E |
+| TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
+| NV-1 | `navigate` to a fixture URL with each `waitUntil`; output has the final URL and title | E2E |
+| NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |
+| NV-3 | Hash change completes without a full load | E2E |
+| NV-4 | `javascript:alert(1)` and `data:` URLs return `INVALID_ARGUMENT` | E2E |
+| RW-1 | `resize_window` 800 × 600: window size matches; output gives the viewport size | E2E |

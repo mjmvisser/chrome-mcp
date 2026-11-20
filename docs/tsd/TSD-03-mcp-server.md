@@ -1,27 +1,37 @@
 # TSD-03: MCP server
 
-Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-015, D-018
+Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-015, D-018, D-021, D-022, D-029
 
 ## 1. Dependencies
 
 | Package | Use |
 |---|---|
-| `@modelcontextprotocol/sdk` | `McpServer`, `StdioServerTransport` |
-| `zod` | Schemas (version must match what the SDK accepts; check at M0) |
+| `@modelcontextprotocol/server` (SDK v2) | MCP server and stdio transport (D-022) |
+| `@modelcontextprotocol/client` (SDK v2, dev) | E2E and integration tests |
+| `zod` v4 | Schemas |
 | `ws` | Bridge server and control client |
 | `gifenc` | GIF palette quantization and encoding |
 | `jpeg-js`, `pngjs` | Decode frames to RGBA for GIF export and resize |
 | `@local-browser-mcp/shared` | Workspace package |
 
-Output: ESM, `target: node20`, compiled with `tsc` to `dist/`. The entry file has a `#!/usr/bin/env node` line and is listed in `bin` as `local-browser-mcp`.
+B-008 confirms the exact v2 class and method names and writes them in section 3.1 before tool code starts. This document uses the names "MCP server", "stdio transport", and "register tool" for them.
+
+Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `tsc` to `dist/`. The entry file has a `#!/usr/bin/env node` line and is listed in `bin` as `local-browser-mcp`.
 
 ## 2. Process lifecycle
 
-1. Parse config (SDD section 8). A missing token does not stop the process. Each tool call returns `CONFIG_MISSING_TOKEN`, so Claude can tell the user.
-2. Create `McpServer({ name: "local-browser-mcp", version })`. Register the 18 tools.
-3. `await server.connect(new StdioServerTransport())`.
-4. Start `Ownership` (TSD-01 section 8). Try to bind.
-5. Shut down on stdin `end`, `SIGINT`, or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
+1. Parse config (SDD section 8).
+2. Load the token (D-021):
+   1. If `LOCAL_BROWSER_MCP_TOKEN` is set: it must match `^[A-Za-z0-9_-]{43}$`. Else the token is invalid. A value such as the literal text `${LOCAL_BROWSER_MCP_TOKEN}` is invalid.
+   2. Else read `<data dir>/token` and trim whitespace. Same format check.
+   3. If the file does not exist: create the data directory, generate 32 random bytes, write them as base64url with mode 0600, and log `token created at <path>; run "npm run token" and paste it in the extension popup` to stderr.
+   4. On any failure, the process still starts. Each tool that needs the bridge returns `CONFIG_INVALID_TOKEN` with the reason, so Claude can tell the user.
+3. Create the MCP server (`name: "local-browser-mcp"`, `version`). Register the 18 tools.
+4. Connect the stdio transport.
+5. Start `Ownership` (TSD-01 section 8). Try to bind.
+6. Shut down on stdin `end`, `SIGINT`, or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
+
+The data directory default is computed from the location of `dist/index.js` (three levels up to the repository root, then `.local-browser-mcp`). It does not depend on the working directory, because Claude Code can start the server from any directory.
 
 Rules:
 
@@ -32,33 +42,43 @@ Rules:
 
 ### 3.1 Registration
 
-```ts
-server.registerTool(name, { description, inputSchema: shapes[name] }, (args) => dispatch(name, args));
-```
+Each tool is registered with its name, its description, and its `z.object` input schema from `shared/tools.ts`. The callback is `(args) => dispatch(name, args, ctx)`.
 
-- `description` text lives next to the schema in `shared/tools.ts`. It states the coordinate rules and the main errors, because the agent reads it.
+- `description` text lives next to the schema. It states the coordinate rules, the dialog rule, and the main errors, because the agent reads it.
 - `dispatch(name, args, ctx)` is the one entry point. MCP calls and shortcut steps both use it.
+- Rules that involve more than one field are checked at the start of each handler with a shared helper that returns `INVALID_ARGUMENT` (D-022).
 
-### 3.2 Dispatch pipeline
+### 3.2 Bridge need per tool
+
+| `needsBridge` | Tools | Behavior |
+|---|---|---|
+| `never` | `computer` with `action: "wait"` | No token check, no ownership, no extension. |
+| `optional` | `update_plan` | Does not take over. If this server is the owner and the extension is connected, it sends `plan.set`. Else it succeeds, and the output says the domain check did not run. |
+| `always` | All other tools, including `gif_creator` (captures frames), `shortcuts_execute` (reads the definition), `shortcuts_list`, `shortcuts_save` | Token check, `ownership.ensure()`, wait for the extension. |
+
+### 3.3 Dispatch pipeline
 
 ```
 dispatch(name, args, ctx)
-  ├─ token configured?           else CONFIG_MISSING_TOKEN
-  ├─ server-only tool?           wait, gif_creator, update_plan (partly), shortcuts_execute
-  ├─ ownership.ensure()          takeover if needed (TSD-01 §8)
-  ├─ bridge.waitReady(grace)     else NOT_CONNECTED
-  ├─ handler(args, ctx)          one or more bridge requests
-  ├─ recorder.afterAction()      if name == "computer" and recording this tab
-  └─ format(result)              CallToolResult
+  ├─ cross-field checks           else INVALID_ARGUMENT
+  ├─ needsBridge == never?        run handler, skip the rest
+  ├─ needsBridge == always:
+  │    ├─ token valid?            else CONFIG_INVALID_TOKEN
+  │    ├─ ownership.ensure()      takeover if needed (TSD-01 §8)
+  │    └─ bridge.waitReady(grace) else NOT_CONNECTED / PROTOCOL_MISMATCH
+  ├─ handler(args, ctx)           zero or more bridge requests
+  ├─ recorder.afterAction()       if name == "computer" and recording this tab
+  └─ format(result)               CallToolResult
 ```
 
 - Bridge errors map to `isError: true` results. Exceptions from code bugs map to `INTERNAL`, and the stack is logged.
+- A result that contains `dialog` is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`.
 - `ctx` carries `depth` (shortcut nesting guard) and `signal` (cancel on MCP request cancel).
 
-### 3.3 Output formatting
+### 3.4 Output formatting
 
 - Text uses compact single-line records (TSD-02 examples). There is no JSON in output unless the tool returns data from the page (`javascript_tool`).
-- Each formatter applies its cap and appends the truncation marker.
+- Each formatter applies its cap and appends the shared truncation marker (TSD-02 section 1).
 - Screenshot and zoom results return `[ImageContent, TextContent]`.
 
 ## 4. Screenshot store
@@ -73,51 +93,56 @@ dispatch(name, args, ctx)
 | Item | Value |
 |---|---|
 | State | `{ tabId, recording: boolean, frames: Frame[] }`, one recording per server |
-| Frame | `{ jpegBase64, width, height, at: epoch ms, click?: [x, y] }` |
-| Capture | After each `computer` action on the recorded tab: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). |
+| Frame | `{ jpegBase64, width, height, at: epoch ms }` |
+| Capture | After each `computer` action on the recorded tab: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. |
 | Limit | 300 frames. The oldest frame is dropped and a counter goes up. |
-| Rate limit | `captureVisibleTab` allows about 2 calls per second. The extension queues captures (TSD-06 section 6), so recording adds up to 500 ms to an action. |
+| Rate limit | `captureVisibleTab` allows about 2 calls per second. The extension queues captures (TSD-06 section 5.3), so recording adds up to 550 ms to an action. |
 
 Export:
 
 1. Decode each JPEG with `jpeg-js` to RGBA.
-2. Resize to the export `width` (bilinear, in-house function, about 30 lines).
-3. Build one global palette from a sample of frames with `gifenc.quantize(…, 256)`. This avoids palette flicker between frames.
+2. Resize to the export `width` (bilinear, in-house function).
+3. Build one global palette from a sample of frames with `gifenc` `quantize(…, 256)`. This avoids palette flicker between frames.
 4. Frame delay = time to the next frame, clamped to 200-2000 ms. The last frame shows for 1500 ms.
-5. Write the file with `fs.writeFile`. Create the directory if needed.
+5. Write `<data dir>/recordings/<filename>`. Create the directory if needed.
 6. Return the path, frame count, byte size, and dropped-frame count. With `inline`, also return `ImageContent` with `mimeType: "image/gif"` if the file is under 5 MiB.
 
 ## 6. Shortcut runner (D-015)
 
 1. `shortcuts.get { id }` from the extension.
 2. Validate params: required present, defaults applied, unknown names rejected.
-3. For each step: interpolate `{{name}}` placeholders, validate against the tool schema, then call `dispatch(step.tool, args, { depth: ctx.depth + 1 })`.
+3. For each step: interpolate `{{name}}` placeholders, validate against the tool schema and the cross-field rules, then call `dispatch(step.tool, args, { depth: ctx.depth + 1 })`.
 4. `depth > 1` is rejected, so a shortcut cannot run a shortcut.
 5. Stop at the first `isError` result. Report the step index and error.
 
 ## 7. Plan state
 
-- `update_plan` stores the plan in memory and sends `plan.set` to the extension.
-- If the extension is not connected, the tool still succeeds. The output says that the domain check did not run.
+- `update_plan` stores the plan in memory. It sends `plan.set` when section 3.2 allows it.
 
 ## 8. Logging
 
 | Level | Content |
 |---|---|
 | `error` | Bridge failures, unhandled exceptions |
-| `warn` | Takeover events, extension replaced (4003), timeouts |
-| `info` | Ownership changes, extension connect and disconnect with versions |
+| `warn` | Takeover events, extension replaced (4003), timeouts, invalid token |
+| `info` | Ownership changes, extension connect and disconnect with versions, token file created |
 | `debug` | Each bridge request: method, id, duration, size. No params, no tokens, no page content. |
 
 ## 9. Tests
 
 | ID | Test |
 |---|---|
-| MS-1 | MCP `listTools` returns 18 tools with JSON schemas generated from zod. |
+| MS-1 | MCP `listTools` returns 18 tools. Each input schema has `type: "object"`. |
 | MS-2 | A tool call with no extension returns `NOT_CONNECTED` within the grace period plus 200 ms. |
 | MS-3 | Nothing except JSON-RPC lines appears on stdout during a full E2E run. Check by parsing every stdout line. |
 | MS-4 | Shortcut with a `{{tabId}}` number placeholder passes a number, not a string. |
 | MS-5 | Shortcut step 2 fails: step 3 does not run, and the output names step 2. |
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |
-| MS-7 | Missing token: server starts, `listTools` works, tool calls return `CONFIG_MISSING_TOKEN`. |
+| MS-7 | Token cases: no env and no file → file created with mode 0600 and a valid token; env set to the literal `${LOCAL_BROWSER_MCP_TOKEN}` → `CONFIG_INVALID_TOKEN`; unreadable data directory → server starts, `listTools` works, tool calls return `CONFIG_INVALID_TOKEN`. |
 | MS-8 | `SIGTERM` closes the port within 1 s, so a second server can bind it. |
+| MS-9 | `computer` `wait` works with no token and no extension. `update_plan` with no extension succeeds and says the domain check did not run. |
+| MS-10 | `computer` with `action: "left_click"` and neither `coordinate` nor `ref` returns `INVALID_ARGUMENT`. `upload_image` with two sources returns `INVALID_ARGUMENT`. |
+| MS-11 | The server started from another working directory finds the same data directory. |
+| GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. |
+| SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it. |
+| PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |

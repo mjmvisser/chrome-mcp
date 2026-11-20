@@ -22,9 +22,9 @@ Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-003, D-008, D-018
 | Extension | `local-browser-mcp.v1, lbm-token.<token>` | `local-browser-mcp.v1` |
 | Control (another server) | `local-browser-mcp.control.v1, lbm-token.<token>` | `local-browser-mcp.control.v1` |
 
-- The server must never echo the token subprotocol back.
+- The server must never echo the token subprotocol back. `ws` selects the first offered subprotocol by default, so the server passes an explicit `handleProtocols` that returns only the role subprotocol. If no role subprotocol is offered, the upgrade fails (Chrome also fails a connection when the server selects none).
 - Non-browser clients can send `Authorization: Bearer <token>` instead of `lbm-token.<token>`.
-- Token format: 32 random bytes, base64url, no padding (43 characters). All base64url characters are valid in a subprotocol token (RFC 7230 `tchar`).
+- Token format: 32 random bytes, base64url, no padding (43 characters). All base64url characters are valid in a subprotocol token (RFC 7230 `tchar`; check in BP-11).
 
 ### 2.2 Server checks (in `verifyClient`, before upgrade)
 
@@ -52,7 +52,7 @@ After the socket opens, the extension sends `hello`. The server ignores all othe
   "protocolVersion":1,"serverVersion":"0.1.0","sessionLabel":"chrome-mcp#4127"}}
 ```
 
-If the major protocol versions differ, the server closes the socket with 4002. The popup shows "Protocol mismatch: rebuild the extension or the server".
+If the major protocol versions differ, the server closes the socket with 4002. The popup shows "Protocol mismatch: rebuild the extension or the server". Tool calls fail with `PROTOCOL_MISMATCH` until a compatible extension connects.
 
 ## 3. Message envelopes
 
@@ -92,19 +92,20 @@ App-level messages are necessary. WebSocket control frames (ping/pong) do not re
 
 ### 5.2 Server → extension
 
-All requests carry `tabId` where they act on a tab. The extension applies the permission gate (TSD-04 section 6) before it runs any method marked "gated".
+All requests carry `tabId` where they act on a tab. The extension applies the permission gate (TSD-04 section 6) before it runs any method marked "gated". Any gated method can return `dialog: { type, message, defaultPrompt }` in its result if a dialog opened during the call (D-026).
 
 | Method | Gated | Params (summary) | Result (summary) | Default timeout |
 |---|---|---|---|---|
 | `tabs.context` | no | `createIfEmpty` | `groupId`, `tabs[]` | 10 s |
 | `tabs.create` | allowlist on `url` | `url?`, `active?` | `tab` | 10 s |
-| `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` or `action`, `waitUntil`, `timeoutMs` | `url`, `title`, `waited` | `timeoutMs` + 2 s |
+| `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `dialog?` | `timeoutMs` + 2 s |
 | `window.resize` | yes | `tabId`, `width`, `height` | `windowId`, `width`, `height` | 5 s |
 | `page.read` | yes | `tabId`, `filter`, `depth`, `refId?`, `maxChars` | `text`, `refCount`, `truncated` | 15 s |
 | `page.find` | yes | `tabId`, `query`, `limit` | `matches[]` | 15 s |
 | `page.text` | yes | `tabId`, `maxChars` | `title`, `url`, `text`, `source`, `truncated` | 15 s |
-| `page.formInput` | yes | `tabId`, `ref`, `value` | `finalValue` | 10 s |
-| `page.upload` | yes | `tabId`, `ref` or `coordinate`, `files[]` or `paths[]` | `target`, `fileCount` | 20 s |
+| `page.formInput` | yes | `tabId`, `ref`, `value` | `description`, `finalValue` | 10 s |
+| `page.upload` | yes | `tabId`, `ref` or `coordinate`, `files[]` (`name`, `mimeType`, `base64`) | `target`, `fileCount` | 20 s |
+| `upload.path` | yes | `tabId`, `ref`, `path` (host path, CDP) | `target` | 10 s |
 | `js.evaluate` | yes | `tabId`, `code`, `timeoutMs` | `type`, `value`, `exception?` | `timeoutMs` + 2 s |
 | `input.mouse` | yes | `tabId`, `action`, `coordinate` or `ref`, `modifiers` | `x`, `y`, `target?` | 10 s |
 | `input.drag` | yes | `tabId`, `from`, `to`, `modifiers` | `mode` (`mouse` or `dnd`) | 10 s |
@@ -112,7 +113,8 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `input.key` | yes | `tabId`, `keys`, `repeat` | `pressed[]` | 10 s |
 | `input.scroll` | yes | `tabId`, `coordinate?`, `direction`, `amount` | `scrollX`, `scrollY` | 5 s |
 | `input.scrollTo` | yes | `tabId`, `ref` | `rect` | 5 s |
-| `capture.screenshot` | yes | `tabId`, `format`, `quality`, `maxEdge` | `base64`, `mimeType`, `width`, `height`, `scale` | 10 s |
+| `dialog.handle` | yes (allowed while a dialog is open) | `tabId`, `accept`, `text?` | `type`, `message` | 5 s |
+| `capture.screenshot` | yes (allowed while a dialog is open) | `tabId`, `format`, `quality`, `tier` or `maxEdge` | `base64`, `mimeType`, `width`, `height`, `scale` | 10 s |
 | `capture.zoom` | yes | `tabId`, `region`, `format`, `quality` | `base64`, `mimeType`, `width`, `height` | 10 s |
 | `console.read` | yes | `tabId`, `pattern?`, `onlyErrors`, `limit`, `clear` | `entries[]`, `dropped`, `captureSince` | 5 s |
 | `network.read` | yes | `tabId`, `urlPattern?`, `limit`, `clear`, `includeBodies`, `maxBodyBytes` | `requests[]`, `dropped`, `captureSince` | 20 s |
@@ -137,9 +139,9 @@ A control connection accepts only this method. It closes after the response.
 |---|---|---|---|
 | 1000 | either | Normal close (server shutdown) | Backoff reconnect |
 | 4000 | server | Heartbeat timeout | Backoff reconnect |
-| 4001 | server | Takeover. Reason is JSON `{"newOwner":"<label>"}`. | Fast reconnect: every 250 ms for 5 s, then backoff |
+| 4001 | server | Takeover. Reason is JSON `{"newOwner":"<label>"}`, truncated so the reason is at most 123 bytes (WebSocket limit). | Fast reconnect: every 250 ms for 5 s, then backoff |
 | 4002 | server | Protocol version mismatch | Stop. Show the error in the popup. Retry only when settings change or on the next 30 s alarm. |
-| 4003 | server | Replaced by a newer extension connection | Stop. Show "Another browser profile connected". |
+| 4003 | server | Replaced by a newer extension connection | Stop. Show "Another browser profile connected". Do not reconnect from the alarm. Reconnect only on a settings change or a popup action, so two profiles do not replace each other every 30 s. |
 
 ## 7. Reconnect policy (extension)
 
@@ -159,8 +161,10 @@ nonOwner ── tool call ──► acquiring
 acquiring:
   1. connect control role, send bridge.release (timeout 2 s)
      ├─ released ──► retry bind every 100 ms for 2 s ─┬─ ok ──► owner
-     │                                                 └─ fail ─► nonOwner, PORT_IN_USE
-     ├─ HTTP 401 ──► nonOwner, error "another server uses a different token"
+     │                                                 └─ fail ─► step 1 once more (another server
+     │                                                            may have won the race), then
+     │                                                            nonOwner, PORT_IN_USE
+     ├─ HTTP 401 ──► nonOwner, TOKEN_MISMATCH
      └─ connect refused (port now free) ──► go to step "retry bind"
      └─ other failure / timeout ──► nonOwner, PORT_IN_USE
 owner ── receives bridge.release ──► reply, close extension socket 4001,
@@ -193,3 +197,6 @@ owner ── receives bridge.release ──► reply, close extension socket 400
 | BP-8 | Two server processes, B calls a tool | A releases, B owns, fake extension reconnects to B within 1.5 s |
 | BP-9 | Port held by a plain HTTP server | B fails with `PORT_IN_USE` |
 | BP-10 | Token string appears in any log line at `debug` level | Never |
+| BP-11 | Client offers `lbm-token.<token>` first, then `local-browser-mcp.v1`. Token contains `-` and `_`. | Open. Selected protocol is `local-browser-mcp.v1`, never the token. |
+| BP-12 | Session label of 300 bytes, takeover | Close reason is at most 123 bytes. Extension parses it. |
+| BP-13 | Three servers, two call tools at the same moment | Both calls finish. One may get `BRIDGE_TAKEN_OVER`. Neither gets `PORT_IN_USE`. |

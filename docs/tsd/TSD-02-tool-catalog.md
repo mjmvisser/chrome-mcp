@@ -5,10 +5,12 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 ## 1. Conventions
 
 - **Names:** tool names and parameter names follow the original spec (`snake_case` where the spec used it, `tabId` where the spec used it).
-- **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. If the viewport's long edge is 1568 CSS px or less, one screenshot pixel equals one CSS pixel. Above that, scale = long edge / 1568 (D-013, TSD-06 section 1).
-- **Tab scope:** every `tabId` must be in the MCP group (D-006), unless "Allow any tab" is on.
+- **Schemas:** each tool input schema is one `z.object` (MCP requires type `object`). Rules that involve more than one field, such as the required fields per `computer` action, are checked in the handler and fail with `INVALID_ARGUMENT` (D-022).
+- **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`.
+- **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
+- **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
-- **Text caps:** each tool has a `max_chars` or `limit`. Truncated output ends with `[truncated: <n> more characters; <how to see more>]`.
+- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, or `entries`.
 - **Images:** returned as MCP `ImageContent` (`type: "image"`, `data`, `mimeType`) plus a text item with metadata.
 
 ## 2. Tool list
@@ -44,13 +46,13 @@ List the tabs in the MCP group.
 { createIfEmpty?: boolean = false }
 ```
 
-- If no group exists and `createIfEmpty` is true, create a tab with `about:blank` in the last focused window, group it, and name the group "MCP Agent" (color `orange`).
+- If no group exists and `createIfEmpty` is true, open the agent window (D-024) with one `about:blank` tab, group it, and name the group "MCP Agent" (color `orange`).
 - If no group exists and `createIfEmpty` is false, return an empty list with a hint to use `createIfEmpty: true`.
 
 Output (text):
 
 ```
-MCP group 412 (3 tabs)
+MCP group 412 in agent window 77 (3 tabs)
 - tabId 1093 [active] "Login - Acme" https://app.acme.test/login
 - tabId 1101 "Docs" https://docs.acme.test/
 - tabId 1102 "about:blank" about:blank
@@ -62,7 +64,7 @@ MCP group 412 (3 tabs)
 { url?: string = "about:blank", active?: boolean = true }
 ```
 
-- Creates the group if it does not exist. Adds the new tab to it.
+- Creates the agent window and group if they do not exist. Opens the new tab in the agent window and adds it to the group.
 - `url` is subject to the allowlist.
 - Output: `Created tabId 1104 in MCP group 412: <url>`.
 
@@ -76,7 +78,7 @@ Return a compact accessibility tree with refs.
   filter?: "interactive" | "all" = "interactive",
   depth?: number = 30,          // 1-100, levels below the root
   ref_id?: string,              // "ref_12": use this element as the root
-  max_chars?: number = 40000    // 1000-100000
+  max_chars?: number = 40000    // 1000-80000
 }
 ```
 
@@ -114,7 +116,7 @@ Errors: `REF_NOT_FOUND` for an unknown `ref_id`.
 ### 3.5 `get_page_text`
 
 ```ts
-{ tabId: number, max_chars?: number = 50000 /* 1000-200000 */ }
+{ tabId: number, max_chars?: number = 40000 /* 1000-80000 */ }
 ```
 
 Output: `title`, `url`, `source: readability|fallback`, a blank line, then the text. Headings start with `#` marks, list items with `- `.
@@ -141,17 +143,19 @@ Output: `title`, `url`, `source: readability|fallback`, a blank line, then the t
     | "left_click_drag"
     | "type" | "key"
     | "scroll" | "scroll_to"
-    | "wait",
+    | "wait"
+    | "handle_dialog",
   coordinate?: [number, number],       // click/hover target, drag end, scroll position
   ref?: string,                        // alternative target for click/hover/scroll_to
   start_coordinate?: [number, number], // drag start
   modifiers?: ("shift" | "ctrl" | "alt" | "meta" | "cmd")[],
-  text?: string,                       // "type": text to insert; "key": combos, space separated
+  text?: string,                       // "type": text to insert; "key": combos, space separated; "handle_dialog": prompt text
+  accept?: boolean,                    // "handle_dialog": true = OK/accept, false = Cancel/dismiss
   repeat?: number = 1,                 // "key": 1-50
   scroll_direction?: "up" | "down" | "left" | "right",
   scroll_amount?: number = 3,          // 1-20 wheel ticks of 100 px
   region?: [number, number, number, number], // "zoom": x0, y0, x1, y1
-  duration?: number,                   // "wait": seconds, 0-30
+  duration?: number,                   // "wait": seconds, ≥ 0 (values above 30 are clamped)
   format?: "jpeg" | "png" = "jpeg",    // "screenshot", "zoom"
   quality?: number = 80                // jpeg only, 1-100
 }
@@ -161,15 +165,16 @@ Required fields per action:
 
 | Action | Required | Notes |
 |---|---|---|
-| `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. |
-| `zoom` | `region` | Captures the region at device resolution (2x on Retina). Long edge ≤ 1568 px. Does not change the stored scale. |
+| `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. Works while a dialog is open. |
+| `zoom` | `region` | Captures the region at device resolution (2x on Retina), scaled down if needed to fit the image tier limits. |
 | `left_click`, `right_click`, `double_click`, `triple_click`, `hover` | `coordinate` or `ref` | `ref`: scroll into view, use the box center. Output names the element hit at that point. |
 | `left_click_drag` | `start_coordinate`, `coordinate` | Uses HTML5 drag-and-drop interception if the page starts a drag (TSD-06 section 4). |
 | `type` | `text` | Inserts text into the focused element (`Input.insertText`). |
 | `key` | `text` | For example `"Enter"`, `"cmd+a Backspace"`, `"ctrl+shift+Tab"`. Each space-separated combo is pressed `repeat` times. |
 | `scroll` | `scroll_direction` | `coordinate` defaults to the viewport center. |
 | `scroll_to` | `ref` | `scrollIntoView({block: "center"})`. |
-| `wait` | `duration` | Values above 30 are clamped to 30. Runs in the server. |
+| `wait` | `duration` | Values above 30 are clamped to 30. Runs in the server. Does not need the bridge. |
+| `handle_dialog` | `accept` | Answers the open dialog on the tab. `text` fills a `prompt`. Fails with `INVALID_ARGUMENT` if no dialog is open. |
 
 Text output examples: `left_click at (612,431) hit button "Continue" [ref_6]`; `key cmd+a x1, Backspace x1`.
 
@@ -206,7 +211,7 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 ```
 
 - `imageId` and `base64` use the in-page `DataTransfer` method (D-004).
-- `path` is valid only with `ref` on an `input[type=file]`.
+- `path` is valid only with `ref` on an `input[type=file]`. Chrome refuses host paths unless "Allow access to file URLs" is on for the extension; the error is `FILE_ACCESS_REQUIRED`.
 - Default filename: `<imageId>.<ext>` or `upload.<ext>`.
 - Size limit: 25 MiB decoded.
 
@@ -222,7 +227,10 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 ```
 
 - A URL without a scheme gets `https://`, except `localhost`, `127.0.0.1`, and `*.localhost`, which get `http://`.
-- The allowlist applies to the target URL.
+- Allowed schemes: `http`, `https`, `about:blank`, and `file` if the extension has file access. Other schemes (`javascript:`, `data:`, `blob:`, `chrome:`) fail with `INVALID_ARGUMENT`.
+- `back` or `forward` with no history entry fails with `INVALID_ARGUMENT`.
+- If Chrome replaces the tab (prerender), the output gives the new `tabId`.
+- The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-023) and return `DOMAIN_NOT_ALLOWED`.
 - On timeout, the tool returns success with `waited: timeout` and the current URL. Pages that never go idle should not fail the call.
 - Output: `Navigated to <final url> "<title>" (load, 840 ms)`.
 
@@ -232,6 +240,7 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 { tabId: number, width: number /* 200-10000 */, height: number /* 200-10000 */ }
 ```
 
+- Acts only on the agent window (D-024), or on the tab's own window when "Allow any tab" is on.
 - Sets the window `state` to `normal` first if it is maximized, minimized, or fullscreen.
 - Output: `Window 77 resized to 1280x800 (viewport 1280x713)`.
 
@@ -262,7 +271,7 @@ Output: `[12:03:44.120] error  Uncaught TypeError: x is undefined (app.js:41:7)`
 }
 ```
 
-Output: one line per request, `GET 200 fetch 142ms 3.1kB https://api.acme.test/me`. With `includeBodies`, request and response bodies follow each line, indented.
+Output: one line per request, `GET 200 Fetch 142ms 3.1kB https://api.acme.test/me`. With `includeBodies`, request and response bodies follow each line, indented.
 
 ### 3.14 `gif_creator`
 
@@ -278,7 +287,7 @@ Output: one line per request, `GET 200 fetch 142ms 3.1kB https://api.acme.test/m
 
 - `start_recording` clears old frames, captures one frame, and records a frame after each later `computer` action on that tab.
 - `stop_recording` keeps the frames for export.
-- `export` writes `<LOCAL_BROWSER_MCP_OUTPUT_DIR>/recordings/<filename>` and returns the container path, frame count, and size.
+- `export` writes `<data dir>/recordings/<filename>` and returns the container path, frame count, and size.
 
 ### 3.15 `shortcuts_list`
 
@@ -301,7 +310,7 @@ Output: `id`, `name`, `description`, and parameters of each shortcut.
 ### 3.17 `shortcuts_save`
 
 ```ts
-{ shortcut: Shortcut } | { id: string, delete: true }
+{ shortcut?: Shortcut, deleteId?: string }   // exactly one; checked in the handler
 ```
 
 The `Shortcut` schema:
@@ -331,4 +340,4 @@ The `Shortcut` schema:
 ```
 
 - Replaces the current plan. The popup shows it.
-- Output: the plan as a checklist, then `Domains: allowed: a, b. blocked: c. Ask the user to approve blocked domains in the extension popup.` (D-009)
+- Output: the plan as a checklist, then `Domains: allowed: a, b. blocked: c. Ask the user to approve blocked domains in the extension popup.` (D-023)
