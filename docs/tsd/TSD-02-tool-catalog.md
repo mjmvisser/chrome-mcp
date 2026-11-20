@@ -6,6 +6,8 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 
 - **Names:** tool names and parameter names follow the original spec (`snake_case` where the spec used it, `tabId` where the spec used it).
 - **Schemas:** each tool input schema is one `z.object` (MCP requires type `object`). Rules that involve more than one field, such as the required fields per `computer` action, are checked in the handler and fail with `INVALID_ARGUMENT` (D-022).
+- **Integers:** ids, counts, sizes, character caps, and times in milliseconds are integers: `tabId`, `depth`, `max_chars`, `limit`, `timeoutMs`, `width`, `height`, `repeat`, `scroll_amount`, `quality`, `maxBodyBytes` (D-039). `duration` (seconds) can have a fraction.
+- **Tuples:** `[number, number]` and the region `[x0, y0, x1, y1]` are arrays of exactly 2 or 4 numbers. In JSON Schema they have `minItems` and `maxItems` (D-039).
 - **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`.
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).

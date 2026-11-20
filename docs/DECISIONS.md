@@ -45,6 +45,7 @@ Rules:
 | D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Proposed |
 | D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Proposed |
 | D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
+| D-039 | 2026-11-20 | Integer and tuple types in tool schemas | Proposed |
 
 ---
 
@@ -299,3 +300,9 @@ Rules:
 - **Decision:** The popup token field has no Paste button. The user pastes the token with the keyboard (cmd+V). The manifest permissions stay as in TSD-04 section 1.
 - **Alternatives:** Add the `clipboardRead` permission and a Paste button that calls `navigator.clipboard.readText()`.
 - **Reason:** Reading the clipboard from an extension page needs the `clipboardRead` permission, which Chrome shows to the user at install. Keyboard paste into the field already works, so the button does not justify an extra permission.
+
+## D-039: Integer and tuple types in tool schemas
+
+- **Decision:** In `shared/tools.ts` and TSD-02, ids, counts, sizes, character caps, and times in milliseconds are integers. Coordinates are arrays of exactly 2 numbers, and the zoom region is an array of exactly 4 numbers.
+- **Alternatives:** Plain numbers as TSD-02 wrote them; JSON Schema tuples with `prefixItems`.
+- **Reason:** A fractional tab id or count is always a caller error, and the schema rejects it before the handler runs. Zod arrays with a fixed length give `minItems`/`maxItems`, which all MCP clients understand. `prefixItems` is newer JSON Schema, and clients may not support it.

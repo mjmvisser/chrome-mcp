@@ -41,7 +41,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 - [ ] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). (M)
 - [ ] B-039 `netRules.ts` (`main_frame` only, no rules for an empty tab set), the pattern-to-regex compiler, and the popup first-load fallback with `blocked.html` (D-032). (M)
-- [ ] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M)
+- [ ] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M) Decide: is an empty `url` valid in `navigate` and `tabs_create_mcp`?
 - [ ] B-034 Tool `resize_window`. (S)
 - [ ] B-035 Popup permissions section with effective scope and validation messages. (S)
 - [ ] B-036 E2E harness: Playwright launches full Chromium with the extension (`launchPersistentContext`), an MCP client spawns the server, the fixture site is served locally, and the token is injected into extension storage. (L)
@@ -52,7 +52,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 - [ ] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S)
 - [ ] B-041 Ref registry. (S)
-- [ ] B-042 Tree builder and tool `read_page`. (L)
+- [ ] B-042 Tree builder and tool `read_page`. (L) Decide: must `ref_id` match the `ref_N` format in the schema?
 - [ ] B-043 Tool `find`. (M)
 - [ ] B-044 Tool `get_page_text` (Readability and fallback). (M)
 - [ ] B-045 Tool `form_input`. (M)
@@ -63,20 +63,20 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 ## M5: CDP input, capture, JavaScript, dialogs
 
 - [ ] B-050 `debugger.ts`: attach on the first gated call, detach, re-adoption by probe command, event routing. (M)
-- [ ] B-059 `dialogs.ts`: dialog state, `DIALOG_OPEN` gate, `dialog.handle`, file chooser interception (D-026). (M)
-- [ ] B-051 `shared/keys.ts` parser, key table with shifted text, macOS command table. (M)
-- [ ] B-052 Mouse actions with ref targets and shadow-aware hit-test warnings. (M)
-- [ ] B-053 `type`, `key`, `scroll`, `scroll_to`, `wait`, `handle_dialog`. (M)
+- [ ] B-059 `dialogs.ts`: dialog state, `DIALOG_OPEN` gate, `dialog.handle`, file chooser interception (D-026). (M) Decide: does the `Dialog open` result set `isError`?
+- [ ] B-051 `shared/keys.ts` parser, key table with shifted text, macOS command table. (M) Decide: are `meta` and `cmd` the same modifier? Is an empty `text` valid for `key` and `type`?
+- [ ] B-052 Mouse actions with ref targets and shadow-aware hit-test warnings. (M) Decide: is giving both `ref` and `coordinate` an error, or which one wins?
+- [ ] B-053 `type`, `key`, `scroll`, `scroll_to`, `wait`, `handle_dialog`. (M) Decide: the maximum of `duration` in the schema (TSD-02 clamps above 30).
 - [ ] B-054 `left_click_drag` with drag interception. (M)
-- [ ] B-055 Screenshot pipeline with scaling (B-048), viewport from `chrome.tabs.get`, throttle, and tab activation in the agent window. Screenshot store in the server. Re-check the image limits against the Claude vision documentation. (M)
-- [ ] B-056 `zoom`. (S)
-- [ ] B-057 Tool `javascript_tool`. (M)
+- [ ] B-055 Screenshot pipeline with scaling (B-048), viewport from `chrome.tabs.get`, throttle, and tab activation in the agent window. Screenshot store in the server. Re-check the image limits against the Claude vision documentation. (M) Decide: are `format` and `quality` on a non-screenshot action an error?
+- [ ] B-056 `zoom`. (S) Decide: validation of the zoom region (x0 < x1, y0 < y1, inside the viewport).
+- [ ] B-057 Tool `javascript_tool`. (M) Decide: is an empty `code` valid?
 - [ ] B-058 Tests IN-1 to IN-4, IN-6 to IN-20, DL-1 to DL-4, EX-4, EX-8, EX-10, EX-21, EX-22, CS-3, CS-14, MS-9. (L)
 
 ## M6: Console, network, benchmark
 
 - [ ] B-060 `observe.ts` console buffer and formatting. Tool `read_console_messages`. (M)
-- [ ] B-061 Network buffer, bodies. Tool `read_network_requests`. (M)
+- [ ] B-061 Network buffer, bodies. Tool `read_network_requests`. (M) Decide: does `maxBodyBytes: 0` mean no body or no limit?
 - [ ] B-062 In-flight counter and `networkidle` for `navigate`. (S)
 - [ ] B-063 Tests OB-1 to OB-11. (M)
 - [ ] B-064 Benchmark script (`npm run bench`) for NFR-3: bridge round trip p50 over 1000 `tabs_context_mcp` calls, screenshot p50 over 20 captures spaced 600 ms apart (outside the 550 ms capture throttle), takeover time over 10 switches. Prints a table. Run in the container for the first two numbers, and on real Chrome for the manual record. (M)
@@ -85,17 +85,17 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 ## M7: Media
 
-- [ ] B-070 Tool `upload_image`: DataTransfer path for `imageId` and `base64`; CDP path for host `path` with `FILE_ACCESS_REQUIRED`. (M)
-- [ ] B-071 GIF recorder hooks, frame store, export with `gifenc`. Tool `gif_creator`. (M)
+- [ ] B-070 Tool `upload_image`: DataTransfer path for `imageId` and `base64`; CDP path for host `path` with `FILE_ACCESS_REQUIRED`. (M) Decide: is `mimeType` required with `base64`?
+- [ ] B-071 GIF recorder hooks, frame store, export with `gifenc`. Tool `gif_creator`. (M) Decide: allowed characters in `filename`, so the file stays in `recordings/`.
 - [ ] B-072 Tests CS-9, CS-10, DL-5, MS-6, GF-1. (S)
 
 ## M8: Shortcuts and plan
 
-- [ ] B-080 `shared/shortcuts.ts`: schema, placeholder interpolation, type-preserving substitution. (S)
+- [ ] B-080 `shared/shortcuts.ts`: schema, placeholder interpolation, type-preserving substitution. (S) Decide: rules for `params[].required` and `default`, and whether each `{{x}}` must be a declared param.
 - [ ] B-081 Tools `shortcuts_list`, `shortcuts_save`. Extension storage handlers. (S)
 - [ ] B-082 Shortcut runner and tool `shortcuts_execute`. (M)
 - [ ] B-083 Options page: list, JSON editor, import, export. (M)
-- [ ] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M)
+- [ ] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M) Decide: length limits for `title`, `steps`, and `domains`.
 - [ ] B-085 Tests MS-4, MS-5, MS-12, SC-1, PL-1, EX-13. (S)
 
 ## M9: Release readiness
