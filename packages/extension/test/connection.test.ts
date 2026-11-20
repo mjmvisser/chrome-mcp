@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { setImmediate as realTick } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BACKOFF_DELAYS_MS,
@@ -17,6 +19,7 @@ class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
   readonly sent: Record<string, unknown>[] = [];
   closed = false;
+  closeCode: number | undefined;
   private listeners = new Map<string, ((ev: unknown) => void)[]>();
   constructor(
     readonly url: string,
@@ -30,14 +33,23 @@ class FakeWebSocket {
   send(data: string): void {
     this.sent.push(JSON.parse(data) as Record<string, unknown>);
   }
-  close(): void {
+  close(code?: number): void {
     this.closed = true;
+    this.closeCode = code;
   }
   emit(type: string, ev: unknown = {}): void {
     for (const fn of this.listeners.get(type) ?? []) fn(ev);
   }
   open(): void {
     this.emit("open");
+  }
+  /** The nonce in the offered auth subprotocol. */
+  get nonce(): string {
+    return this.protocols.find((p) => p.startsWith("lbm-auth."))!.split(".")[2]!;
+  }
+  /** A hello result with the proof of a server that knows the token. */
+  receiveHello(label?: string): void {
+    this.receive(helloResult(proofFor(this.nonce), label));
   }
   receive(msg: unknown): void {
     this.emit("message", { data: JSON.stringify(msg) });
@@ -102,14 +114,56 @@ function setSettings(patch: Record<string, unknown>): void {
   local.data["settings"] = { ...DEFAULT_SETTINGS, token, ...patch };
 }
 
-const helloResult = (label = "claude-code chrome-mcp#1") => ({
+/** Computed with node:crypto, independent of the WebCrypto code under test. */
+const proofFor = (nonce: string): string =>
+  createHmac("sha256", token).update(`lbm-server|${nonce}`).digest("base64url");
+
+const helloResult = (serverProof: string | undefined, label = "claude-code chrome-mcp#1") => ({
   jsonrpc: "2.0",
   id: 1,
-  result: { protocolVersion: 1, serverVersion: "0.1.0", sessionLabel: label, imageTier: "high" },
+  result: {
+    protocolVersion: 1,
+    serverVersion: "0.1.0",
+    sessionLabel: label,
+    imageTier: "high",
+    ...(serverProof === undefined ? {} : { serverProof }),
+  },
 });
 
+async function advance(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flush();
+}
+
+/** WebCrypto promises that started and may still run on the thread pool. */
+let cryptoWork: Promise<unknown>[] = [];
+
+function trackCrypto(): void {
+  for (const name of ["importKey", "sign"] as const) {
+    const real = crypto.subtle[name].bind(crypto.subtle) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    vi.spyOn(crypto.subtle, name).mockImplementation(((...args: unknown[]) => {
+      const work = real(...args);
+      cryptoWork.push(work.catch(() => undefined));
+      return work;
+    }) as never);
+  }
+}
+
+/** Flush fake timers and wait for the WebCrypto calls that the code under test started. */
 async function flush(): Promise<void> {
-  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 20; i++) {
+    await vi.advanceTimersByTimeAsync(0);
+    await realTick();
+    if (cryptoWork.length === 0) {
+      if (i >= 2) return;
+      continue;
+    }
+    const work = cryptoWork;
+    cryptoWork = [];
+    await Promise.all(work);
+  }
 }
 
 async function connectFully(label?: string): Promise<FakeWebSocket> {
@@ -117,7 +171,7 @@ async function connectFully(label?: string): Promise<FakeWebSocket> {
   const ws = FakeWebSocket.instances.at(-1)!;
   ws.open();
   await flush();
-  ws.receive(helloResult(label));
+  ws.receiveHello(label);
   await flush();
   return ws;
 }
@@ -126,8 +180,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(Math, "random").mockReturnValue(0.5); // jitter factor 1.0
   FakeWebSocket.instances = [];
+  cryptoWork = [];
   resetConnectionForTests();
   installChrome();
+  trackCrypto();
 });
 
 afterEach(() => {
@@ -138,12 +194,25 @@ afterEach(() => {
 });
 
 describe("connection", () => {
-  it("offers the subprotocols in order, with the token", async () => {
+  it("BP-11: offers the role first, then lbm-auth with a valid mac and no raw token", async () => {
     setSettings({ port: 19000 });
     await connectNow();
     const ws = FakeWebSocket.instances[0]!;
     expect(ws.url).toBe("ws://127.0.0.1:19000/");
-    expect(ws.protocols).toEqual(["local-browser-mcp.v1", `lbm-token.${token}`]);
+    expect(ws.protocols).toHaveLength(2);
+    expect(ws.protocols[0]).toBe("local-browser-mcp.v1");
+    const [prefix, ts, nonce, mac] = ws.protocols[1]!.split(".");
+    expect(prefix).toBe("lbm-auth");
+    expect(Math.abs(Number(ts) - Date.now() / 1000)).toBeLessThan(5);
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(mac).toBe(
+      createHmac("sha256", token)
+        .update(`lbm-client|local-browser-mcp.v1|${ts}|${nonce}`)
+        .digest("base64url"),
+    );
+    expect(ws.protocols.join(",")).not.toContain(token);
+    await handleSettingsChange({ port: 19000, token }, { port: 19001, token });
+    expect(FakeWebSocket.instances[1]!.nonce).not.toBe(nonce);
   });
 
   it("sends hello on open, then shows connected, ON, tooltip, and stores imageTier", async () => {
@@ -166,7 +235,7 @@ describe("connection", () => {
         },
       },
     ]);
-    ws.receive(helloResult());
+    ws.receiveHello();
     await flush();
     expect(getConnectionState().state).toBe("connected");
     expect(badge.text).toBe("ON");
@@ -195,7 +264,7 @@ describe("connection", () => {
       await gate;
       return realGet(key);
     });
-    await vi.advanceTimersByTimeAsync(500); // the timer fires: connectNow waits on the gate
+    await advance(500); // the timer fires: connectNow waits on the gate
     const alarm = handleAlarm(KEEPALIVE_ALARM); // fires while the first connect waits
     release();
     await alarm;
@@ -221,7 +290,7 @@ describe("connection", () => {
     fresh.open();
     await flush();
     stale.open();
-    stale.receive(helloResult("stale"));
+    stale.receiveHello("stale");
     stale.serverClose(1006);
     await flush();
     expect(getConnectionState().state).toBe("handshaking");
@@ -240,9 +309,9 @@ describe("connection", () => {
       FakeWebSocket.instances.at(-1)!.serverClose(1006);
       await flush();
       const delay = low[i]! * 0.8;
-      await vi.advanceTimersByTimeAsync(delay - 1);
+      await advance(delay - 1);
       expect(FakeWebSocket.instances).toHaveLength(count);
-      await vi.advanceTimersByTimeAsync(1);
+      await advance(1);
       expect(FakeWebSocket.instances).toHaveLength(count + 1);
     }
     // Longest jitter: 1.2 times the base.
@@ -250,14 +319,14 @@ describe("connection", () => {
     const ws = FakeWebSocket.instances.at(-1)!;
     ws.open();
     await flush();
-    ws.receive(helloResult());
+    ws.receiveHello();
     await flush();
     const before = FakeWebSocket.instances.length;
     ws.serverClose(1000);
     await flush();
-    await vi.advanceTimersByTimeAsync(500 * 1.2 - 1);
+    await advance(500 * 1.2 - 1);
     expect(FakeWebSocket.instances).toHaveLength(before);
-    await vi.advanceTimersByTimeAsync(1);
+    await advance(1);
     expect(FakeWebSocket.instances).toHaveLength(before + 1);
   });
 
@@ -267,7 +336,7 @@ describe("connection", () => {
     for (let i = 0; i < 3; i++) {
       expect(getConnectionState().lastError).toBeUndefined();
       FakeWebSocket.instances.at(-1)!.serverClose(1006);
-      await vi.advanceTimersByTimeAsync(31_000);
+      await advance(31_000);
     }
     expect(getConnectionState().lastError).toBe(CANNOT_CONNECT_TEXT);
     expect(session.data["connection"]).toMatchObject({ lastError: CANNOT_CONNECT_TEXT });
@@ -312,19 +381,19 @@ describe("connection", () => {
     const ws = await connectFully("label-a");
     session.data["plan"] = { steps: ["b"] };
     ws.serverClose(1000);
-    await vi.advanceTimersByTimeAsync(600);
+    await advance(600);
     const ws2 = FakeWebSocket.instances.at(-1)!;
     ws2.open();
     await flush();
-    ws2.receive(helloResult("label-a"));
+    ws2.receiveHello("label-a");
     await flush();
     expect(session.data["plan"]).toEqual({ steps: ["b"] });
     ws2.serverClose(1000);
-    await vi.advanceTimersByTimeAsync(600);
+    await advance(600);
     const ws3 = FakeWebSocket.instances.at(-1)!;
     ws3.open();
     await flush();
-    ws3.receive(helloResult("label-b"));
+    ws3.receiveHello("label-b");
     await flush();
     expect(session.data["plan"]).toBeUndefined();
   });
@@ -343,7 +412,7 @@ describe("connection", () => {
       const ws = FakeWebSocket.instances.at(-1)!;
       ws.open();
       await flush();
-      ws.receive(helloResult(label));
+      ws.receiveHello(label);
       await flush();
       expect(session.data["plan"]).toEqual(kept ? { steps: ["b"] } : undefined);
     }
@@ -377,7 +446,7 @@ describe("connection", () => {
     await flush();
     expect(handlerFn).not.toHaveBeenCalled();
     expect(ws.sent.at(-1)).toMatchObject({ jsonrpc: "2.0", id: 5, error: { code: -32600 } });
-    ws.receive(helloResult());
+    ws.receiveHello();
     await flush();
     ws.receive({ jsonrpc: "2.0", id: 6, method: "tabs.context", params: {} });
     await flush();
@@ -445,15 +514,15 @@ describe("connection", () => {
   it("pings every 20 s and reconnects after 45 s without a pong", async () => {
     setSettings({});
     const ws = await connectFully();
-    await vi.advanceTimersByTimeAsync(20_000);
+    await advance(20_000);
     expect(ws.sent.filter((m) => m["method"] === "ping")).toHaveLength(1);
     ws.receive({ jsonrpc: "2.0", method: "pong" }); // resets the 45 s timer at t=20 s
-    await vi.advanceTimersByTimeAsync(44_000); // t=64 s
+    await advance(44_000); // t=64 s
     expect(ws.closed).toBe(false);
-    await vi.advanceTimersByTimeAsync(1_000); // t=65 s: 45 s after the pong
+    await advance(1_000); // t=65 s: 45 s after the pong
     expect(ws.closed).toBe(true);
     expect(getConnectionState().state).toBe("disconnected");
-    await vi.advanceTimersByTimeAsync(600);
+    await advance(600);
     expect(FakeWebSocket.instances).toHaveLength(2);
   });
 
@@ -470,5 +539,72 @@ describe("connection", () => {
     await connectFully();
     await handleAlarm(KEEPALIVE_ALARM);
     expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("BP-17: server proof", () => {
+  async function rejectedProof(serverProof: string | undefined): Promise<FakeWebSocket> {
+    setSettings({});
+    const handlerFn = vi.fn(() => Promise.resolve("done"));
+    setRequestHandler(handlerFn);
+    await connectNow();
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    await flush();
+    ws.receive(helloResult(serverProof));
+    ws.receive({ jsonrpc: "2.0", id: 5, method: "tabs.context", params: {} });
+    await flush();
+    expect(handlerFn).not.toHaveBeenCalled();
+    return ws;
+  }
+
+  function expectRejected(ws: FakeWebSocket): void {
+    expect(ws.closeCode).toBe(1008);
+    expect(getConnectionState()).toMatchObject({
+      state: "error",
+      lastError: "The server failed authentication: check the token",
+      sessionLabel: undefined,
+    });
+    expect(badge.text).not.toBe("ON");
+    expect(session.data["imageTier"]).toBeUndefined();
+    expect(session.data["lastHelloLabel"]).toBeUndefined();
+    expect(ws.sent.some((m) => "result" in m)).toBe(false);
+  }
+
+  it("closes with 1008 on a wrong proof", async () => {
+    const ws = await rejectedProof("x".repeat(43));
+    expectRejected(ws);
+  });
+
+  it("closes with 1008 on a proof for another nonce", async () => {
+    const ws = await rejectedProof(proofFor("A".repeat(22)));
+    expectRejected(ws);
+  });
+
+  it("closes with 1008 on a missing proof", async () => {
+    const ws = await rejectedProof(undefined);
+    expectRejected(ws);
+  });
+
+  it("reconnects with the backoff after a failed proof", async () => {
+    const ws = await rejectedProof("x".repeat(43));
+    await advance(600);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(FakeWebSocket.instances[1]!.nonce).not.toBe(ws.nonce);
+  });
+
+  it("answers a request after a failed proof with -32600 or not at all, never a result", async () => {
+    const ws = await rejectedProof("x".repeat(43));
+    for (const m of ws.sent) {
+      if ("id" in m && m["id"] === 5) expect(m).toMatchObject({ error: { code: -32600 } });
+    }
+  });
+
+  it("connects when the proof is correct", async () => {
+    setSettings({});
+    const ws = await connectFully();
+    expect(getConnectionState().state).toBe("connected");
+    expect(badge.text).toBe("ON");
+    expect(ws.closeCode).toBeUndefined();
   });
 });

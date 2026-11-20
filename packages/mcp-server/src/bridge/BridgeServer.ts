@@ -1,7 +1,12 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import {
+  AUTH_REPLAY_SECONDS,
+  AUTH_SUBPROTOCOL_PREFIX,
+  AUTH_WINDOW_SECONDS,
   CLOSE_CODES,
+  computeClientMac,
+  computeServerProof,
   ErrorCodeSchema,
   FailureSchema,
   HelloParamsSchema,
@@ -13,7 +18,7 @@ import {
   SERVER_IDLE_TIMEOUT_MS,
   SUBPROTOCOL_CONTROL,
   SUBPROTOCOL_EXTENSION,
-  TOKEN_SUBPROTOCOL_PREFIX,
+  parseAuthSubprotocol,
   type HelloResult,
   type ImageTier,
 } from "@local-browser-mcp/shared";
@@ -38,6 +43,8 @@ export interface BridgeServerOptions {
   /** Close the extension socket after this long with no message. Tests lower it. */
   idleTimeoutMs?: number;
   maxPayload?: number;
+  /** Clock in milliseconds for the `ts` window and the replay cache. Tests inject it. */
+  now?: () => number;
 }
 
 export interface RequestOptions {
@@ -59,6 +66,8 @@ interface Connection {
   nextId: number;
   pending: Map<number, Pending>;
   ready: boolean;
+  /** Nonce of the auth subprotocol of this connection. The `serverProof` covers it. */
+  nonce: string;
   idleTimer: NodeJS.Timeout | undefined;
 }
 
@@ -70,12 +79,11 @@ interface Waiter {
 
 const HelloVersionSchema = z.object({ protocolVersion: z.number().int() });
 
-function sha256(text: string): Buffer {
-  return createHash("sha256").update(text).digest();
-}
-
-function tokenEquals(candidate: string, expected: string): boolean {
-  return timingSafeEqual(sha256(candidate), sha256(expected));
+/** Compares two base64url macs on equal-length buffers. */
+function macEquals(candidate: string, expected: string): boolean {
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function offeredProtocols(req: IncomingMessage): string[] {
@@ -85,11 +93,6 @@ function offeredProtocols(req: IncomingMessage): string[] {
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part !== "");
-}
-
-function bearerToken(req: IncomingMessage): string | undefined {
-  const match = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "");
-  return match?.[1];
 }
 
 function roleOf(protocols: Iterable<string>): string | undefined {
@@ -112,6 +115,10 @@ export class BridgeServer {
   private extension: Connection | undefined;
   private mismatch = false;
   private readonly waiters = new Set<Waiter>();
+  /** Nonces of accepted handshakes, with the time they expire (ms). */
+  private readonly seenNonces = new Map<string, number>();
+  /** Nonce of each accepted upgrade request, until the `connection` event takes it. */
+  private readonly requestNonces = new WeakMap<IncomingMessage, string>();
 
   constructor(options: BridgeServerOptions) {
     this.options = options;
@@ -141,7 +148,7 @@ export class BridgeServer {
         port: this.options.port,
         maxPayload: this.options.maxPayload ?? MAX_PAYLOAD_BYTES,
         perMessageDeflate: false,
-        verifyClient: (info, callback) => this.verifyClient(info.req, callback),
+        verifyClient: (info, callback) => void this.verifyClient(info.req, callback),
         handleProtocols: (protocols) => roleOf(protocols) ?? false,
       });
       const onStartError = (error: NodeJS.ErrnoException): void => {
@@ -167,7 +174,7 @@ export class BridgeServer {
         this.log.info(`bridge listening on ${this.options.host}:${this.port}`);
         resolve("listening");
       });
-      wss.on("connection", (ws) => this.onConnection(ws));
+      wss.on("connection", (ws, req) => this.onConnection(ws, req));
     });
   }
 
@@ -248,38 +255,63 @@ export class BridgeServer {
     else waiter.resolve();
   }
 
-  /** Never pass header values to the logger. */
-  private verifyClient(
+  private now(): number {
+    return this.options.now?.() ?? Date.now();
+  }
+
+  /** Never pass header values to the logger. TSD-01 section 2.2 sets the order of the checks. */
+  private async verifyClient(
     req: IncomingMessage,
     callback: (result: boolean, code?: number, message?: string) => void,
-  ): void {
+  ): Promise<void> {
     const protocols = offeredProtocols(req);
-    const fromProtocol = protocols.find((p) => p.startsWith(TOKEN_SUBPROTOCOL_PREFIX));
-    const token = fromProtocol?.slice(TOKEN_SUBPROTOCOL_PREFIX.length) ?? bearerToken(req);
     const reject = (status: number, reason: string): void => {
       this.log.warn(`rejected connection: ${reason} (HTTP ${status})`);
       callback(false, status, reason);
     };
-    if (!token) return reject(401, "no token");
-    if (!tokenEquals(token, this.options.token)) return reject(401, "wrong token");
-    const role = roleOf(protocols);
-    if (!role) return reject(400, "no single role subprotocol");
-    const origin = req.headers.origin;
-    if (role === SUBPROTOCOL_EXTENSION) {
-      if (origin === undefined || !origin.startsWith("chrome-extension://")) {
-        return reject(403, "extension origin required");
+    try {
+      const authOffers = protocols.filter((p) => p.startsWith(AUTH_SUBPROTOCOL_PREFIX));
+      const auth =
+        authOffers.length === 1 ? parseAuthSubprotocol(authOffers[0] as string) : undefined;
+      if (!auth) return reject(401, "no single well-formed auth subprotocol");
+      const role = roleOf(protocols);
+      if (!role) return reject(400, "no single role subprotocol");
+      const nowMs = this.now();
+      if (Math.abs(nowMs / 1000 - auth.ts) > AUTH_WINDOW_SECONDS) {
+        return reject(401, "auth timestamp outside the window");
       }
-      const id = this.options.extensionId;
-      if (id && origin !== `chrome-extension://${id}`) {
-        return reject(403, "extension id does not match the pin");
+      for (const [nonce, expires] of this.seenNonces) {
+        if (expires <= nowMs) this.seenNonces.delete(nonce);
       }
-    } else if (origin !== undefined) {
-      return reject(403, "control role must not send an origin");
+      if (this.seenNonces.has(auth.nonce)) return reject(401, "auth nonce already used");
+      const expected = await computeClientMac(this.options.token, role, auth.ts, auth.nonce);
+      if (!macEquals(auth.mac, expected)) return reject(401, "wrong auth mac");
+      // Only a valid mac fills the cache, so failed attempts cannot grow it. The check and
+      // the insert run with no await between them.
+      if (this.seenNonces.has(auth.nonce)) return reject(401, "auth nonce already used");
+      this.seenNonces.set(auth.nonce, nowMs + AUTH_REPLAY_SECONDS * 1000);
+      const origin = req.headers.origin;
+      if (role === SUBPROTOCOL_EXTENSION) {
+        if (origin === undefined || !origin.startsWith("chrome-extension://")) {
+          return reject(403, "extension origin required");
+        }
+        const id = this.options.extensionId;
+        if (id && origin !== `chrome-extension://${id}`) {
+          return reject(403, "extension id does not match the pin");
+        }
+      } else if (origin !== undefined) {
+        return reject(403, "control role must not send an origin");
+      }
+      this.requestNonces.set(req, auth.nonce);
+      callback(true);
+    } catch (error) {
+      this.log.error(`handshake check failed: ${error instanceof Error ? error.message : "error"}`);
+      callback(false, 401, "authentication failed");
     }
-    callback(true);
   }
 
-  private onConnection(ws: WebSocket): void {
+  private onConnection(ws: WebSocket, req: IncomingMessage): void {
+    const nonce = this.requestNonces.get(req) ?? "";
     ws.on("error", (error) => this.log.warn(`socket error: ${error.message}`));
     if (ws.protocol === SUBPROTOCOL_CONTROL) {
       this.onControlConnection(ws);
@@ -291,6 +323,7 @@ export class BridgeServer {
       nextId: 1,
       pending: new Map(),
       ready: false,
+      nonce,
       idleTimer: undefined,
     };
     this.extension = connection;
@@ -403,7 +436,7 @@ export class BridgeServer {
     if (method === "ping" && id === undefined) {
       this.send(connection, { jsonrpc: "2.0", method: "pong" });
     } else if (method === "hello" && id !== undefined) {
-      this.onHello(connection, id, params);
+      void this.onHello(connection, id, params);
     } else if (id !== undefined) {
       this.sendError(
         connection,
@@ -414,7 +447,7 @@ export class BridgeServer {
     }
   }
 
-  private onHello(connection: Connection, id: number, params: unknown): void {
+  private async onHello(connection: Connection, id: number, params: unknown): Promise<void> {
     // Another version may use another hello shape, so compare the version first.
     const version = HelloVersionSchema.safeParse(params);
     if (version.success && version.data.protocolVersion !== PROTOCOL_VERSION) {
@@ -432,11 +465,14 @@ export class BridgeServer {
       return;
     }
     const hello = parsed.data;
+    const serverProof = await computeServerProof(this.options.token, connection.nonce);
+    if (connection.ws.readyState !== WebSocket.OPEN) return;
     const result: HelloResult = {
       protocolVersion: PROTOCOL_VERSION,
       serverVersion: this.options.serverVersion,
       sessionLabel: this.options.sessionLabel(),
       imageTier: this.options.imageTier,
+      serverProof,
     };
     connection.ready = true;
     this.mismatch = false;

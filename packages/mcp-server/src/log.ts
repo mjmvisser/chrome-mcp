@@ -20,6 +20,7 @@ export interface LoggerOptions {
 export function redact(text: string, secret?: string): string {
   let out = text
     .replace(/lbm-token\.[^\s,;"']*/g, "lbm-token.[redacted]")
+    .replace(/lbm-auth\.[^\s,;"']*/g, "lbm-auth.[redacted]")
     .replace(/Bearer\s+[^\s,;"']+/gi, "Bearer [redacted]");
   if (secret) out = out.split(secret).join("[redacted]");
   return out;

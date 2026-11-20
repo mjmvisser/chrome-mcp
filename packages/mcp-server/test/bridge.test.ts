@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { PROTOCOL_VERSION } from "@local-browser-mcp/shared";
@@ -111,7 +112,35 @@ async function connect(
   return result.ws;
 }
 
-const extProtocols = [EXT_PROTOCOL, `lbm-token.${TOKEN}`];
+interface AuthOptions {
+  token?: string;
+  ts?: number;
+  nonce?: string;
+}
+
+/** An auth subprotocol made with node:crypto, independent of the shared helpers. */
+function auth(role: string, options: AuthOptions = {}): { protocol: string; nonce: string } {
+  const ts = options.ts ?? Math.floor(Date.now() / 1000);
+  const nonce = options.nonce ?? randomBytes(16).toString("base64url");
+  const mac = createHmac("sha256", options.token ?? TOKEN)
+    .update(`lbm-client|${role}|${ts}|${nonce}`)
+    .digest("base64url");
+  return { protocol: `lbm-auth.${ts}.${nonce}.${mac}`, nonce };
+}
+
+/** The server proof an honest server returns for this nonce. */
+function serverProof(nonce: string): string {
+  return createHmac("sha256", TOKEN).update(`lbm-server|${nonce}`).digest("base64url");
+}
+
+/** Fresh protocols with a new nonce: the server accepts each nonce once. */
+function extProtocols(options: AuthOptions = {}): string[] {
+  return [EXT_PROTOCOL, auth(EXT_PROTOCOL, options).protocol];
+}
+
+function controlProtocols(options: AuthOptions = {}): string[] {
+  return [CONTROL_PROTOCOL, auth(CONTROL_PROTOCOL, options).protocol];
+}
 
 /** A parsed message from the server. The tests check the fields they need. */
 interface Msg {
@@ -145,84 +174,177 @@ function closed(ws: WebSocket): Promise<{ code: number; reason: string }> {
 }
 
 async function fakeExtension(port: number, headers = { Origin: ORIGIN }) {
-  const ws = await connect(port, extProtocols, headers);
+  const offered = auth(EXT_PROTOCOL);
+  const ws = await connect(port, [EXT_PROTOCOL, offered.protocol], headers);
   const messages = inbox(ws);
   ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: HELLO }));
   const reply = await messages.next();
-  return { ws, messages, reply };
+  return { ws, messages, reply, nonce: offered.nonce };
 }
 
 describe("BridgeServer authentication", () => {
-  it("BP-1: accepts the token in the subprotocol and selects the role", async () => {
+  it("BP-1: accepts a valid auth subprotocol and selects the role", async () => {
     const { port } = await startBridge();
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     expect(ws.protocol).toBe(EXT_PROTOCOL);
   });
 
-  it("BP-11: selects the role even when the token is offered first", async () => {
+  it("BP-11: selects the role even when the auth subprotocol is offered first", async () => {
     const { port } = await startBridge();
-    const ws = await connect(port, [`lbm-token.${TOKEN}`, EXT_PROTOCOL], { Origin: ORIGIN });
+    const [role, authProtocol] = extProtocols() as [string, string];
+    const ws = await connect(port, [authProtocol, role], { Origin: ORIGIN });
     expect(ws.protocol).toBe(EXT_PROTOCOL);
-    expect(ws.protocol).not.toContain("lbm-token");
+    expect(ws.protocol).not.toContain("lbm-auth");
+    expect(authProtocol).toMatch(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
   });
 
-  it("BP-2: rejects a wrong or missing token with 401", async () => {
+  it("BP-11: the token, the nonce, and the mac may contain - and _", async () => {
+    const token = "-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-_-";
+    const { port } = await startBridge({ token });
+    const protocols = extProtocols({ token, nonce: "-_-_-_-_-_-_-_-_-_-_-_" });
+    const ws = await connect(port, protocols, { Origin: ORIGIN });
+    expect(ws.protocol).toBe(EXT_PROTOCOL);
+  });
+
+  it("BP-2: rejects a wrong mac or missing auth with 401", async () => {
     const { port, bridge } = await startBridge();
-    const wrong = [EXT_PROTOCOL, `lbm-token.${TOKEN.replace(/^./, "Z")}`];
+    const wrong = extProtocols({ token: TOKEN.replace(/^./, "Z") });
     expect(await attempt(port, wrong, { Origin: ORIGIN })).toEqual({ status: 401 });
     expect(await attempt(port, [EXT_PROTOCOL], { Origin: ORIGIN })).toEqual({ status: 401 });
+    const twice = [...extProtocols(), auth(EXT_PROTOCOL).protocol];
+    expect(await attempt(port, twice, { Origin: ORIGIN })).toEqual({ status: 401 });
     // No `connection` event: the ws server never accepted a socket.
     const wss = (bridge as unknown as { wss: { clients: Set<unknown> } }).wss;
     expect(wss.clients.size).toBe(0);
     expect(bridge.ready).toBe(false);
   });
 
-  it("rejects a Bearer header with a wrong token with 401", async () => {
+  it("rejects a mac made for the other role with 401", async () => {
     const { port } = await startBridge();
-    const result = await attempt(port, [CONTROL_PROTOCOL], { Authorization: "Bearer wrong" });
+    const result = await attempt(port, [CONTROL_PROTOCOL, auth(EXT_PROTOCOL).protocol]);
     expect(result).toEqual({ status: 401 });
   });
 
   it("rejects a connection with no role subprotocol with 400", async () => {
     const { port } = await startBridge();
-    const result = await attempt(port, [`lbm-token.${TOKEN}`], { Origin: ORIGIN });
+    const result = await attempt(port, [auth(EXT_PROTOCOL).protocol], { Origin: ORIGIN });
     expect(result).toEqual({ status: 400 });
+  });
+
+  describe("BP-16", () => {
+    it("rejects the same auth subprotocol twice, the first use opens", async () => {
+      const { port } = await startBridge();
+      const protocols = extProtocols();
+      const first = await connect(port, protocols, { Origin: ORIGIN });
+      expect(first.protocol).toBe(EXT_PROTOCOL);
+      expect(await attempt(port, protocols, { Origin: ORIGIN })).toEqual({ status: 401 });
+    });
+
+    it("rejects a ts 121 s old, accepts 119 s old and 119 s ahead", async () => {
+      let nowMs = 1_700_000_000_000;
+      const { port } = await startBridge({ now: () => nowMs });
+      const ts = nowMs / 1000;
+      const old = extProtocols({ ts: ts - 121 });
+      expect(await attempt(port, old, { Origin: ORIGIN })).toEqual({ status: 401 });
+      const ahead = extProtocols({ ts: ts + 121 });
+      expect(await attempt(port, ahead, { Origin: ORIGIN })).toEqual({ status: 401 });
+      const ok = await connect(port, extProtocols({ ts: ts - 119 }), { Origin: ORIGIN });
+      expect(ok.protocol).toBe(EXT_PROTOCOL);
+      const ok2 = await connect(port, extProtocols({ ts: ts + 119 }), { Origin: ORIGIN });
+      expect(ok2.protocol).toBe(EXT_PROTOCOL);
+      nowMs += 1000;
+    });
+
+    it("keeps a nonce for 300 s, then drops it, and does not store a failed attempt", async () => {
+      let nowMs = 1_700_000_000_000;
+      const { port, bridge } = await startBridge({ now: () => nowMs });
+      const cache = (bridge as unknown as { seenNonces: Map<string, number> }).seenNonces;
+      const nonce = randomBytes(16).toString("base64url");
+      // A wrong mac does not consume the nonce.
+      const bad = extProtocols({ token: "x".repeat(43), nonce, ts: nowMs / 1000 });
+      expect(await attempt(port, bad, { Origin: ORIGIN })).toEqual({ status: 401 });
+      expect(cache.size).toBe(0);
+      const protocols = extProtocols({ nonce, ts: nowMs / 1000 });
+      await connect(port, protocols, { Origin: ORIGIN });
+      expect(cache.has(nonce)).toBe(true);
+      nowMs += 119_000;
+      await connect(port, extProtocols({ ts: nowMs / 1000 }), { Origin: ORIGIN });
+      expect(cache.has(nonce)).toBe(true);
+      nowMs += 182_000; // 301 s after the first use
+      await connect(port, extProtocols({ ts: nowMs / 1000 }), { Origin: ORIGIN });
+      expect(cache.has(nonce)).toBe(false);
+    });
+
+    it("rejects a mac made with another token", async () => {
+      const { port } = await startBridge();
+      const other = extProtocols({ token: "o".repeat(43) });
+      expect(await attempt(port, other, { Origin: ORIGIN })).toEqual({ status: 401 });
+    });
+
+    it("rejects a raw lbm-token subprotocol and a Bearer header", async () => {
+      const { port } = await startBridge();
+      const raw = [EXT_PROTOCOL, `lbm-token.${TOKEN}`];
+      expect(await attempt(port, raw, { Origin: ORIGIN })).toEqual({ status: 401 });
+      const bearer = await attempt(port, [CONTROL_PROTOCOL], {
+        Authorization: `Bearer ${TOKEN}`,
+      });
+      expect(bearer).toEqual({ status: 401 });
+      const both = await attempt(port, [EXT_PROTOCOL, `lbm-token.${TOKEN}`], {
+        Origin: ORIGIN,
+        Authorization: `Bearer ${TOKEN}`,
+      });
+      expect(both).toEqual({ status: 401 });
+    });
+
+    it("returns a serverProof that matches an independent HMAC", async () => {
+      const { port } = await startBridge();
+      const { reply, nonce } = await fakeExtension(port);
+      expect(reply.result["serverProof"]).toBe(serverProof(nonce));
+      expect(reply.result["serverProof"]).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    });
+
+    it("gives each connection the proof of its own nonce", async () => {
+      const { port } = await startBridge();
+      const first = await fakeExtension(port);
+      const second = await fakeExtension(port);
+      expect(first.reply.result["serverProof"]).toBe(serverProof(first.nonce));
+      expect(second.reply.result["serverProof"]).toBe(serverProof(second.nonce));
+      expect(first.nonce).not.toBe(second.nonce);
+    });
   });
 
   it("BP-3: rejects a foreign Origin with 403", async () => {
     const { port } = await startBridge();
-    const result = await attempt(port, extProtocols, { Origin: "https://evil.example" });
+    const result = await attempt(port, extProtocols(), { Origin: "https://evil.example" });
     expect(result).toEqual({ status: 403 });
   });
 
   it("rejects an extension connection with no Origin with 403", async () => {
     const { port } = await startBridge();
-    expect(await attempt(port, extProtocols)).toEqual({ status: 403 });
+    expect(await attempt(port, extProtocols())).toEqual({ status: 403 });
   });
 
   it("BP-4: rejects another extension id when the id is pinned", async () => {
     const { port } = await startBridge({ extensionId: EXT_ID });
-    const other = await attempt(port, extProtocols, {
+    const other = await attempt(port, extProtocols(), {
       Origin: `chrome-extension://${OTHER_ID}`,
     });
     expect(other).toEqual({ status: 403 });
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     expect(ws.protocol).toBe(EXT_PROTOCOL);
   });
 
   it("rejects the control role with an Origin with 403", async () => {
     const { port } = await startBridge();
-    const result = await attempt(port, [CONTROL_PROTOCOL, `lbm-token.${TOKEN}`], {
-      Origin: ORIGIN,
-    });
+    const result = await attempt(port, controlProtocols(), { Origin: ORIGIN });
     expect(result).toEqual({ status: 403 });
   });
 });
 
 describe("BridgeServer control role", () => {
-  it("authenticates with Bearer, answers -32601, and closes", async () => {
+  it("authenticates with the auth subprotocol, answers -32601, and closes", async () => {
     const { port } = await startBridge();
-    const ws = await connect(port, [CONTROL_PROTOCOL], { Authorization: `Bearer ${TOKEN}` });
+    const ws = await connect(port, controlProtocols());
     expect(ws.protocol).toBe(CONTROL_PROTOCOL);
     const messages = inbox(ws);
     const done = closed(ws);
@@ -242,7 +364,7 @@ describe("BridgeServer control role", () => {
 describe("BridgeServer hello", () => {
   it("replies with versions, label, and image tier", async () => {
     const { port, bridge } = await startBridge({ imageTier: "high" });
-    const { reply } = await fakeExtension(port);
+    const { reply, nonce } = await fakeExtension(port);
     expect(reply).toEqual({
       jsonrpc: "2.0",
       id: 1,
@@ -251,6 +373,7 @@ describe("BridgeServer hello", () => {
         serverVersion: "9.9.9",
         sessionLabel: "test-label",
         imageTier: "high",
+        serverProof: serverProof(nonce),
       },
     });
     expect(bridge.ready).toBe(true);
@@ -266,7 +389,7 @@ describe("BridgeServer hello", () => {
 
   it("ignores messages before hello", async () => {
     const { port } = await startBridge();
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     const messages = inbox(ws);
     ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
     ws.send(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "other" }));
@@ -277,7 +400,7 @@ describe("BridgeServer hello", () => {
 
   it("returns -32602 for invalid hello params and stays not ready", async () => {
     const { port, bridge } = await startBridge();
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     const messages = inbox(ws);
     ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: { x: 1 } }));
     expect(await messages.next()).toMatchObject({ id: 1, error: { code: -32602 } });
@@ -286,7 +409,7 @@ describe("BridgeServer hello", () => {
 
   it("BP-15: closes with 4002 on a protocol mismatch and a tool call returns PROTOCOL_MISMATCH", async () => {
     const { port, bridge } = await startBridge();
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     const done = closed(ws);
     ws.send(
       JSON.stringify({
@@ -327,7 +450,7 @@ describe("BridgeServer protocol mismatch", () => {
     const { port, bridge } = await startBridge();
     const waiting = bridge.waitReady(2000);
     const result = waiting.catch((e: unknown) => e);
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     ws.send(
       JSON.stringify({
         jsonrpc: "2.0",
@@ -342,7 +465,7 @@ describe("BridgeServer protocol mismatch", () => {
 
   it("closes with 4002 when another version sends another hello shape", async () => {
     const { port } = await startBridge();
-    const ws = await connect(port, extProtocols, { Origin: ORIGIN });
+    const ws = await connect(port, extProtocols(), { Origin: ORIGIN });
     const done = closed(ws);
     ws.send(
       JSON.stringify({
@@ -551,14 +674,14 @@ describe("BridgeServer logging", () => {
   it("BP-10: never writes the token to a log line at debug level", async () => {
     // A logger with no redaction: any token in a bridge log message shows in `lines`.
     const { port, bridge, lines } = await startBridge({}, true);
-    await attempt(port, [EXT_PROTOCOL, "lbm-token.wrong"], { Origin: ORIGIN });
-    const viaBearer = await connect(port, [EXT_PROTOCOL], {
-      Origin: ORIGIN,
-      Authorization: `Bearer ${TOKEN}`,
-    });
-    await attempt(port, [EXT_PROTOCOL], { Origin: ORIGIN, Authorization: "Bearer wrong" });
-    viaBearer.close();
-    await closed(viaBearer);
+    await attempt(port, [EXT_PROTOCOL, `lbm-token.${TOKEN}`], { Origin: ORIGIN });
+    await attempt(port, [CONTROL_PROTOCOL], { Authorization: `Bearer ${TOKEN}` });
+    const wrong = auth(EXT_PROTOCOL, { token: "w".repeat(43) });
+    await attempt(port, [EXT_PROTOCOL, wrong.protocol], { Origin: ORIGIN });
+    const offered = auth(EXT_PROTOCOL);
+    const viaAuth = await connect(port, [EXT_PROTOCOL, offered.protocol], { Origin: ORIGIN });
+    viaAuth.close();
+    await closed(viaAuth);
     const { ws, messages } = await fakeExtension(port);
     const pending = bridge.request("page.read", { secret: "page content" }, { timeoutMs: 5000 });
     const { id } = await messages.next();
@@ -567,8 +690,12 @@ describe("BridgeServer logging", () => {
     ws.close();
     await closed(ws);
     expect(lines.length).toBeGreaterThan(3);
+    const mac = offered.protocol.split(".")[3] as string;
     for (const line of lines) {
       expect(line).not.toContain(TOKEN);
+      expect(line).not.toContain(mac);
+      expect(line).not.toContain(wrong.protocol.split(".")[3] as string);
+      expect(line).not.toContain("lbm-auth");
       expect(line).not.toContain("page content");
     }
     expect(lines.some((line) => line.includes(" warn rejected connection"))).toBe(true);

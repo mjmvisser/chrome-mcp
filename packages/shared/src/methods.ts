@@ -16,6 +16,8 @@ export const HelloResultSchema = z.object({
   serverVersion: z.string(),
   sessionLabel: z.string(),
   imageTier: ImageTierSchema,
+  /** HMAC over `lbm-server|<nonce>` (D-040, TSD-01 section 2.3). The extension checks it. */
+  serverProof: z.string(),
 });
 export type HelloResult = z.infer<typeof HelloResultSchema>;
 

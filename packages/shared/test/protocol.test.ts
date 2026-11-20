@@ -46,6 +46,7 @@ const helloResult = {
   serverVersion: "0.1.0",
   sessionLabel: "claude-code chrome-mcp#4127",
   imageTier: "standard",
+  serverProof: "a".repeat(43),
 };
 
 describe("hello", () => {

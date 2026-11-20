@@ -1,5 +1,8 @@
 import {
+  buildAuthSubprotocol,
   CLOSE_CODES,
+  computeServerProof,
+  generateNonce,
   ErrorCodeSchema,
   EXTENSION_PONG_TIMEOUT_MS,
   FailureSchema,
@@ -11,7 +14,6 @@ import {
   RequestSchema,
   SUBPROTOCOL_EXTENSION,
   SuccessSchema,
-  TOKEN_SUBPROTOCOL_PREFIX,
   type ErrorCode,
   type HelloParams,
 } from "@local-browser-mcp/shared";
@@ -24,6 +26,9 @@ export const KEEPALIVE_ALARM = "lbm-keepalive";
 export const BACKOFF_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 16000, 30000];
 const JITTER = 0.2;
 const FAILURES_BEFORE_HINT = 3;
+export const AUTH_FAILED_TEXT = "The server failed authentication: check the token";
+/** Close code for a failed server proof (RFC 6455 policy violation). */
+const CLOSE_POLICY = 1008;
 export const CANNOT_CONNECT_TEXT =
   "Cannot connect: check the port, the token, and the VS Code port forward";
 
@@ -42,7 +47,8 @@ const HELLO_ID = 1;
 /** Session storage key that only `onHello` writes: the session label of the last accepted hello. */
 const LAST_HELLO_LABEL_KEY = "lastHelloLabel";
 
-let current: { id: number; ws: WebSocket } | null = null;
+/** `nonce` is the nonce of this socket's auth subprotocol. The `serverProof` covers it. */
+let current: { id: number; ws: WebSocket; nonce: string } | null = null;
 let nextSocketId = 1;
 let starting = false;
 let generation = 0;
@@ -157,30 +163,44 @@ export async function connectNow(): Promise<void> {
       await setState("disconnected");
       return;
     }
-    // Open the socket before the first await after this point, so `current` is set at once.
-    if (openSocket(settings)) await setState("connecting", status.lastError);
+    // `starting` stays set during the mac computation, so no second attempt begins.
+    const nonce = generateNonce();
+    let authProtocol: string;
+    try {
+      authProtocol = await buildAuthSubprotocol({
+        token: settings.token,
+        role: SUBPROTOCOL_EXTENSION,
+        ts: Math.floor(Date.now() / 1000),
+        nonce,
+      });
+    } catch (err) {
+      failures += 1;
+      void setState("error", err instanceof Error ? err.message : String(err));
+      scheduleReconnect();
+      return;
+    }
+    if (gen !== generation) return;
+    // Open the socket before the next await, so `current` is set at once.
+    if (openSocket(settings, authProtocol, nonce)) await setState("connecting", status.lastError);
   } finally {
     if (gen === generation) starting = false;
   }
 }
 
 /** Returns false when the socket cannot be created. The state is then `error` and a retry is scheduled. */
-function openSocket(settings: Settings): boolean {
+function openSocket(settings: Settings, authProtocol: string, nonce: string): boolean {
   const id = nextSocketId++;
   opened = false;
   let ws: WebSocket;
   try {
-    ws = new WebSocket(`ws://127.0.0.1:${settings.port}/`, [
-      SUBPROTOCOL_EXTENSION,
-      `${TOKEN_SUBPROTOCOL_PREFIX}${settings.token}`,
-    ]);
+    ws = new WebSocket(`ws://127.0.0.1:${settings.port}/`, [SUBPROTOCOL_EXTENSION, authProtocol]);
   } catch (err) {
     failures += 1;
     void setState("error", err instanceof Error ? err.message : String(err));
     scheduleReconnect();
     return false;
   }
-  current = { id, ws };
+  current = { id, ws, nonce };
   const isCurrent = (): boolean => current?.id === id;
 
   ws.addEventListener("open", () => {
@@ -235,7 +255,31 @@ function startHeartbeat(ws: WebSocket, id: number): void {
   armPongTimer();
 }
 
+/** Wrong or missing `serverProof`: close with 1008 and use the backoff (TSD-01 section 2.3). */
+async function failAuth(ws: WebSocket): Promise<void> {
+  current = null;
+  stopHeartbeat();
+  try {
+    ws.close(CLOSE_POLICY, "server proof failed");
+  } catch {
+    // The socket is already closed.
+  }
+  status.lastCloseCode = CLOSE_POLICY;
+  scheduleReconnect();
+  await setState("error", AUTH_FAILED_TEXT);
+}
+
 async function onHello(ws: WebSocket, id: number, result: unknown): Promise<void> {
+  // The proof comes first: nothing from this result is used until it checks out.
+  const nonce = current?.id === id ? current.nonce : undefined;
+  if (nonce === undefined) return;
+  const proof = (result as { serverProof?: unknown } | null)?.serverProof;
+  const expected = await computeServerProof(lastSettings.token, nonce);
+  if (current?.id !== id) return;
+  if (typeof proof !== "string" || proof !== expected) {
+    await failAuth(ws);
+    return;
+  }
   const parsed = HelloResultSchema.safeParse(result);
   if (!parsed.success) {
     detach();

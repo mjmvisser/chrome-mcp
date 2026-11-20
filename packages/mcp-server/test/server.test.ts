@@ -291,8 +291,12 @@ describe("logger", () => {
     log.debug(`Authorization: Bearer ${TOKEN}`);
     log.debug(`bare ${TOKEN} twice ${TOKEN}`);
     log.error(`lbm-token.${TOKEN.slice(0, 10)} partial`);
+    log.debug(
+      "protocols local-browser-mcp.v1, lbm-auth.1700000000.AAAAAAAAAAAAAAAAAAAAAA.macvalue",
+    );
     const text = lines.join("");
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(5);
+    expect(text).not.toContain("macvalue");
     expect(text).not.toContain(TOKEN);
     expect(text).not.toContain(TOKEN.slice(0, 10));
     expect(text).toContain("local-browser-mcp.v1");
