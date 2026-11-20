@@ -122,6 +122,26 @@ Set a check for each task:
 - For a task with many steps, write a short plan with a check for each step.
 - Do the checks before you tell the user that the task is complete.
 
+## Stop and escalate
+
+This rule applies to every agent that implements tasks, whatever its model. Stop work on the task and report to the user when one of these conditions occurs:
+
+1. The same test or check still fails after 3 fix attempts. A fix attempt is a code change followed by a test run.
+2. The fix needs a change to a design decision, a TSD, or a tool schema. Follow the decision rules in "Working rules". Do not change the design to make a test pass.
+3. A platform behavior that a TSD marks "not verified" works differently from what the TSD says.
+4. A fix works only with a sleep, a retry loop, or a skipped or weakened test, and the TSD does not specify that sleep or retry.
+5. A task in this list has used more than twice its backlog size estimate: B-012, B-020 (bridge and takeover), B-036 (E2E harness), B-042 (tree builder), B-050, B-059 (debugger and dialogs), B-054, B-055 (drag and capture).
+
+The report must contain:
+
+- The task ID and the condition that occurred.
+- What you tried, and the result of each attempt.
+- The exact failing output (test name and error).
+- Your best hypothesis for the cause, and what would confirm it.
+- A recommendation: continue with a stronger model, change the design (name the decision), or ask the user to run a manual check.
+
+Do not continue with other tasks that depend on the stopped task. Do not commit a partial fix unless the user tells you to.
+
 ## Commits
 
 - Do not run `git commit` unless the user tells you to commit. A request for a commit message is not a request to commit.
