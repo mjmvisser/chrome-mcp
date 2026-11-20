@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-003, D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040
 
 ## 1. Manifest
 

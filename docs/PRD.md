@@ -59,7 +59,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | FR-C1 | Claude Code spawns the MCP server over `stdio` from `.mcp.json`. | P0 |
 | FR-C2 | The server hosts a WebSocket bridge on `${LOCAL_BROWSER_MCP_HOST:-127.0.0.1}:${LOCAL_BROWSER_MCP_PORT:-18765}`. It binds at startup if the port is free, else on the first browser tool call (D-018). | P0 |
 | FR-C3 | The extension connects to `ws://127.0.0.1:<port>` and reconnects with exponential backoff (with jitter, capped at 30 s). It reconnects immediately when the service worker wakes or when a takeover is announced. | P0 |
-| FR-C4 | The handshake requires the shared token, sent as a WebSocket subprotocol or as an `Authorization: Bearer` header. Unauthenticated connections are rejected before the upgrade completes. The server reads the token from `LOCAL_BROWSER_MCP_TOKEN`, else from a gitignored token file that it creates on first start (D-021). | P0 |
+| FR-C4 | The handshake proves knowledge of the shared token in both directions with HMAC proofs. The raw token is never sent (D-040). Unauthenticated connections are rejected before the upgrade completes. The extension runs no request until the server has proved that it knows the token. The server reads the token from `LOCAL_BROWSER_MCP_TOKEN`, else from a gitignored token file that it creates on first start (D-021). | P0 |
 | FR-C5 | The toolbar badge shows `ON` (green) when connected and authenticated, and `OFF` (red) otherwise. | P0 |
 | FR-C6 | If the extension is not connected, tool calls return a clear, actionable MCP error within the connect grace period (default 5 s). They do not hang. | P0 |
 | FR-C7 | A keep-alive (WebSocket heartbeat plus `chrome.alarms`) keeps the connection healthy and recovers from service-worker termination. | P0 |
@@ -139,7 +139,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 |---|---|---|
 | Default port `9229` | `18765` | D-001 |
 | Bind `0.0.0.0` | `127.0.0.1` by default | D-002 |
-| Token via subprotocol or header | Extension uses the subprotocol. Server accepts both. | D-003 |
+| Token via subprotocol or header | HMAC proof of the token in the subprotocol, in both directions. The raw token is never sent. | D-003, D-040 |
 | `upload_image` via `DOM.setFileInputFiles` | In-page `DataTransfer` from bytes | D-004 |
 | Shortcuts: list and execute only | Added `shortcuts_save` (18 tools) | D-005 |
 | Token via `LOCAL_BROWSER_MCP_TOKEN` | Env var, else a gitignored token file | D-021 |

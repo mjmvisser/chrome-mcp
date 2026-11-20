@@ -9,7 +9,7 @@ Rules:
 |---|---|---|---|
 | D-001 | 2026-11-20 | Default bridge port 18765 | Accepted |
 | D-002 | 2026-11-20 | Bind to 127.0.0.1 by default | Accepted |
-| D-003 | 2026-11-20 | Token in WebSocket subprotocol | Accepted |
+| D-003 | 2026-11-20 | Token in WebSocket subprotocol | Superseded by D-040 |
 | D-004 | 2026-11-20 | upload_image uses in-page DataTransfer | Accepted |
 | D-005 | 2026-11-20 | Add shortcuts_save tool | Accepted |
 | D-006 | 2026-11-20 | Tools act only on the MCP group | Accepted |
@@ -46,6 +46,7 @@ Rules:
 | D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Proposed |
 | D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
 | D-039 | 2026-11-20 | Integer and tuple types in tool schemas | Proposed |
+| D-040 | 2026-11-20 | Mutual HMAC authentication, no raw token on the wire | Accepted |
 
 ---
 
@@ -62,6 +63,9 @@ Rules:
 - **Reason:** VS Code port forwarding connects from the VS Code server inside the container, so a loopback bind works. Loopback keeps other containers on the Docker network out. With `0.0.0.0`, the token is the only protection.
 
 ## D-003: Token in WebSocket subprotocol
+
+**Superseded by D-040.** A process that binds the port while the VS Code forward is down received the raw token, and the extension served its requests.
+
 
 - **Decision:** The extension sends the token as the subprotocol `lbm-token.<token>`, next to `local-browser-mcp.v1`. The server also accepts `Authorization: Bearer <token>` for non-browser clients (tests, takeover control connections from Node).
 - **Alternatives:** Header only; first-message auth.
@@ -306,3 +310,12 @@ Rules:
 - **Decision:** In `shared/tools.ts` and TSD-02, ids, counts, sizes, character caps, and times in milliseconds are integers. Coordinates are arrays of exactly 2 numbers, and the zoom region is an array of exactly 4 numbers.
 - **Alternatives:** Plain numbers as TSD-02 wrote them; JSON Schema tuples with `prefixItems`.
 - **Reason:** A fractional tab id or count is always a caller error, and the schema rejects it before the handler runs. Zod arrays with a fixed length give `minItems`/`maxItems`, which all MCP clients understand. `prefixItems` is newer JSON Schema, and clients may not support it.
+
+## D-040: Mutual HMAC authentication, no raw token on the wire
+
+- **Decision:**
+  - Every client (extension and control role) offers the subprotocol `lbm-auth.<ts>.<nonce>.<mac>` next to its role subprotocol. `mac` is an HMAC-SHA256 with the token as the key over the role, the time, and the nonce (TSD-01 section 2.1). The raw token is never sent.
+  - The server accepts a proof only within a time window and only once (replay cache). It no longer accepts `lbm-token.<token>` or `Authorization: Bearer`.
+  - The server proves that it knows the token: the `hello` result (and the `bridge.release` result) carries `serverProof`, an HMAC over the client's nonce. The extension runs no server request until it has checked `serverProof`. On a wrong proof it closes the socket.
+- **Alternatives:** Keep D-003 and record the risk in SDD section 6; first-message challenge-response after the upgrade.
+- **Reason:** On the macOS host, port 18765 is free whenever the VS Code port forward is down. Any process of the user could bind it, receive the raw token from the extension, and then drive the browser, also through the real server later. With HMAC proofs such a process learns nothing that it can reuse, and the extension serves nothing to it. Checking the client proof in the subprotocol keeps the rejection before the upgrade (D-003), so unauthenticated peers still never get an open socket. Trade-off: the extension and the container must have clocks within 120 s of each other. Docker Desktop keeps the VM clock in sync with the host.

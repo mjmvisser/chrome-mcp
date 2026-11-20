@@ -88,9 +88,9 @@ Build: esbuild bundles each entry. `background.js` is ESM. `content.js` is an II
 3. The server connects MCP over stdio. It then tries to bind `127.0.0.1:18765`.
    - Free port: it becomes the owner.
    - Busy port: it stays a non-owner and does not take over yet (D-018).
-4. The service worker connects to `ws://127.0.0.1:18765` with subprotocols `["local-browser-mcp.v1", "lbm-token.<token>"]`.
-5. The server checks the token and Origin during the upgrade. On failure it returns HTTP 401 or 403.
-6. The extension sends `hello`. The server replies with its version and session label. The badge changes to `ON`.
+4. The service worker connects to `ws://127.0.0.1:18765` with subprotocols `["local-browser-mcp.v1", "lbm-auth.<ts>.<nonce>.<mac>"]`. The `mac` proves the token without sending it (D-040).
+5. The server checks the proof and Origin during the upgrade. On failure it returns HTTP 401 or 403.
+6. The extension sends `hello`. The server replies with its version, its session label, and `serverProof`. The extension checks the proof. The badge changes to `ON`.
 
 ### 4.2 Tool call
 
@@ -158,14 +158,15 @@ Session B server                 Session A server (owner)           Extension
 
 | Threat | Control | Remaining risk |
 |---|---|---|
-| Another local process or container drives the browser | Token (256-bit, constant-time compare) checked at upgrade. Loopback bind (D-002). Token file mode 0600. | Processes in the same container as the same user can read the token file. |
+| Another local process or container drives the browser | HMAC proof of the 256-bit token (time window, replay cache, constant-time compare) checked at upgrade (D-040). Loopback bind (D-002). Token file mode 0600. | Processes in the same container as the same user can read the token file. |
 | A web page connects to the bridge from the browser | Origin must start with `chrome-extension://`. A page cannot get the token. Optional pin with `LOCAL_BROWSER_MCP_EXTENSION_ID`. | None known. |
 | A second extension connection replaces the first silently | Only one extension socket. A newer connection closes the old one with 4003, and the server logs it. | None known. |
 | Agent acts on the user's private tabs | MCP tabs only (D-006, D-030). Dedicated agent window (D-024). | "Allow any tab" removes this when the user turns it on. |
 | **Prompt injection:** page text tells the agent to do something the user did not ask for | Page loads enforced at the network layer, default `localhost` only, over-broad patterns rejected (D-031, D-032). MCP tabs only. | The agent can still act inside allowed sites with the user's sign-ins. `javascript_tool` and subresource requests (`fetch`, images) can send data to any host. The user must not allow sites where that is unacceptable. |
 | Agent goes to unexpected sites | Network rules block page loads of hosts that are not allowed in MCP tabs, including clicks, redirects, and script navigation. A new popup tab that loads a blocked host first is replaced with `blocked.html`. | Iframes and subresources are not blocked. A blocked popup page can run briefly before it is replaced. Public suffixes missing from the built-in list pass validation. |
 | Data leaves the machine through this software | No remote URLs in code. A lint rule flags `fetch`, `XMLHttpRequest`, and URL literals outside localhost. No remote resources in extension pages. | Pages the agent opens make their own requests. This is user-directed. |
-| Token leak through logs | The logger redacts the subprotocol header and any `lbm-token.` string. | None known. |
+| A process on the macOS host binds the bridge port while the VS Code forward is down, and poses as the server | The extension never sends the raw token, only a one-time HMAC proof (D-040). It runs no request until the server proves that it knows the token. | The process can make connection attempts fail, so the badge stays `OFF`. |
+| Token leak through logs | The raw token never crosses the bridge. The logger never prints the subprotocol or `Authorization` header and redacts the token value and any `lbm-token.` or `Bearer` string. | None known. |
 
 The extension stores the token in `chrome.storage.local`. The server stores it in the token file, or reads it from the environment.
 

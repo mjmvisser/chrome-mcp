@@ -17,17 +17,17 @@ Sizes are **estimates** in focused working days, summed from the task sizes in B
 | Milestone | Result | Depends on | Size (estimate) |
 |---|---|---|---|
 | M0 Repository and tooling | Empty packages build, lint, and test. Chromium for E2E survives a container rebuild. | none | 3 |
-| M1 Protocol, first connection, first tool | Badge `ON` in real Chrome through the VS Code forward. `tabs_context_mcp` works from Claude Code. | M0 | 8.75 |
+| M1 Protocol, first connection, first tool | Badge `ON` in real Chrome through the VS Code forward. `tabs_context_mcp` works from Claude Code. | M0 | 9.75 |
 | M2 Session takeover | A second Claude Code session gets the browser on its first tool call. | M1 | 2.5 |
 | M3 Permissions, navigation, E2E harness | `navigate`, `resize_window`, network-layer allowlist. E2E harness runs. Capture spike done. | M1 | 7.75 |
 | M4 DOM tools | `read_page`, `find`, `get_page_text`, `form_input` | M3 | 8.75 |
 | M5 CDP input, capture, JavaScript, dialogs | `computer` (all actions), `javascript_tool`, dialog handling | M4 | 11.25 |
 | M6 Console, network, benchmark | `read_console_messages`, `read_network_requests`, `networkidle`, NFR-3 numbers | M5 | 4.25 |
-| **MVP** | All P0 requirements | M0-M6 | 46.25 |
+| **MVP** | All P0 requirements | M0-M6 | 47.25 |
 | M7 Media | `upload_image`, `gif_creator` | M4, M5 | 2.25 |
 | M8 Shortcuts and plan | `shortcuts_list`, `shortcuts_save`, `shortcuts_execute`, `update_plan`, options page | M5 | 3.75 |
 | M9 Release readiness | README, soak test, privacy check, manual checklist, decision review | all | 3 |
-| **v1.0** | All P0 and P1 requirements | M0-M9 | 55.25 |
+| **v1.0** | All P0 and P1 requirements | M0-M9 | 56.25 |
 
 M2 and M3 both depend only on M1, so they can run in parallel. The critical path is M0, M1, M3, M4, M5, M6. M5 depends on M4 because clicks by ref, `scroll_to`, and hit tests use the content script and ref registry from M4.
 
@@ -55,7 +55,7 @@ Checks:
 
 ### M1: Protocol, first connection, first tool
 
-Tasks: B-010 to B-019, B-030, B-031.
+Tasks: B-010 to B-019, B-024, B-030, B-031.
 
 Steps:
 
@@ -67,7 +67,7 @@ Steps:
 
 Checks:
 
-- [ ] All tests listed in B-016 pass.
+- [ ] All tests listed in B-016 and B-024 pass.
 - [ ] `claude mcp list` shows the `local-browser` server as connected.
 - [ ] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
 - [ ] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
