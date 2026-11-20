@@ -42,6 +42,7 @@ Rules:
 | D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Accepted |
 | D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Accepted |
 | D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Accepted |
+| D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Proposed |
 
 ---
 
@@ -274,3 +275,8 @@ Rules:
 - **Alternatives:** Commit directly to `main`; keep `master`.
 - **Reason:** One branch per milestone gives a review point and an easy rollback at each milestone boundary, where the plan also runs its checks. The development environment expects `main`.
 
+## D-036: TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x`
+
+- **Decision:** Pin TypeScript `6.0.3` (exact). Use ESLint 10 with `typescript-eslint` 8. Use `eslint-plugin-import-x` for `import/no-extraneous-dependencies`, registered under the plugin name `import` so the rule name stays the same as in D-010 and B-003. `npm run lint` runs ESLint and then `prettier --check`. Prettier does not format Markdown files, `.claude/`, or `.devcontainer/`.
+- **Alternatives:** TypeScript 7 (the latest release); ESLint 9 with `eslint-plugin-import`.
+- **Reason:** `typescript-eslint` 8.73 requires TypeScript `<6.1.0`, so TypeScript 7 breaks lint. `eslint-plugin-import` 2.32 supports ESLint up to 9 only, and ESLint 9 is out of maintenance. Prettier would reformat the hand-written tables in the docs, so Markdown stays out of the format check.
