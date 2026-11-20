@@ -6,15 +6,15 @@ Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, 
 
 | Package | Use |
 |---|---|
-| `@modelcontextprotocol/server` (SDK v2) | MCP server and stdio transport (D-022) |
-| `@modelcontextprotocol/client` (SDK v2, dev) | E2E and integration tests |
-| `zod` v4 | Schemas |
+| `@modelcontextprotocol/server` `2.4.0` (SDK v2, exact pin) | MCP server and stdio transport (D-022) |
+| `@modelcontextprotocol/client` `2.4.0` (SDK v2, dev, exact pin) | E2E and integration tests |
+| `zod` `4.6.7` (exact pin) | Schemas. The SDK depends on `zod` `^4.2.0`, so npm installs one copy. Import from `"zod"`. |
 | `ws` | Bridge server and control client |
 | `gifenc` | GIF palette quantization and encoding |
 | `jpeg-js`, `pngjs` | Decode frames to RGBA for GIF export and resize |
 | `@local-browser-mcp/shared` | Workspace package |
 
-B-008 confirms the exact v2 class and method names and writes them in section 3.1 before tool code starts. This document uses the names "MCP server", "stdio transport", and "register tool" for them.
+Section 3.1 gives the SDK class and method names. This document uses the names "MCP server", "stdio transport", and "register tool" for them. The server package does not depend on an HTTP framework, so stdio-only use needs no other packages.
 
 Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `tsc` to `dist/`. The entry file has a `#!/usr/bin/env node` line and is listed in `bin` as `local-browser-mcp`.
 
@@ -42,7 +42,20 @@ Rules:
 
 ### 3.1 Registration
 
-Each tool is registered with its name, its description, and its `z.object` input schema from `shared/tools.ts`. The callback is `(args) => dispatch(name, args, ctx)`.
+Each tool is registered with its name, its description, and its `z.object` input schema from `shared/tools.ts`. The callback is `(args, mcpCtx) => dispatch(name, args, ctx)`, where `ctx.signal` is `mcpCtx.mcpReq.signal`.
+
+SDK v2 names (B-008, checked against the `2.4.0` type definitions and a compiled stdio round trip):
+
+| Name in this document | SDK v2 |
+|---|---|
+| MCP server | `import { McpServer } from "@modelcontextprotocol/server"`; `new McpServer({ name, version })` |
+| stdio transport | `import { StdioServerTransport } from "@modelcontextprotocol/server/stdio"`; `await server.connect(new StdioServerTransport())`. The package root does not export it. |
+| register tool | `server.registerTool(name, { description, inputSchema }, (args, mcpCtx) => CallToolResult)`. Pass the `z.object` as `inputSchema`. The overload that takes a raw shape is deprecated. Do not use it. |
+| cancel signal | `mcpCtx.mcpReq.signal` (`AbortSignal`) |
+| `clientInfo` (section 8) | `server.server.getClientVersion()` returns `{ name, version }` after `initialize`, else `undefined`. The SDK marks it deprecated for the 2026-07-28 protocol era. It works on stdio with the default `Client`. |
+| test client | `import { Client } from "@modelcontextprotocol/client"`; `import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"`; `new StdioClientTransport({ command, args, env, stderr })` spawns the server. |
+
+The SDK validates input against the schema. Invalid input gives a result with `isError: true` and the text `Input validation error: ...`. The handler is not called.
 
 All 18 tools are registered from M1 (D-033). A tool without a handler yet returns `INTERNAL: not implemented`.
 
