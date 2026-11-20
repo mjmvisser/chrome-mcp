@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import { BridgeServer } from "./bridge/BridgeServer.js";
 import { loadConfig } from "./config.js";
 import { sessionLabel } from "./label.js";
 import { createLogger } from "./log.js";
@@ -37,14 +38,32 @@ async function main(): Promise<void> {
 
   const server = new McpServer({ name: "local-browser-mcp", version: packageVersion() });
   await server.connect(new StdioServerTransport());
-  log.info(
-    `server started; session label "${sessionLabel(
+  const currentLabel = (): string =>
+    sessionLabel(
       config.sessionLabel,
       server.server.getClientVersion()?.name,
       process.cwd(),
       process.pid,
-    )}"`,
-  );
+    );
+  log.info(`server started; session label "${currentLabel()}"`);
+
+  // With an invalid token no client can authenticate. B-030 reports CONFIG_INVALID_TOKEN.
+  // B-030 uses `bridge` to send requests.
+  if (config.token.ok) {
+    const bridge = new BridgeServer({
+      host: config.host,
+      port: config.port,
+      token: config.token.token,
+      extensionId: config.extensionId,
+      imageTier: config.imageTier,
+      serverVersion: packageVersion(),
+      sessionLabel: currentLabel,
+      log,
+    });
+    await bridge.start();
+    // The listener keeps the process alive, so close it when the MCP client closes stdin.
+    process.stdin.on("end", () => void bridge.close());
+  }
 }
 
 main().catch((error: unknown) => {

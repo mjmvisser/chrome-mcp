@@ -1,0 +1,452 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import {
+  CLOSE_CODES,
+  ErrorCodeSchema,
+  FailureSchema,
+  HelloParamsSchema,
+  JSONRPC_ERRORS,
+  MAX_PAYLOAD_BYTES,
+  MessageSchema,
+  PROTOCOL_VERSION,
+  SuccessSchema,
+  SERVER_IDLE_TIMEOUT_MS,
+  SUBPROTOCOL_CONTROL,
+  SUBPROTOCOL_EXTENSION,
+  TOKEN_SUBPROTOCOL_PREFIX,
+  type HelloResult,
+  type ImageTier,
+} from "@local-browser-mcp/shared";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
+import type { Logger } from "../log.js";
+import { BridgeError } from "./BridgeError.js";
+
+export { BridgeError } from "./BridgeError.js";
+
+export interface BridgeServerOptions {
+  host: string;
+  port: number;
+  token: string;
+  /** Pins the extension Origin to `chrome-extension://<id>`. */
+  extensionId?: string | undefined;
+  imageTier: ImageTier;
+  serverVersion: string;
+  /** Called at `hello` time, so it can use the MCP clientInfo. */
+  sessionLabel: () => string;
+  log: Logger;
+  /** Close the extension socket after this long with no message. Tests lower it. */
+  idleTimeoutMs?: number;
+  maxPayload?: number;
+}
+
+export interface RequestOptions {
+  timeoutMs: number;
+}
+
+export type StartResult = "listening" | "in-use";
+
+interface Pending {
+  method: string;
+  startedAt: number;
+  timer: NodeJS.Timeout;
+  resolve: (value: unknown) => void;
+  reject: (error: BridgeError) => void;
+}
+
+interface Connection {
+  ws: WebSocket;
+  nextId: number;
+  pending: Map<number, Pending>;
+  ready: boolean;
+  idleTimer: NodeJS.Timeout | undefined;
+}
+
+interface Waiter {
+  resolve: () => void;
+  reject: (error: BridgeError) => void;
+  timer: NodeJS.Timeout;
+}
+
+function sha256(text: string): Buffer {
+  return createHash("sha256").update(text).digest();
+}
+
+function tokenEquals(candidate: string, expected: string): boolean {
+  return timingSafeEqual(sha256(candidate), sha256(expected));
+}
+
+function offeredProtocols(req: IncomingMessage): string[] {
+  const header = req.headers["sec-websocket-protocol"];
+  const raw = Array.isArray(header) ? header.join(",") : (header ?? "");
+  return raw
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+}
+
+function bearerToken(req: IncomingMessage): string | undefined {
+  const match = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "");
+  return match?.[1];
+}
+
+function roleOf(protocols: Iterable<string>): string | undefined {
+  const roles = [...protocols].filter(
+    (p) => p === SUBPROTOCOL_EXTENSION || p === SUBPROTOCOL_CONTROL,
+  );
+  return roles.length === 1 ? roles[0] : undefined;
+}
+
+function rawToString(data: RawData): string {
+  if (typeof data === "string") return data;
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  return Buffer.from(data as ArrayBuffer).toString("utf8");
+}
+
+export class BridgeServer {
+  private readonly options: BridgeServerOptions;
+  private readonly log: Logger;
+  private wss: WebSocketServer | undefined;
+  private extension: Connection | undefined;
+  private mismatch = false;
+  private readonly waiters = new Set<Waiter>();
+
+  constructor(options: BridgeServerOptions) {
+    this.options = options;
+    this.log = options.log;
+  }
+
+  /** The bound port. Valid after `start` resolves with "listening". */
+  get port(): number | undefined {
+    const address = this.wss?.address();
+    return address && typeof address === "object" ? address.port : undefined;
+  }
+
+  /** True when an extension has completed `hello`. */
+  get ready(): boolean {
+    return this.extension?.ready === true;
+  }
+
+  /**
+   * Binds the listener. On EADDRINUSE it logs at warn and resolves "in-use"
+   * (no retry here; ownership and takeover are B-020). Other errors reject.
+   */
+  start(): Promise<StartResult> {
+    return new Promise((resolve, reject) => {
+      const wss = new WebSocketServer({
+        host: this.options.host,
+        port: this.options.port,
+        maxPayload: this.options.maxPayload ?? MAX_PAYLOAD_BYTES,
+        perMessageDeflate: false,
+        verifyClient: (info, callback) => this.verifyClient(info.req, callback),
+        handleProtocols: (protocols) => roleOf(protocols) ?? false,
+      });
+      const onStartError = (error: NodeJS.ErrnoException): void => {
+        wss.close();
+        if (error.code === "EADDRINUSE") {
+          this.log.warn(
+            `port ${this.options.port} is in use; running without a bridge (takeover is not implemented yet)`,
+          );
+          resolve("in-use");
+        } else {
+          reject(error);
+        }
+      };
+      wss.once("error", onStartError);
+      wss.once("listening", () => {
+        wss.removeListener("error", onStartError);
+        wss.on("error", (error) => this.log.error(`bridge listener error: ${error.message}`));
+        this.wss = wss;
+        this.log.info(`bridge listening on ${this.options.host}:${this.port}`);
+        resolve("listening");
+      });
+      wss.on("connection", (ws) => this.onConnection(ws));
+    });
+  }
+
+  /** Closes all sockets and the listener. Pending requests reject with NOT_CONNECTED. */
+  async close(): Promise<void> {
+    const wss = this.wss;
+    this.wss = undefined;
+    for (const waiter of [...this.waiters]) {
+      this.settleWaiter(waiter, new BridgeError("NOT_CONNECTED", "bridge closed"));
+    }
+    if (!wss) return;
+    for (const client of wss.clients) client.close(CLOSE_CODES.NORMAL, "server shutdown");
+    await new Promise<void>((resolve) => wss.close(() => resolve()));
+  }
+
+  /**
+   * Resolves when an extension has completed `hello`. Rejects at once with
+   * PROTOCOL_MISMATCH if the last extension had another protocol version,
+   * else with NOT_CONNECTED after `graceMs`.
+   */
+  waitReady(graceMs: number): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    if (this.mismatch) return Promise.reject(this.mismatchError());
+    return new Promise((resolve, reject) => {
+      const waiter: Waiter = {
+        resolve,
+        reject,
+        timer: setTimeout(
+          () =>
+            this.settleWaiter(
+              waiter,
+              new BridgeError("NOT_CONNECTED", `no extension connected within ${graceMs} ms`),
+            ),
+          graceMs,
+        ),
+      };
+      this.waiters.add(waiter);
+    });
+  }
+
+  /** Sends a request to the extension. Rejects with a BridgeError. */
+  request(method: string, params: unknown, options: RequestOptions): Promise<unknown> {
+    const connection = this.extension;
+    if (!connection?.ready || connection.ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new BridgeError("NOT_CONNECTED", "the extension is not connected"));
+    }
+    const id = connection.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        connection.pending.delete(id);
+        reject(new BridgeError("TIMEOUT", `${method} timed out after ${options.timeoutMs} ms`));
+      }, options.timeoutMs);
+      connection.pending.set(id, { method, startedAt: Date.now(), timer, resolve, reject });
+      const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
+      this.log.debug(`request ${method} id=${id} size=${payload.length}`);
+      connection.ws.send(payload, (error) => {
+        if (!error) return;
+        clearTimeout(timer);
+        connection.pending.delete(id);
+        reject(new BridgeError("NOT_CONNECTED", `send failed: ${error.message}`));
+      });
+    });
+  }
+
+  private mismatchError(): BridgeError {
+    return new BridgeError(
+      "PROTOCOL_MISMATCH",
+      "the extension protocol version differs from the server",
+      "Ask the user to rebuild and reload the extension.",
+    );
+  }
+
+  private settleWaiter(waiter: Waiter, error?: BridgeError): void {
+    clearTimeout(waiter.timer);
+    this.waiters.delete(waiter);
+    if (error) waiter.reject(error);
+    else waiter.resolve();
+  }
+
+  /** Never pass header values to the logger. */
+  private verifyClient(
+    req: IncomingMessage,
+    callback: (result: boolean, code?: number, message?: string) => void,
+  ): void {
+    const protocols = offeredProtocols(req);
+    const fromProtocol = protocols.find((p) => p.startsWith(TOKEN_SUBPROTOCOL_PREFIX));
+    const token = fromProtocol?.slice(TOKEN_SUBPROTOCOL_PREFIX.length) ?? bearerToken(req);
+    const reject = (status: number, reason: string): void => {
+      this.log.warn(`rejected connection: ${reason} (HTTP ${status})`);
+      callback(false, status, reason);
+    };
+    if (!token) return reject(401, "no token");
+    if (!tokenEquals(token, this.options.token)) return reject(401, "wrong token");
+    const role = roleOf(protocols);
+    if (!role) return reject(400, "no single role subprotocol");
+    const origin = req.headers.origin;
+    if (role === SUBPROTOCOL_EXTENSION) {
+      if (origin === undefined || !origin.startsWith("chrome-extension://")) {
+        return reject(403, "extension origin required");
+      }
+      const id = this.options.extensionId;
+      if (id && origin !== `chrome-extension://${id}`) {
+        return reject(403, "extension id does not match the pin");
+      }
+    } else if (origin !== undefined) {
+      return reject(403, "control role must not send an origin");
+    }
+    callback(true);
+  }
+
+  private onConnection(ws: WebSocket): void {
+    ws.on("error", (error) => this.log.warn(`socket error: ${error.message}`));
+    if (ws.protocol === SUBPROTOCOL_CONTROL) {
+      this.onControlConnection(ws);
+      return;
+    }
+    const previous = this.extension;
+    const connection: Connection = {
+      ws,
+      nextId: 1,
+      pending: new Map(),
+      ready: false,
+      idleTimer: undefined,
+    };
+    this.extension = connection;
+    if (previous) {
+      this.log.warn("a newer extension connection replaced the older one");
+      previous.ws.close(CLOSE_CODES.REPLACED, "replaced by a newer connection");
+    }
+    this.armIdleTimer(connection);
+    ws.on("message", (data) => this.onExtensionMessage(connection, data));
+    ws.on("close", (code) => this.onExtensionClose(connection, code));
+  }
+
+  private onControlConnection(ws: WebSocket): void {
+    // B-020 implements `bridge.release`. Until then every request fails.
+    ws.on("message", (data) => {
+      let id: unknown = null;
+      try {
+        const parsed: unknown = JSON.parse(rawToString(data));
+        if (parsed && typeof parsed === "object" && "id" in parsed) id = parsed.id;
+      } catch {
+        // The id stays null.
+      }
+      const reply = {
+        jsonrpc: "2.0",
+        id,
+        error: { code: JSONRPC_ERRORS.METHOD_NOT_FOUND, message: "method not found" },
+      };
+      ws.send(JSON.stringify(reply), () => ws.close(CLOSE_CODES.NORMAL));
+    });
+  }
+
+  private armIdleTimer(connection: Connection): void {
+    clearTimeout(connection.idleTimer);
+    connection.idleTimer = setTimeout(() => {
+      this.log.warn("extension heartbeat timeout; closing");
+      connection.ws.close(CLOSE_CODES.HEARTBEAT_TIMEOUT, "heartbeat timeout");
+    }, this.options.idleTimeoutMs ?? SERVER_IDLE_TIMEOUT_MS);
+  }
+
+  private onExtensionClose(connection: Connection, code: number): void {
+    clearTimeout(connection.idleTimer);
+    for (const [id, pending] of connection.pending) {
+      clearTimeout(pending.timer);
+      pending.reject(
+        new BridgeError("NOT_CONNECTED", `connection closed during ${pending.method}`),
+      );
+      connection.pending.delete(id);
+    }
+    if (this.extension === connection) {
+      this.extension = undefined;
+      this.log.info(`extension disconnected (code ${code})`);
+    }
+  }
+
+  private send(connection: Connection, message: object): void {
+    if (connection.ws.readyState === WebSocket.OPEN) connection.ws.send(JSON.stringify(message));
+  }
+
+  private sendError(connection: Connection, id: number | null, code: number, text: string): void {
+    this.send(connection, { jsonrpc: "2.0", id, error: { code, message: text } });
+  }
+
+  private onExtensionMessage(connection: Connection, data: RawData): void {
+    this.armIdleTimer(connection);
+    const text = rawToString(data);
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      this.sendError(connection, null, JSONRPC_ERRORS.PARSE, "parse error");
+      return;
+    }
+    const parsed = MessageSchema.safeParse(json);
+    if (!parsed.success) {
+      this.sendError(connection, null, JSONRPC_ERRORS.INVALID_REQUEST, "invalid request");
+      return;
+    }
+    const message = parsed.data;
+    if ("method" in message) {
+      if (!connection.ready && message.method !== "hello") {
+        this.log.debug(`ignored ${message.method} before hello`);
+        return;
+      }
+      const id = "id" in message ? message.id : undefined;
+      this.onExtensionCall(connection, message.method, id, message.params, text.length);
+    } else if (connection.ready) {
+      this.onResponse(connection, message.id, json, text.length);
+    } else {
+      this.log.debug("ignored response before hello");
+    }
+  }
+
+  private onExtensionCall(
+    connection: Connection,
+    method: string,
+    id: number | undefined,
+    params: unknown,
+    size: number,
+  ): void {
+    this.log.debug(`received ${method}${id === undefined ? "" : ` id=${id}`} size=${size}`);
+    if (method === "ping" && id === undefined) {
+      this.send(connection, { jsonrpc: "2.0", method: "pong" });
+    } else if (method === "hello" && id !== undefined) {
+      this.onHello(connection, id, params);
+    } else if (id !== undefined) {
+      this.sendError(
+        connection,
+        id,
+        JSONRPC_ERRORS.METHOD_NOT_FOUND,
+        `method not found: ${method}`,
+      );
+    }
+  }
+
+  private onHello(connection: Connection, id: number, params: unknown): void {
+    const parsed = HelloParamsSchema.safeParse(params);
+    if (!parsed.success) {
+      this.sendError(connection, id, JSONRPC_ERRORS.INVALID_PARAMS, parsed.error.message);
+      return;
+    }
+    const hello = parsed.data;
+    if (hello.protocolVersion !== PROTOCOL_VERSION) {
+      this.mismatch = true;
+      this.log.warn(
+        `protocol mismatch: extension ${hello.protocolVersion}, server ${PROTOCOL_VERSION}`,
+      );
+      connection.ws.close(CLOSE_CODES.PROTOCOL_MISMATCH, "protocol version mismatch");
+      return;
+    }
+    const result: HelloResult = {
+      protocolVersion: PROTOCOL_VERSION,
+      serverVersion: this.options.serverVersion,
+      sessionLabel: this.options.sessionLabel(),
+      imageTier: this.options.imageTier,
+    };
+    connection.ready = true;
+    this.mismatch = false;
+    this.send(connection, { jsonrpc: "2.0", id, result });
+    this.log.info(
+      `extension connected: version ${hello.extensionVersion}, chrome ${hello.chromeVersion}, ` +
+        `${hello.platform}, protocol ${hello.protocolVersion}`,
+    );
+    for (const waiter of [...this.waiters]) this.settleWaiter(waiter);
+  }
+
+  private onResponse(connection: Connection, id: number, json: unknown, size: number): void {
+    const pending = connection.pending.get(id);
+    if (!pending) {
+      this.log.debug(`dropped late response id=${id} size=${size}`);
+      return;
+    }
+    connection.pending.delete(id);
+    clearTimeout(pending.timer);
+    this.log.debug(
+      `response ${pending.method} id=${id} ms=${Date.now() - pending.startedAt} size=${size}`,
+    );
+    const failure = FailureSchema.safeParse(json);
+    if (failure.success) {
+      const { message: text, data } = failure.data.error;
+      const errorCode = ErrorCodeSchema.safeParse(data?.code);
+      pending.reject(
+        new BridgeError(errorCode.success ? errorCode.data : "INTERNAL", text, data?.hint),
+      );
+    } else {
+      pending.resolve(SuccessSchema.parse(json).result);
+    }
+  }
+}
