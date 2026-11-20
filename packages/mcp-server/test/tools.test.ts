@@ -285,7 +285,7 @@ describe("dispatch pipeline", () => {
 
   it("a stub gives INTERNAL: not implemented", async () => {
     const { ctx } = makeCtx({ bridge: fakeBridge(), start: "listening" });
-    const result = await dispatch("tabs_context_mcp", {}, ctx);
+    const result = await dispatch("read_page", { tabId: 1 }, ctx);
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/^INTERNAL: not implemented\nHint: /);
   });

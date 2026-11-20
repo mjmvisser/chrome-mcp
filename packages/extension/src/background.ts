@@ -1,3 +1,5 @@
+import { TabsContextParamsSchema, TabsCreateParamsSchema } from "@local-browser-mcp/shared";
+import { handleTabCreated, handleTabRemoved, tabsContext, tabsCreate } from "./agentWindow.js";
 import {
   connectNow,
   handleAlarm,
@@ -7,7 +9,7 @@ import {
   setRequestHandler,
 } from "./connection.js";
 import { isPopupMessage } from "./popupModel.js";
-import { route } from "./router.js";
+import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 
 // MV3 rule: register every listener synchronously at top level.
@@ -24,6 +26,25 @@ chrome.storage.onChanged.addListener((changes, area) => {
   handleStorageChanged(changes, area, ({ oldValue, newValue }) => {
     void handleSettingsChange(oldValue, newValue);
   });
+});
+
+chrome.tabs.onCreated.addListener((tab) => {
+  void handleTabCreated(tab);
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void handleTabRemoved(tabId);
+});
+
+registerMethod("tabs.context", {
+  gated: false,
+  params: TabsContextParamsSchema,
+  handler: (p) => tabsContext(p.createIfEmpty),
+});
+// B-032 (M3) gates `tabs.create` with the allowlist on `url`.
+registerMethod("tabs.create", {
+  gated: false,
+  params: TabsCreateParamsSchema,
+  handler: (p) => tabsCreate(p),
 });
 
 setRequestHandler(route);

@@ -1,6 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
+import { tabsContextMcp } from "./tabsContext.js";
+import { tabsCreateMcp } from "./tabsCreate.js";
 
 const notImplemented = (): CallToolResult => errorResult("INTERNAL", "not implemented");
 
@@ -9,8 +11,8 @@ const notImplemented = (): CallToolResult => errorResult("INTERNAL", "not implem
  * in its line with the handler. Nothing else changes.
  */
 export const handlers: ToolHandlers = {
-  tabs_context_mcp: notImplemented,
-  tabs_create_mcp: notImplemented,
+  tabs_context_mcp: tabsContextMcp,
+  tabs_create_mcp: tabsCreateMcp,
   read_page: notImplemented,
   find: notImplemented,
   get_page_text: notImplemented,

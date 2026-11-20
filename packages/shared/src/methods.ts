@@ -18,3 +18,35 @@ export const HelloResultSchema = z.object({
   imageTier: ImageTierSchema,
 });
 export type HelloResult = z.infer<typeof HelloResultSchema>;
+
+export const McpTabSchema = z.object({
+  tabId: z.number().int(),
+  title: z.string(),
+  url: z.string(),
+  active: z.boolean(),
+});
+export type McpTab = z.infer<typeof McpTabSchema>;
+
+export const TabsContextParamsSchema = z.object({ createIfEmpty: z.boolean().default(false) });
+export type TabsContextParams = z.infer<typeof TabsContextParamsSchema>;
+
+/** `groupId` and `windowId` are null when no agent window exists (`createIfEmpty` false). */
+export const TabsContextResultSchema = z.object({
+  groupId: z.number().int().nullable(),
+  windowId: z.number().int().nullable(),
+  tabs: z.array(McpTabSchema),
+});
+export type TabsContextResult = z.infer<typeof TabsContextResultSchema>;
+
+export const TabsCreateParamsSchema = z.object({
+  url: z.string().optional(),
+  active: z.boolean().optional(),
+});
+export type TabsCreateParams = z.infer<typeof TabsCreateParamsSchema>;
+
+export const TabsCreateResultSchema = z.object({
+  groupId: z.number().int(),
+  windowId: z.number().int(),
+  tab: McpTabSchema,
+});
+export type TabsCreateResult = z.infer<typeof TabsCreateResultSchema>;

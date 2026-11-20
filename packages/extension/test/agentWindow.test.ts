@@ -1,0 +1,259 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ensureAgent,
+  handleTabCreated,
+  handleTabRemoved,
+  isMcpTab,
+  tabsContext,
+  tabsCreate,
+} from "../src/agentWindow.js";
+
+interface FakeTab {
+  id: number;
+  windowId: number;
+  groupId: number;
+  active: boolean;
+  title?: string;
+  url?: string;
+  openerTabId?: number;
+}
+interface FakeGroup {
+  id: number;
+  windowId: number;
+  title?: string;
+  color?: string;
+}
+
+let session: Record<string, unknown>;
+let tabs: FakeTab[];
+let groups: FakeGroup[];
+let windows: Map<number, { id: number; type: string }>;
+let nextId: number;
+let chromeMock: ReturnType<typeof makeChrome>;
+
+function makeChrome() {
+  return {
+    storage: {
+      session: {
+        get: vi.fn((keys: string | string[]) => {
+          const list = Array.isArray(keys) ? keys : [keys];
+          return Promise.resolve(
+            Object.fromEntries(list.filter((k) => k in session).map((k) => [k, session[k]])),
+          );
+        }),
+        set: vi.fn((items: Record<string, unknown>) => {
+          Object.assign(session, items);
+          return Promise.resolve();
+        }),
+      },
+    },
+    windows: {
+      create: vi.fn((props: { type: string }) => {
+        const id = nextId++;
+        windows.set(id, { id, type: props.type });
+        const tab: FakeTab = { id: nextId++, windowId: id, groupId: -1, active: true };
+        tabs.push(tab);
+        return Promise.resolve({ id, tabs: [tab] });
+      }),
+      get: vi.fn((id: number) => {
+        const w = windows.get(id);
+        return w ? Promise.resolve(w) : Promise.reject(new Error("No window"));
+      }),
+    },
+    tabs: {
+      group: vi.fn(
+        (opts: { tabIds: number[]; groupId?: number; createProperties?: { windowId: number } }) => {
+          let groupId = opts.groupId;
+          if (groupId === undefined) {
+            groupId = nextId++;
+            groups.push({ id: groupId, windowId: opts.createProperties?.windowId ?? 0 });
+          }
+          for (const tab of tabs) if (opts.tabIds.includes(tab.id)) tab.groupId = groupId;
+          return Promise.resolve(groupId);
+        },
+      ),
+      create: vi.fn((props: { windowId: number; url: string; active: boolean }) => {
+        const tab: FakeTab = {
+          id: nextId++,
+          windowId: props.windowId,
+          groupId: -1,
+          active: props.active,
+          url: props.url,
+        };
+        tabs.push(tab);
+        return Promise.resolve(tab);
+      }),
+      get: vi.fn((id: number) => {
+        const t = tabs.find((x) => x.id === id);
+        return t ? Promise.resolve(t) : Promise.reject(new Error("No tab"));
+      }),
+      query: vi.fn((q: { windowId?: number; groupId?: number }) =>
+        Promise.resolve(
+          tabs.filter(
+            (t) =>
+              (q.windowId === undefined || t.windowId === q.windowId) &&
+              (q.groupId === undefined || t.groupId === q.groupId),
+          ),
+        ),
+      ),
+    },
+    tabGroups: {
+      update: vi.fn((id: number, props: { title: string; color: string }) => {
+        Object.assign(groups.find((g) => g.id === id) ?? {}, props);
+        return Promise.resolve();
+      }),
+      get: vi.fn((id: number) => {
+        const g = groups.find((x) => x.id === id);
+        return g ? Promise.resolve(g) : Promise.reject(new Error("No group"));
+      }),
+      query: vi.fn((q: { title: string }) =>
+        Promise.resolve(groups.filter((g) => g.title === q.title)),
+      ),
+    },
+  };
+}
+
+beforeEach(() => {
+  session = {};
+  tabs = [];
+  groups = [];
+  windows = new Map();
+  nextId = 100;
+  chromeMock = makeChrome();
+  vi.stubGlobal("chrome", chromeMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("ensureAgent", () => {
+  it("creates an unfocused 1280x800 window with an orange MCP Agent group", async () => {
+    const ids = await ensureAgent();
+    expect(chromeMock.windows.create).toHaveBeenCalledWith({
+      url: "about:blank",
+      type: "normal",
+      focused: false,
+      width: 1280,
+      height: 800,
+    });
+    expect(groups).toEqual([
+      { id: ids.groupId, windowId: ids.windowId, title: "MCP Agent", color: "orange" },
+    ]);
+    expect(session).toMatchObject({ agentWindowId: ids.windowId, groupId: ids.groupId });
+  });
+
+  it("reuses the stored ids while the window and group exist", async () => {
+    const first = await ensureAgent();
+    expect(await ensureAgent()).toEqual(first);
+    expect(chromeMock.windows.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a new window after the agent window is gone", async () => {
+    const first = await ensureAgent();
+    windows.delete(first.windowId);
+    groups.length = 0;
+    tabs.length = 0;
+    const second = await ensureAgent();
+    expect(second.windowId).not.toBe(first.windowId);
+    expect(chromeMock.windows.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one run between concurrent calls", async () => {
+    await Promise.all([ensureAgent(), ensureAgent()]);
+    expect(chromeMock.windows.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("adopts a window whose tabs are all in the MCP Agent group", async () => {
+    windows.set(7, { id: 7, type: "normal" });
+    groups.push({ id: 8, windowId: 7, title: "MCP Agent" });
+    tabs.push({ id: 9, windowId: 7, groupId: 8, active: true });
+    expect(await ensureAgent()).toEqual({ windowId: 7, groupId: 8 });
+    expect(chromeMock.windows.create).not.toHaveBeenCalled();
+  });
+
+  it("does not adopt a user window that has the group plus other tabs (EX-18)", async () => {
+    windows.set(7, { id: 7, type: "normal" });
+    groups.push({ id: 8, windowId: 7, title: "MCP Agent" });
+    tabs.push({ id: 9, windowId: 7, groupId: 8, active: true });
+    tabs.push({ id: 10, windowId: 7, groupId: -1, active: false });
+    const ids = await ensureAgent();
+    expect(ids.windowId).not.toBe(7);
+    expect(chromeMock.windows.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("tabs methods", () => {
+  it("tabsContext with createIfEmpty false creates nothing", async () => {
+    expect(await tabsContext(false)).toEqual({ groupId: null, windowId: null, tabs: [] });
+    expect(chromeMock.windows.create).not.toHaveBeenCalled();
+  });
+
+  it("tabsContext with createIfEmpty true lists the new about:blank tab", async () => {
+    const result = await tabsContext(true);
+    expect(result.tabs).toHaveLength(1);
+    expect(result.tabs[0]?.active).toBe(true);
+  });
+
+  it("tabsCreate opens the tab in the agent window and groups it", async () => {
+    const result = await tabsCreate({ url: "http://localhost/", active: false });
+    expect(chromeMock.tabs.create).toHaveBeenCalledWith({
+      windowId: result.windowId,
+      url: "http://localhost/",
+      active: false,
+    });
+    expect(tabs.find((t) => t.id === result.tab.tabId)?.groupId).toBe(result.groupId);
+  });
+});
+
+describe("MCP tab set", () => {
+  it("adds a tab opened from an MCP tab in a normal window to the group", async () => {
+    const { tab, groupId, windowId } = await tabsCreate({});
+    const child: FakeTab = {
+      id: 500,
+      windowId,
+      groupId: -1,
+      active: false,
+      openerTabId: tab.tabId,
+    };
+    tabs.push(child);
+    await handleTabCreated(child as unknown as chrome.tabs.Tab);
+    expect(child.groupId).toBe(groupId);
+    expect(await isMcpTab(500)).toBe(true);
+  });
+
+  it("ignores a tab whose opener is not an MCP tab", async () => {
+    await ensureAgent();
+    windows.set(1, { id: 1, type: "normal" });
+    const user: FakeTab = { id: 600, windowId: 1, groupId: -1, active: true };
+    const child: FakeTab = { id: 601, windowId: 1, groupId: -1, active: false, openerTabId: 600 };
+    tabs.push(user, child);
+    await handleTabCreated(child as unknown as chrome.tabs.Tab);
+    expect(child.groupId).toBe(-1);
+    expect(await isMcpTab(601)).toBe(false);
+  });
+
+  it("stores a tab opened from an MCP tab in a popup window in popupTabIds", async () => {
+    const { tab } = await tabsCreate({});
+    windows.set(2, { id: 2, type: "popup" });
+    const popup: FakeTab = {
+      id: 700,
+      windowId: 2,
+      groupId: -1,
+      active: true,
+      openerTabId: tab.tabId,
+    };
+    tabs.push(popup);
+    await handleTabCreated(popup as unknown as chrome.tabs.Tab);
+    expect(session.popupTabIds).toEqual([700]);
+    expect(popup.groupId).toBe(-1);
+    expect(await isMcpTab(700)).toBe(true);
+  });
+
+  it("onRemoved removes the id from popupTabIds", async () => {
+    session.popupTabIds = [700, 701];
+    await handleTabRemoved(700);
+    expect(session.popupTabIds).toEqual([701]);
+    expect(await isMcpTab(700)).toBe(false);
+  });
+});
