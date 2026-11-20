@@ -130,7 +130,7 @@ This rule applies to every agent that implements tasks, whatever its model. Stop
 2. The fix needs a change to a design decision, a TSD, or a tool schema. Follow the decision rules in "Working rules". Do not change the design to make a test pass.
 3. A platform behavior that a TSD marks "not verified" works differently from what the TSD says.
 4. A fix works only with a sleep, a retry loop, or a skipped or weakened test, and the TSD does not specify that sleep or retry.
-5. A task in this list has used more than twice its backlog size estimate: B-012, B-020 (bridge and takeover), B-036 (E2E harness), B-042 (tree builder), B-050, B-059 (debugger and dialogs), B-054, B-055 (drag and capture).
+5. A task in this list has more failed test runs than its backlog size allows (S: 4, M: 8, L: 20): B-012, B-020 (bridge and takeover), B-036 (E2E harness), B-042 (tree builder), B-050, B-059 (debugger and dialogs), B-054, B-055 (drag and capture). A failed test run is a run of the task's tests or checks with at least one failure. Count across all subagents that worked on the task.
 
 The report must contain:
 
