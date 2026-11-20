@@ -33,24 +33,24 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 ## M2: Session takeover
 
 - [ ] B-020 `ownership.ts`: bind at startup, `acquiring` state, `bridge.release` control role, retry bind, second release on a lost race, `TOKEN_MISMATCH`. (M)
-- [ ] B-021 Close code 4001 with fast reconnect, and the 4002/4003 no-reconnect rule, in the extension. (S)
+- [ ] B-021 Close code 4001 with fast reconnect, and the 4002/4003 no-reconnect rule, in the extension. (S) Review notes (M1): keep the last close code in `chrome.storage.session`, and gate `boot()` as well as the alarm, because a cold wake runs `boot()` before `handleAlarm`. Show the 4002 text in the popup.
 - [ ] B-022 Graceful shutdown on stdin end and signals. (S)
 - [ ] B-023 Tests BP-8, BP-9, BP-12 to BP-14, MS-8, EX-15. (M)
 
 ## M3: Permissions, navigation, E2E harness
 
-- [ ] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). (M)
+- [ ] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). (M) Decide: which URL schemes `tabs.create` accepts (the M1 review found that it opens any URL, including `chrome://` and `data:`).
 - [ ] B-039 `netRules.ts` (`main_frame` only, no rules for an empty tab set), the pattern-to-regex compiler, and the popup first-load fallback with `blocked.html` (D-032). (M)
 - [ ] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M) Decide: is an empty `url` valid in `navigate` and `tabs_create_mcp`?
 - [ ] B-034 Tool `resize_window`. (S)
 - [ ] B-035 Popup permissions section with effective scope and validation messages. (S)
 - [ ] B-036 E2E harness: Playwright launches full Chromium with the extension (`launchPersistentContext`), an MCP client spawns the server, the fixture site is served locally, and the token is injected into extension storage. (L)
 - [ ] B-038 Spike (manual, user): on real Chrome on macOS, open the agent window with `tabs_context_mcp`. In the extension service worker DevTools console, run `chrome.tabs.captureVisibleTab(<agentWindowId>)` while VS Code covers the window completely and while it is on another Space, and open the data URLs. Record the result in DECISIONS.md, and switch to the CDP capture fallback if captures are blank or old (TSD-06 section 5.1). (S)
-- [ ] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. (M)
+- [ ] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. (M) Consider: extend MS-13 to compare types, enum members, and integer versus number (D-039).
 
 ## M4: DOM tools (content script)
 
-- [ ] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S)
+- [ ] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S) Check: can `chrome.storage.local.setAccessLevel` keep the token away from content scripts in Chrome 120+?
 - [ ] B-041 Ref registry. (S)
 - [ ] B-042 Tree builder and tool `read_page`. (L) Decide: must `ref_id` match the `ref_N` format in the schema?
 - [ ] B-043 Tool `find`. (M)
