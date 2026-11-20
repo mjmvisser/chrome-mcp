@@ -3,9 +3,57 @@
   <head>
     <meta charset="utf-8" />
     <title>local-browser-mcp</title>
+    <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <div id="app"></div>
+    <main id="app">
+      <section id="status" aria-label="Status">
+        <h2>Status</h2>
+        <p class="status-line">
+          <span id="dot" class="dot gray"></span><span id="state-text"></span>
+        </p>
+        <dl>
+          <dt>Port</dt>
+          <dd id="status-port"></dd>
+          <dt>Session</dt>
+          <dd id="status-session"></dd>
+          <dt>Server</dt>
+          <dd id="status-version"></dd>
+        </dl>
+        <p id="status-error" class="error" hidden></p>
+      </section>
+
+      <section id="connection" aria-label="Connection">
+        <h2>Connection</h2>
+        <label for="port">Port</label>
+        <input id="port" type="text" inputmode="numeric" autocomplete="off" />
+        <p id="port-error" class="error" hidden></p>
+        <label for="token">Token</label>
+        <div class="row">
+          <input id="token" type="password" autocomplete="off" spellcheck="false" />
+          <button id="show" type="button">Show</button>
+        </div>
+        <p id="token-error" class="error" hidden></p>
+        <button id="save" type="button" class="primary">Save and reconnect</button>
+        <p id="save-note" class="note" hidden></p>
+      </section>
+
+      <section id="token-help" aria-label="Token help">
+        <p id="help-text"></p>
+        <button id="generate" type="button">Generate</button>
+        <div id="generated" hidden>
+          <p>Run this command in the project folder:</p>
+          <pre id="command"></pre>
+          <p>Then restart the server.</p>
+        </div>
+      </section>
+
+      <!-- B-035 adds the Permissions section here. B-084 adds the Plan section here. -->
+
+      <footer>
+        <a id="options-link" href="#">Options</a>
+      </footer>
+    </main>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { TOKEN_REGEX } from "@local-browser-mcp/shared";
+import {
+  generateToken,
+  isPopupMessage,
+  parsePort,
+  statusView,
+  tokenCommand,
+  tokenError,
+  TOKEN_INVALID_TEXT,
+} from "../src/popupModel.js";
+
+describe("generateToken", () => {
+  it("makes 43 base64url characters", () => {
+    for (let i = 0; i < 20; i++) expect(generateToken()).toMatch(TOKEN_REGEX);
+  });
+  it("encodes all-0xff bytes without padding or + and /", () => {
+    const token = generateToken((b) => void b.fill(0xff));
+    expect(token).toBe("_".repeat(42) + "8");
+    expect(token).toHaveLength(43);
+  });
+  it("makes different tokens", () => {
+    expect(generateToken()).not.toBe(generateToken());
+  });
+});
+
+describe("validation", () => {
+  it("accepts ports 1 to 65535", () => {
+    expect(parsePort("1")).toBe(1);
+    expect(parsePort(" 18765 ")).toBe(18765);
+    expect(parsePort("65535")).toBe(65535);
+  });
+  it("rejects bad ports", () => {
+    for (const bad of ["", "0", "65536", "1.5", "-1", "abc", "1e3", "123456"]) {
+      expect(parsePort(bad)).toBeUndefined();
+    }
+  });
+  it("checks the token", () => {
+    expect(tokenError("")).toBeUndefined();
+    expect(tokenError("a".repeat(43))).toBeUndefined();
+    expect(tokenError("short")).toBe(TOKEN_INVALID_TEXT);
+    expect(tokenError("a".repeat(42) + "+")).toBe(TOKEN_INVALID_TEXT);
+  });
+});
+
+describe("statusView", () => {
+  it("shows the no-token state", () => {
+    const v = statusView(undefined, false);
+    expect(v.dot).toBe("gray");
+    expect(v.text).toContain("paste the token");
+  });
+  it("shows connected details", () => {
+    const v = statusView(
+      { state: "connected", sessionLabel: "Claude Code", serverVersion: "0.1.0" },
+      true,
+    );
+    expect(v).toMatchObject({ dot: "green", text: "Connected", sessionLabel: "Claude Code" });
+    expect(v.serverVersion).toBe("0.1.0");
+  });
+  it("maps the other states", () => {
+    expect(statusView({ state: "connecting" }, true).dot).toBe("yellow");
+    expect(statusView({ state: "handshaking" }, true).dot).toBe("yellow");
+    expect(statusView({ state: "disconnected" }, true)).toMatchObject({
+      dot: "gray",
+      text: "Not connected",
+    });
+    expect(statusView(undefined, true).text).toBe("Not connected");
+    const err = statusView({ state: "error", lastError: "boom" }, true);
+    expect(err).toMatchObject({ dot: "red", text: "Error", lastError: "boom" });
+  });
+});
+
+describe("tokenCommand", () => {
+  it("writes the token with mode 0600", () => {
+    const token = "a".repeat(43);
+    const cmd = tokenCommand(token);
+    expect(cmd).toContain(token);
+    expect(cmd).toContain(".local-browser-mcp/token");
+    expect(cmd).toContain("umask 077");
+    expect(cmd).toContain("chmod 600");
+  });
+});
+
+describe("isPopupMessage", () => {
+  it("accepts the two messages only", () => {
+    expect(isPopupMessage({ type: "popup-open" })).toBe(true);
+    expect(isPopupMessage({ type: "popup-reconnect" })).toBe(true);
+    expect(isPopupMessage({ type: "other" })).toBe(false);
+    expect(isPopupMessage(null)).toBe(false);
+  });
+});

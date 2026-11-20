@@ -3,8 +3,10 @@ import {
   handleAlarm,
   handleSettingsChange,
   KEEPALIVE_ALARM,
+  reconnectNow,
   setRequestHandler,
 } from "./connection.js";
+import { isPopupMessage } from "./popupModel.js";
 import { route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 
@@ -25,6 +27,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 setRequestHandler(route);
+
+chrome.runtime.onMessage.addListener((message: unknown) => {
+  if (!isPopupMessage(message)) return;
+  void (message.type === "popup-open" ? connectNow() : reconnectNow());
+});
 
 /** Read settings and connect if a token is set. Otherwise show the no-token badge. */
 export async function boot(): Promise<void> {

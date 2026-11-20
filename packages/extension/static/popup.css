@@ -1,0 +1,147 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1f2328;
+  --bg: #ffffff;
+  --muted: #656d76;
+  --line: #d0d7de;
+  --accent: #1f6feb;
+  --red: #cf222e;
+  --green: #1a7f37;
+  --yellow: #bf8700;
+  --gray: #8c959f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e6edf3;
+    --bg: #0d1117;
+    --muted: #8d96a0;
+    --line: #30363d;
+    --red: #ff7b72;
+    --green: #3fb950;
+    --yellow: #d29922;
+  }
+}
+body {
+  margin: 0;
+  width: 360px;
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+main {
+  padding: 12px;
+}
+section {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+h2 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+p {
+  margin: 4px 0;
+}
+label {
+  display: block;
+  margin: 6px 0 2px;
+}
+input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.row {
+  display: flex;
+  gap: 6px;
+}
+.row input {
+  flex: 1;
+  min-width: 0;
+}
+button {
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+button.primary {
+  margin-top: 8px;
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--gray);
+}
+.dot.green {
+  background: var(--green);
+}
+.dot.yellow {
+  background: var(--yellow);
+}
+.dot.red {
+  background: var(--red);
+}
+.dot.gray {
+  background: var(--gray);
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 6px 0 0;
+}
+dt {
+  color: var(--muted);
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.error {
+  color: var(--red);
+}
+.note {
+  color: var(--muted);
+}
+pre {
+  margin: 4px 0;
+  padding: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  user-select: all;
+}
+footer {
+  text-align: right;
+}
+a {
+  color: var(--accent);
+}
+[hidden] {
+  display: none;
+}
