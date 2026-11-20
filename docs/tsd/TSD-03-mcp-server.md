@@ -44,7 +44,7 @@ Rules:
 
 Each tool is registered with its name, its description, and its `z.object` input schema from `shared/tools.ts`. The callback is `(args, mcpCtx) => dispatch(name, args, ctx)`, where `ctx.signal` is `mcpCtx.mcpReq.signal`.
 
-SDK v2 names (B-008, checked against the `2.4.0` type definitions and a compiled stdio round trip):
+SDK v2 names (`2.4.0`):
 
 | Name in this document | SDK v2 |
 |---|---|

@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "tsBuildInfoFile": "../node_modules/.cache/test.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": ["."]
+}

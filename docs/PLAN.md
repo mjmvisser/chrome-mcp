@@ -48,10 +48,10 @@ Steps:
 
 Checks:
 
-- [ ] `npm ci && npm run build && npm run lint && npm test` exits 0.
-- [ ] After a container rebuild, `npx playwright --version` matches `package.json`, and a smoke test launches Chromium with a trivial unpacked extension and reads its service worker URL.
-- [ ] A test file with `fetch("https://example.com")` in `packages/extension` fails lint.
-- [ ] TSD-03 section 3.1 names the confirmed v2 API.
+- [x] `npm ci && npm run build && npm run lint && npm test` exits 0.
+- [x] After a container rebuild, `npx playwright --version` matches `package.json`, and a smoke test launches Chromium with a trivial unpacked extension and reads its service worker URL.
+- [x] A test file with `fetch("https://example.com")` in `packages/extension` fails lint.
+- [x] TSD-03 section 3.1 names the confirmed v2 API.
 
 ### M1: Protocol, first connection, first tool
 
@@ -90,7 +90,7 @@ Steps:
 1. Permission gate and MCP tab set (B-032).
 2. Network rules (B-039).
 3. Navigation, resize, popup permissions (B-033 to B-035).
-4. E2E harness (B-036). If extensions do not load in the container's Chromium without a display, run it under `xvfb-run` and add `xvfb` to the Dockerfile.
+4. E2E harness (B-036). Launch Chromium headless with `channel: "chromium"`. The M0 smoke test (`e2e/smoke.spec.ts`) shows that extensions load this way in the container without a display, so `xvfb` is not needed.
 5. Capture spike on real Chrome (B-038), early in the milestone, because its result can change M5.
 
 Checks:
@@ -168,7 +168,7 @@ Checks:
 
 | Risk | Milestone | Response |
 |---|---|---|
-| Extensions do not load in the container's Chromium without a display | M0, M3 | `xvfb-run` with headed Chromium (one Dockerfile line). The M0 smoke test finds this early. |
+| Extensions do not load in the container's Chromium without a display | M0, M3 | The M0 smoke test loads an extension headless with `channel: "chromium"`, so this does not occur with Playwright 1.65.1. If a later version breaks it: `xvfb-run` with headed Chromium (one Dockerfile line). |
 | macOS does not paint a covered agent window | M3 | Spike B-038 decides between `captureVisibleTab` and the CDP fallback before M5 starts. |
 | Container Chromium differs from Chrome on macOS for capture, device scale, or the `cmd` commands | M5 | These items have required manual checks. Do not mark M5 done on E2E alone. |
 | MCP SDK v2 API differs from what the docs assume | M0, M1 | B-008 confirms the API before any tool code exists. |

@@ -11,7 +11,7 @@
     "packages/extension"
   ],
   "scripts": {
-    "build": "npm run build --workspaces",
+    "build": "npm run build --workspaces && npm run typecheck",
     "typecheck": "tsc -b",
     "lint": "eslint . && prettier --check .",
     "test": "vitest run",

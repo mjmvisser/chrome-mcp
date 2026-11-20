@@ -43,6 +43,7 @@ Rules:
 | D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Accepted |
 | D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Accepted |
 | D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Proposed |
+| D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Proposed |
 
 ---
 
@@ -280,3 +281,13 @@ Rules:
 - **Decision:** Pin TypeScript `6.0.3` (exact). Use ESLint 10 with `typescript-eslint` 8. Use `eslint-plugin-import-x` for `import/no-extraneous-dependencies`, registered under the plugin name `import` so the rule name stays the same as in D-010 and B-003. `npm run lint` runs ESLint and then `prettier --check`. Prettier does not format Markdown files, `.claude/`, or `.devcontainer/`.
 - **Alternatives:** TypeScript 7 (the latest release); ESLint 9 with `eslint-plugin-import`.
 - **Reason:** `typescript-eslint` 8.73 requires TypeScript `<6.1.0`, so TypeScript 7 breaks lint. `eslint-plugin-import` 2.32 supports ESLint up to 9 only, and ESLint 9 is out of maintenance. Prettier would reformat the hand-written tables in the docs, so Markdown stays out of the format check.
+
+## D-037: Scope of the privacy and stdout lint rules
+
+- **Decision:**
+  - In all package files (all JavaScript and TypeScript extensions), lint rejects `fetch`, `XMLHttpRequest`, `EventSource`, and `navigator.sendBeacon`.
+  - In package files outside `packages/*/test/`, lint rejects URL literals that are not localhost, anywhere in a string, including protocol-relative URLs. It also rejects imports of `http`, `https`, `net`, `tls`, `dgram`, `http2`, and `undici`, except in `packages/mcp-server/src/bridge/`.
+  - In `packages/shared` and `packages/mcp-server`, lint rejects `console` and `process.stdout`, because `shared` also runs in the server process.
+  - In `packages/*/src/`, imports of dev dependencies fail lint.
+- **Alternatives:** URL literal and network-module rules in tests too; `no-console` in the server only.
+- **Reason:** Allowlist tests need remote URL literals, and port tests need `node:net`. The bridge is the one server module that needs a socket API. Lint cannot catch every pattern (for example `Reflect.get(globalThis, "fetch")`), so NFR-1 also depends on code review and the bundle check in B-094.
