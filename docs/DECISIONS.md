@@ -44,6 +44,7 @@ Rules:
 | D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Accepted |
 | D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Proposed |
 | D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Proposed |
+| D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
 
 ---
 
@@ -292,3 +293,9 @@ Rules:
   - In `packages/*/src/`, imports of dev dependencies fail lint.
 - **Alternatives:** URL literal and network-module rules in tests too; `no-console` in the server only.
 - **Reason:** Allowlist tests need remote URL literals, and port tests need `node:net`. The bridge is the one server module that needs a socket API. Lint cannot catch every pattern (for example `Reflect.get(globalThis, "fetch")`), so NFR-1 also depends on code review and the bundle check in B-094.
+
+## D-038: No Paste button in the popup
+
+- **Decision:** The popup token field has no Paste button. The user pastes the token with the keyboard (cmd+V). The manifest permissions stay as in TSD-04 section 1.
+- **Alternatives:** Add the `clipboardRead` permission and a Paste button that calls `navigator.clipboard.readText()`.
+- **Reason:** Reading the clipboard from an extension page needs the `clipboardRead` permission, which Chrome shows to the user at install. Keyboard paste into the field already works, so the button does not justify an extra permission.
