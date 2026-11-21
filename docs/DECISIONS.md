@@ -75,6 +75,7 @@ Rules:
 | D-066 | 2026-11-21 | `find` with no match is not an error | Accepted |
 | D-067 | 2026-11-21 | `find` role-only scoring only for role-only queries | Accepted |
 | D-068 | 2026-11-21 | `find` matching details | Accepted |
+| D-069 | 2026-11-21 | Store a neutralized copy of the reference extension's session instructions | Accepted |
 
 ---
 
@@ -527,12 +528,6 @@ Rules:
 - **Alternatives:** Reject elements with no box with `ELEMENT_NOT_VISIBLE`.
 - **Reason:** The product owner chose it on 2026-11-21. Neither TSD-02 section 3.8 nor TSD-05 section 7 has a visibility rule, and the value setter works without a box. The description listed an error that the tool never returned.
 
-## D-066: Store a neutralized copy of the reference extension's session instructions
-
-- **Decision:** `docs/reference/agent-session-instructions.md` holds the session instructions that a comparable proprietary extension injects into the agent session. The product name is replaced with "the reference extension" and the MCP tool prefix with `mcp__<server>__`. The rest of the text is unchanged. The file is a record, like `docs/SPEC.md`.
-- **Alternatives:** Store the text verbatim with an exception to the clean-room rule. Store it outside the repository.
-- **Reason:** The product owner chose it on 2026-11-21. The text helps when the server instructions and tool descriptions are written. The clean-room rule (PRD G4) bans proprietary names, so the copy removes them. A copy outside the repository breaks the self-contained project rule.
-
 ## D-066: `find` with no match is not an error
 
 - **Decision:** When no element scores high enough, `find` returns the text `No elements match "<query>".` without `isError`.
@@ -550,3 +545,9 @@ Rules:
 - **Decision:** TSD-05 section 5 records the B-043 choices: the output name falls back to the direct text; the "visible text" field is the element's own direct text; tokens split on non-alphanumerics and match as whole tokens; a quoted phrase must appear in a row in one field, and its words are not role words; the `search` role word matches `searchbox` or a name containing "search"; "in the viewport" means the box overlaps it; dedupe keeps the descendant when both are interactive; the score is rounded to 6 decimals before the cut and shown with 2.
 - **Alternatives:** Whole `textContent` as visible text, prefix matching, and "fully inside the viewport".
 - **Reason:** The product owner accepted them on 2026-11-21. TSD-05 left them open. Whole `textContent` would make every large clickable wrapper match every query.
+
+## D-069: Store a neutralized copy of the reference extension's session instructions
+
+- **Decision:** `docs/reference/agent-session-instructions.md` holds the session instructions that a comparable proprietary extension injects into the agent session. The product name is replaced with "the reference extension" and the MCP tool prefix with `mcp__<server>__`. The rest of the text is unchanged. The file is a record, like `docs/SPEC.md`.
+- **Alternatives:** Store the text verbatim with an exception to the clean-room rule. Store it outside the repository.
+- **Reason:** The product owner chose it on 2026-11-21. The text helps when the server instructions and tool descriptions are written. The clean-room rule (PRD G4) bans proprietary names, so the copy removes them. A copy outside the repository breaks the self-contained project rule.
