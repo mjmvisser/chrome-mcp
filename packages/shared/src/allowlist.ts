@@ -29,6 +29,9 @@ const PUBLIC_SUFFIXES: ReadonlySet<string> = new Set(
   `${MULTI_LABEL_SUFFIXES} ${GENERIC_TLDS} ${COUNTRY_CODES}`.split(" "),
 );
 
+/** TSD-04 section 6.3: the most patterns the network rules can hold. The popup refuses more. */
+export const MAX_ALLOWLIST_PATTERNS = 900;
+
 export interface AllowlistPattern {
   /** The pattern had a `*.` prefix: subdomains only. */
   wildcard: boolean;
@@ -67,11 +70,15 @@ export function parsePattern(input: string): PatternResult {
     return { ok: false, reason: `"${rawHost}" is not a valid host.` };
   }
   const host = url.hostname;
-  // `new URL` turns "127.1" into "127.0.0.1". Accept an IP only when the user wrote four octets.
-  if (/^[\d.]+$/.test(rawHost)) {
-    if (!IPV4.test(rawHost)) return { ok: false, reason: "Write an IPv4 address as four octets." };
+  // `new URL` turns "127.1", "0x7f.1" and "%31%32%37.0.0.1" into "127.0.0.1". Decide from the
+  // canonical host, and accept an IP only when the user wrote the canonical four octets.
+  if (IPV4.test(host)) {
+    if (rawHost !== host) return { ok: false, reason: "Write an IPv4 address as four octets." };
     if (wildcard) return { ok: false, reason: "A wildcard does not apply to an IP address." };
     return { ok: true, pattern: { wildcard, host, isIp: true, port } };
+  }
+  if (/^[\d.]+$/.test(rawHost)) {
+    return { ok: false, reason: "Write an IPv4 address as four octets." };
   }
   if (host.length > 253 || !host.split(".").every((label) => LABEL.test(label))) {
     return { ok: false, reason: `"${rawHost}" is not a valid DNS name.` };
@@ -118,12 +125,16 @@ export function matchesPattern(patternText: string, url: string): boolean {
   const host = target.hostname;
   if (isIp) return host === base;
   if (wildcard) return host.endsWith(`.${base}`);
+  // A pattern with a port names one host (TSD-04 section 6.2). Only `*.` adds subdomains.
+  if (port !== null) return host === base;
   return host === base || host.endsWith(`.${base}`);
 }
 
 const URL_END = "(?:[/\\\\?#]|$)";
 const USERINFO = "(?:[^/\\\\?#]*@)?";
-const SUBDOMAIN_PREFIX = "[a-z0-9._-]*\\.";
+// The prefix excludes only URL delimiters and whitespace, so it accepts every host that
+// `matchesPattern` accepts, such as "a*b.example.com". It cannot cross into userinfo or the path.
+const SUBDOMAIN_PREFIX = "[^/\\\\?#@:\\s]*\\.";
 
 /**
  * Compile a pattern into an RE2 `regexFilter` for `declarativeNetRequest` (TSD-04 section 6.3).
@@ -136,11 +147,13 @@ export function compilePatternRegex(patternText: string): string | null {
   if (!parsed.ok) return null;
   const { wildcard, host, isIp, port } = parsed.pattern;
   const escaped = host.replace(/\./g, "\\.");
-  const hostPart = isIp
-    ? escaped
-    : wildcard
-      ? `${SUBDOMAIN_PREFIX}${escaped}`
-      : `(?:${SUBDOMAIN_PREFIX})?${escaped}`;
+  // `matchesPattern` allows subdomains for a plain host without a port only.
+  const hostPart =
+    isIp || (!wildcard && port !== null)
+      ? escaped
+      : wildcard
+        ? `${SUBDOMAIN_PREFIX}${escaped}`
+        : `(?:${SUBDOMAIN_PREFIX})?${escaped}`;
   const head = (scheme: string): string => `${scheme}://${USERINFO}${hostPart}`;
   if (port === null) return `^${head("https?")}(?::[0-9]*)?${URL_END}`;
   const explicit = (scheme: string): string => `${head(scheme)}:0*${port}${URL_END}`;
@@ -163,5 +176,6 @@ export function effectiveScope(patternText: string): string {
   const portText = port === null ? "" : `, port ${port} only`;
   if (isIp) return `${host} only${portText}`;
   if (wildcard) return `Subdomains of ${host} only${portText}`;
-  return `${host} and all subdomains${portText}`;
+  if (port !== null) return `${host} only${portText}`;
+  return `${host} and all subdomains`;
 }

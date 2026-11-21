@@ -26,6 +26,14 @@ describe("allowlist matcher", () => {
     expect(matchesPattern("localhost:3000", "http://localhost:3000/")).toBe(true);
     expect(matchesPattern("localhost:3000", "http://localhost:3001/")).toBe(false);
     expect(matchesPattern("localhost:3000", "http://localhost/")).toBe(false);
+    expect(matchesPattern("localhost:3000", "http://a.localhost:3000/")).toBe(false);
+  });
+
+  it("EX-1: *.example.com:3000 matches subdomains on that port only", () => {
+    expect(matchesPattern("*.example.com:3000", "http://a.example.com:3000/")).toBe(true);
+    expect(matchesPattern("*.example.com:3000", "http://a.example.com:3001/")).toBe(false);
+    expect(matchesPattern("*.example.com:3000", "http://example.com:3000/")).toBe(false);
+    expect(matchesPattern("example.com:3000", "http://a.example.com:3000/")).toBe(false);
   });
 
   it("EX-1: 127.0.0.1 matches that IP on any port", () => {
@@ -97,12 +105,23 @@ describe("pattern validation", () => {
       "example.com:99999",
       "127.1",
       "1.2.3.4.5",
+      "*.0x7f.1",
+      "0x7f.0.0.1",
+      "%31%32%37.0.0.1",
+      "*.%31%32%37.0.0.1",
       "*.127.0.0.1",
       "exa mple.com",
       "-a.example.com",
     ]) {
       expect(validatePattern(bad).ok, bad).toBe(false);
     }
+  });
+
+  it("parsePattern decides isIp from the canonical host", () => {
+    for (const bad of ["*.0x7f.1", "%31%32%37.0.0.1", "0x7f.1", "127.1", "0177.0.0.1"]) {
+      expect(parsePattern(bad).ok, bad).toBe(false);
+    }
+    expect(parsePattern("127.0.0.1")).toMatchObject({ ok: true, pattern: { isIp: true } });
   });
 
   it("parsePattern lowercases the host", () => {
@@ -117,7 +136,11 @@ describe("effectiveScope", () => {
   it("describes each pattern type", () => {
     expect(effectiveScope("example.com")).toBe("example.com and all subdomains");
     expect(effectiveScope("*.example.com")).toBe("Subdomains of example.com only");
-    expect(effectiveScope("localhost:3000")).toBe("localhost and all subdomains, port 3000 only");
+    expect(effectiveScope("localhost:3000")).toBe("localhost only, port 3000 only");
+    expect(effectiveScope("*.example.com:3000")).toBe(
+      "Subdomains of example.com only, port 3000 only",
+    );
+    expect(effectiveScope("localhost")).toBe("localhost and all subdomains");
     expect(effectiveScope("127.0.0.1")).toBe("127.0.0.1 only");
   });
 });

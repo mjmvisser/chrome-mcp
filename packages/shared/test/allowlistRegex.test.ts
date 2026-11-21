@@ -11,6 +11,7 @@ const PATTERNS = {
   "IPv4:port": "10.0.0.7:3000",
   localhost: "localhost",
   "localhost:port": "localhost:3000",
+  "wildcard:port": "*.allowed.com:8080",
 } as const;
 
 const SCHEMES = ["http", "https", "HTTP"];
@@ -23,6 +24,10 @@ const HOSTS = [
   "allowed.com.evil.test",
   "evil.test",
   "xallowed.com",
+  "a*b.allowed.com",
+  "a_b.allowed.com",
+  "a!b.allowed.com",
+  "a~b.allowed.com",
   "allowed.comx",
   "allowed.com.",
   "10.0.0.7",
@@ -89,6 +94,14 @@ describe("allowlist regex compiler", () => {
         }
         if (expected) matched++;
         expect(regex.test(url), `${pattern} vs ${url}`).toBe(expected);
+        let href: string | undefined;
+        try {
+          href = new URL(url).href;
+        } catch {
+          href = undefined;
+        }
+        if (href !== undefined)
+          expect(regex.test(href), `${pattern} vs href ${href}`).toBe(expected);
       }
       expect(matched).toBeGreaterThan(0);
     });

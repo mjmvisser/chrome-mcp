@@ -91,6 +91,56 @@ describe("window.resize", () => {
     },
   );
 
+  it("reads the viewport in the tab after the resize, with the wanted window size and a bound", async () => {
+    await windowResize({ tabId: 1, width: 800, height: 600 });
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { tabId: 1 }, args: [800, 600, 1000] }),
+    );
+    const updateOrder = chromeMock.windows.update.mock.invocationCallOrder[0] as number;
+    const scriptOrder = chromeMock.scripting.executeScript.mock.invocationCallOrder[0] as number;
+    expect(scriptOrder).toBeGreaterThan(updateOrder);
+  });
+
+  it("the injected function waits for the size, then answers after one frame", async () => {
+    await windowResize({ tabId: 1, width: 800, height: 600 });
+    const [[{ func }]] = chromeMock.scripting.executeScript.mock.calls as unknown as [
+      [{ func: (w: number, h: number, t: number) => Promise<unknown> }],
+    ];
+    const listeners: Record<string, () => void> = {};
+    const win = {
+      innerWidth: 1,
+      innerHeight: 1,
+      outerWidth: 1,
+      outerHeight: 1,
+      addEventListener: (type: string, fn: () => void) => void (listeners[type] = fn),
+      removeEventListener: vi.fn(),
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    };
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => void setTimeout(fn, 16));
+    vi.useFakeTimers();
+    try {
+      let result: unknown;
+      void func(800, 600, 1000).then((r) => (result = r));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(result).toBeUndefined();
+      win.innerWidth = 800;
+      win.innerHeight = 513;
+      win.outerWidth = 800;
+      win.outerHeight = 600;
+      listeners["resize"]?.();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(result).toEqual({ width: 800, height: 513 });
+      let late: unknown;
+      win.outerWidth = 1;
+      void func(800, 600, 1000).then((r) => (late = r));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(late).toEqual({ width: 800, height: 513 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("omits the viewport when the script cannot run", async () => {
     scriptFails = true;
     const result = await windowResize({ tabId: 1, width: 800, height: 600 });
@@ -99,7 +149,7 @@ describe("window.resize", () => {
 
   it("refuses a tab in another window without allowAnyTab, and changes nothing", async () => {
     await expect(windowResize({ tabId: 2, width: 800, height: 600 })).rejects.toMatchObject({
-      code: "TAB_NOT_IN_GROUP",
+      code: "INVALID_ARGUMENT",
     });
     expect(chromeMock.windows.update).not.toHaveBeenCalled();
   });

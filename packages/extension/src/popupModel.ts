@@ -1,4 +1,9 @@
-import { effectiveScope, TOKEN_REGEX, validatePattern } from "@local-browser-mcp/shared";
+import {
+  effectiveScope,
+  MAX_ALLOWLIST_PATTERNS,
+  TOKEN_REGEX,
+  validatePattern,
+} from "@local-browser-mcp/shared";
 import type { ConnectionStateName } from "./badge.js";
 import type { Settings } from "./settings.js";
 
@@ -116,6 +121,8 @@ export function tokenCommand(token: string): string {
 
 export const DUPLICATE_PATTERN_TEXT = "This pattern is already in the list.";
 
+export const LIMIT_PATTERN_TEXT = `The list holds at most ${MAX_ALLOWLIST_PATTERNS} patterns. Remove one first.`;
+
 export type AddPatternResult = { ok: true; allowlist: string[] } | { ok: false; reason: string };
 
 /** Validate `input` and return the new list. The stored pattern is the trimmed input. */
@@ -126,6 +133,9 @@ export function addPattern(allowlist: readonly string[], input: string): AddPatt
   const key = text.toLowerCase();
   if (allowlist.some((entry) => entry.trim().toLowerCase() === key)) {
     return { ok: false, reason: DUPLICATE_PATTERN_TEXT };
+  }
+  if (allowlist.length >= MAX_ALLOWLIST_PATTERNS) {
+    return { ok: false, reason: LIMIT_PATTERN_TEXT };
   }
   return { ok: true, allowlist: [...allowlist, text] };
 }
@@ -145,4 +155,31 @@ export function modePatch(mode: "all" | "allowlist"): Pick<Settings, "allowlistM
 
 export function allowAnyTabPatch(value: boolean): Pick<Settings, "allowAnyTab"> {
   return { allowAnyTab: value };
+}
+
+export type PermissionPatch = Partial<
+  Pick<Settings, "allowlistMode" | "allowlist" | "allowAnyTab">
+>;
+export type PermissionEdit = (current: Settings) => { patch: PermissionPatch } | { reason: string };
+export type PermissionWrite = { ok: true; settings: Settings } | { ok: false; reason: string };
+
+/**
+ * Run permission edits one after another. Each edit reads fresh settings inside the chain, so two
+ * edits issued back to back both reach storage. A failed edit does not stop the chain.
+ */
+export function createPermissionWriter(io: {
+  getSettings: () => Promise<Settings>;
+  updateSettings: (patch: PermissionPatch) => Promise<Settings>;
+}): (edit: PermissionEdit) => Promise<PermissionWrite> {
+  let chain: Promise<unknown> = Promise.resolve();
+  return (edit) => {
+    const run = async (): Promise<PermissionWrite> => {
+      const outcome = edit(await io.getSettings());
+      if ("reason" in outcome) return { ok: false, reason: outcome.reason };
+      return { ok: true, settings: await io.updateSettings(outcome.patch) };
+    };
+    const result = chain.then(run);
+    chain = result.catch(() => undefined);
+    return result;
+  };
 }

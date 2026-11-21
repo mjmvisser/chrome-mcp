@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { TOKEN_REGEX } from "@local-browser-mcp/shared";
-import { validatePattern } from "@local-browser-mcp/shared";
+import { MAX_ALLOWLIST_PATTERNS, validatePattern } from "@local-browser-mcp/shared";
+import { DEFAULT_SETTINGS, type Settings } from "../src/settings.js";
 import {
   addPattern,
   allowAnyTabPatch,
   allowlistRows,
+  createPermissionWriter,
   DUPLICATE_PATTERN_TEXT,
+  LIMIT_PATTERN_TEXT,
+  type PermissionEdit,
   modePatch,
   removePattern,
   generateToken,
@@ -146,6 +150,11 @@ describe("permissions model", () => {
       reason: DUPLICATE_PATTERN_TEXT,
     });
   });
+  it("rejects an add when the list holds the limit of patterns", () => {
+    const full = Array.from({ length: MAX_ALLOWLIST_PATTERNS }, (_, i) => `h${i}.example.com`);
+    expect(addPattern(full, "new.example.com")).toEqual({ ok: false, reason: LIMIT_PATTERN_TEXT });
+    expect(addPattern(full.slice(1), "new.example.com").ok).toBe(true);
+  });
   it("removes a pattern", () => {
     expect(removePattern(base, "localhost")).toEqual(["127.0.0.1"]);
   });
@@ -159,5 +168,61 @@ describe("permissions model", () => {
   it("builds settings patches", () => {
     expect(modePatch("all")).toEqual({ allowlistMode: "all" });
     expect(allowAnyTabPatch(true)).toEqual({ allowAnyTab: true });
+  });
+});
+
+describe("createPermissionWriter", () => {
+  function makeStore() {
+    let stored: Settings = { ...DEFAULT_SETTINGS, allowlist: ["localhost"] };
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return {
+      get stored() {
+        return stored;
+      },
+      io: {
+        getSettings: async () => {
+          const snapshot = stored;
+          await tick();
+          return snapshot;
+        },
+        updateSettings: async (patch: Partial<Settings>) => {
+          await tick();
+          stored = { ...stored, ...patch };
+          return stored;
+        },
+      },
+    };
+  }
+  const add =
+    (input: string): PermissionEdit =>
+    (current) => {
+      const result = addPattern(current.allowlist, input);
+      return result.ok ? { patch: { allowlist: result.allowlist } } : { reason: result.reason };
+    };
+
+  it("keeps both of two adds issued back to back", async () => {
+    const store = makeStore();
+    const write = createPermissionWriter(store.io);
+    await Promise.all([write(add("a.example.com")), write(add("b.example.com"))]);
+    expect(store.stored.allowlist).toEqual(["localhost", "a.example.com", "b.example.com"]);
+  });
+
+  it("keeps an add and a remove issued back to back", async () => {
+    const store = makeStore();
+    const write = createPermissionWriter(store.io);
+    await Promise.all([
+      write(add("a.example.com")),
+      write((c) => ({ patch: { allowlist: removePattern(c.allowlist, "localhost") } })),
+    ]);
+    expect(store.stored.allowlist).toEqual(["a.example.com"]);
+  });
+
+  it("reports a refused edit and continues with the next one", async () => {
+    const store = makeStore();
+    const write = createPermissionWriter(store.io);
+    const results = await Promise.all([write(add("com")), write(add("b.example.com"))]);
+    expect(results[0]).toMatchObject({ ok: false });
+    expect(results[1]).toMatchObject({ ok: true });
+    expect(store.stored.allowlist).toEqual(["localhost", "b.example.com"]);
   });
 });

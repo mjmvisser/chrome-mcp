@@ -3,12 +3,46 @@ import { findAgent } from "./agentWindow.js";
 import { GateError } from "./permissions.js";
 import { getSettings } from "./settings.js";
 
-/** Read the viewport size in the tab. Undefined when the extension cannot run a script there. */
-async function readViewport(tabId: number): Promise<{ width: number; height: number } | undefined> {
+/** Upper bound for the wait for the renderer to apply the new size. */
+const VIEWPORT_WAIT_MS = 1000;
+
+/**
+ * Read the viewport size in the tab. Undefined when the extension cannot run a script there.
+ * `windows.update` resolves before the renderer applies the size, and macOS animates it. The
+ * injected function waits until `outerWidth` and `outerHeight` equal the window size, checked on
+ * each `resize` event, then one animation frame. The wait ends after `VIEWPORT_WAIT_MS`.
+ */
+async function readViewport(
+  tabId: number,
+  width: number,
+  height: number,
+): Promise<{ width: number; height: number } | undefined> {
   try {
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId },
-      func: () => ({ width: window.innerWidth, height: window.innerHeight }),
+      args: [width, height, VIEWPORT_WAIT_MS],
+      func: (wantWidth: number, wantHeight: number, maxWait: number) =>
+        new Promise<{ width: number; height: number }>((resolve) => {
+          const read = (): { width: number; height: number } => ({
+            width: window.innerWidth,
+            height: window.innerHeight,
+          });
+          const applied = (): boolean =>
+            window.outerWidth === wantWidth && window.outerHeight === wantHeight;
+          let timer = 0;
+          const finish = (): void => {
+            window.removeEventListener("resize", onResize);
+            clearTimeout(timer);
+            resolve(read());
+          };
+          const settle = (): void => void requestAnimationFrame(finish);
+          const onResize = (): void => {
+            if (applied()) settle();
+          };
+          window.addEventListener("resize", onResize);
+          timer = window.setTimeout(finish, maxWait);
+          if (applied()) settle();
+        }),
     });
     return injection?.result as { width: number; height: number } | undefined;
   } catch {
@@ -24,7 +58,7 @@ export async function windowResize(params: WindowResizeParams): Promise<WindowRe
   const tab = await chrome.tabs.get(params.tabId);
   if (!(await getSettings()).allowAnyTab && (await findAgent())?.windowId !== tab.windowId) {
     throw new GateError(
-      "TAB_NOT_IN_GROUP",
+      "INVALID_ARGUMENT",
       `Tab ${params.tabId} is not in the agent window. resize_window acts only on the agent window.`,
     );
   }
@@ -39,7 +73,7 @@ export async function windowResize(params: WindowResizeParams): Promise<WindowRe
   });
   const width = resized.width ?? params.width;
   const height = resized.height ?? params.height;
-  const viewport = await readViewport(params.tabId);
+  const viewport = await readViewport(params.tabId, width, height);
   return {
     windowId: tab.windowId,
     width,

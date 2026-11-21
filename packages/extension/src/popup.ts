@@ -3,6 +3,7 @@ import {
   addPattern,
   allowAnyTabPatch,
   allowlistRows,
+  createPermissionWriter,
   generateToken,
   modePatch,
   parsePort,
@@ -12,6 +13,7 @@ import {
   TOKEN_HELP_TEXT,
   tokenCommand,
   tokenError,
+  type PermissionEdit,
   type PopupMessage,
   type StoredConnection,
 } from "./popupModel.js";
@@ -79,29 +81,39 @@ function renderPermissions(): void {
     remove.textContent = "Remove";
     remove.setAttribute("aria-label", `Remove ${row.pattern}`);
     remove.addEventListener("click", () => {
-      void savePermissions({ allowlist: removePattern(permissions.allowlist, row.pattern) });
+      void savePermissions((current) => ({
+        patch: { allowlist: removePattern(current.allowlist, row.pattern) },
+      }));
     });
     item.append(text, remove);
     list.append(item);
   }
 }
 
-async function savePermissions(patch: Partial<Permissions>): Promise<void> {
-  const next = await updateSettings(patch);
+const writePermissions = createPermissionWriter({ getSettings, updateSettings });
+
+/** Write one edit, serialized with the others. Returns the reason when the edit is refused. */
+async function savePermissions(edit: PermissionEdit): Promise<string | undefined> {
+  const result = await writePermissions(edit);
+  if (!result.ok) return result.reason;
   permissions = {
-    allowlistMode: next.allowlistMode,
-    allowlist: next.allowlist,
-    allowAnyTab: next.allowAnyTab,
+    allowlistMode: result.settings.allowlistMode,
+    allowlist: result.settings.allowlist,
+    allowAnyTab: result.settings.allowAnyTab,
   };
   renderPermissions();
+  return undefined;
 }
 
 function addDomain(): void {
-  const result = addPattern(permissions.allowlist, domainInput.value);
-  showError(domainErr, result.ok ? undefined : result.reason);
-  if (!result.ok) return;
-  domainInput.value = "";
-  void savePermissions({ allowlist: result.allowlist });
+  const input = domainInput.value;
+  void savePermissions((current) => {
+    const result = addPattern(current.allowlist, input);
+    return result.ok ? { patch: { allowlist: result.allowlist } } : { reason: result.reason };
+  }).then((reason) => {
+    showError(domainErr, reason);
+    if (reason === undefined && domainInput.value === input) domainInput.value = "";
+  });
 }
 
 function validate(): { port: number; token: string } | undefined {
@@ -178,11 +190,13 @@ async function init(): Promise<void> {
   for (const id of ["mode-all", "mode-allowlist"]) {
     el<HTMLInputElement>(id).addEventListener("change", (ev) => {
       const input = ev.target as HTMLInputElement;
-      if (input.checked) void savePermissions(modePatch(input.value as "all" | "allowlist"));
+      const mode = input.value as "all" | "allowlist";
+      if (input.checked) void savePermissions(() => ({ patch: modePatch(mode) }));
     });
   }
   el<HTMLInputElement>("allow-any-tab").addEventListener("change", (ev) => {
-    void savePermissions(allowAnyTabPatch((ev.target as HTMLInputElement).checked));
+    const checked = (ev.target as HTMLInputElement).checked;
+    void savePermissions(() => ({ patch: allowAnyTabPatch(checked) }));
   });
   el("domain-add").addEventListener("click", addDomain);
   domainInput.addEventListener("keydown", (ev) => {

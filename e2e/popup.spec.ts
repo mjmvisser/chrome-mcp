@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { test as harnessTest } from "./harness.js";
 import { builtExtensionDir, launchExtension } from "./launch.js";
 
 test("popup validates, generates, saves, and shows the status", async () => {
@@ -120,3 +121,33 @@ test("EX-12: popup permissions section shows defaults and saves changes", async 
     await close();
   }
 });
+
+harnessTest(
+  "EX-12: on a fresh install the gate uses allowlist mode with localhost and 127.0.0.1",
+  async ({ harness }) => {
+    const created = await harness.callTool("tabs_create_mcp", { url: "about:blank" });
+    const match = /^Created tabId (\d+) /.exec(created.text);
+    expect(match, created.text).not.toBeNull();
+    const tabId = Number(match?.[1]);
+
+    // The harness stores only the port and the token: the allowlist comes from the defaults.
+    const stored = await harness.worker.evaluate(async () => {
+      const all = await chrome.storage.local.get("settings");
+      return Object.keys((all["settings"] ?? {}) as object);
+    });
+    expect(stored).not.toContain("allowlist");
+    expect(stored).not.toContain("allowlistMode");
+
+    for (const host of ["localhost", "127.0.0.1"]) {
+      const url = harness.fixtureUrl("index.html", host);
+      const result = await harness.callTool("navigate", { tabId, url });
+      expect(result.isError, `${host}: ${result.text}`).toBe(false);
+    }
+    const blocked = await harness.callTool("navigate", {
+      tabId,
+      url: harness.fixtureUrl("index.html", "blocked.test"),
+    });
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
+  },
+);
