@@ -1,6 +1,7 @@
 import type { TabsNavigateParams, TabsNavigateResult } from "@local-browser-mcp/shared";
-import { addMcpTab } from "./agentWindow.js";
-import { checkTargetUrl, GateError } from "./permissions.js";
+import { addMcpTab, isMcpTab } from "./agentWindow.js";
+import { blockedHost, blockedPageUrl, checkTargetUrl, checkUrl, GateError } from "./permissions.js";
+import type { CallContext } from "./router.js";
 
 const KEYWORDS = new Set(["back", "forward", "reload"]);
 const BLOCKED_BY_CLIENT = "net::ERR_BLOCKED_BY_CLIENT";
@@ -59,17 +60,68 @@ async function startNavigation(tabId: number, url: string): Promise<void> {
   }
 }
 
+/** The URL a tab shows now, or `TAB_NOT_FOUND` when the tab is gone. */
+async function currentTab(tabId: number): Promise<chrome.tabs.Tab> {
+  try {
+    return await chrome.tabs.get(tabId);
+  } catch {
+    throw new GateError("TAB_NOT_FOUND", `Tab ${tabId} does not exist.`);
+  }
+}
+
+/**
+ * Check a URL that a history step committed (D-050). On failure, send an allowlist failure to
+ * the block page, so the page stops at the first point where its URL is known.
+ * Returns the failure, or `undefined` when the URL passes.
+ */
+async function checkCommitted(tabId: number, url: string): Promise<GateError | undefined> {
+  try {
+    await checkUrl(url);
+    return undefined;
+  } catch (err) {
+    if (!(err instanceof GateError)) {
+      return new GateError("INTERNAL", err instanceof Error ? err.message : String(err));
+    }
+    if (err.code === "DOMAIN_NOT_ALLOWED" && blockedHost(url) === undefined) {
+      let host = "";
+      try {
+        host = new URL(url).hostname;
+      } catch {
+        // No host to name.
+      }
+      try {
+        await chrome.tabs.update(tabId, { url: blockedPageUrl(host) });
+      } catch {
+        // The tab is gone. The call still fails.
+      }
+    }
+    return err;
+  }
+}
+
 /**
  * `tabs.navigate` (TSD-04 section 10). The gate has checked the tab. This checks the target URL,
- * then navigates and waits. Every exit path removes the listeners.
+ * then navigates and waits. Every exit path removes the listeners. `context.waitedMs` is the time
+ * in the tab queue: the wait for the page gets only the rest of `timeoutMs` (D-051).
  */
-export async function tabsNavigate(params: TabsNavigateParams): Promise<TabsNavigateResult> {
+export async function tabsNavigate(
+  params: TabsNavigateParams,
+  context: CallContext = { waitedMs: 0 },
+): Promise<TabsNavigateResult> {
   if (params.waitUntil === "networkidle") {
     // B-062 (M6) implements it.
     throw new GateError("INTERNAL", "not implemented");
   }
-  const target = KEYWORDS.has(params.url) ? params.url : await checkTargetUrl(params.url);
+  const isKeyword = KEYWORDS.has(params.url);
+  const isHistory = params.url === "back" || params.url === "forward";
+  const target = isKeyword ? params.url : await checkTargetUrl(params.url);
   let tabId = params.tabId;
+  if (params.url === "reload") {
+    const tab = await currentTab(tabId);
+    await checkUrl(tab.url || tab.pendingUrl || "");
+  }
+  // Only a replaced MCP tab joins the MCP tab set. With "Allow any tab" a user tab stays out.
+  const wasMcpTab = await isMcpTab(tabId);
   // Events count only after the main-frame `onCommitted` of this call.
   let committed = false;
 
@@ -78,6 +130,12 @@ export async function tabsNavigate(params: TabsNavigateParams): Promise<TabsNavi
   const outcome = new Promise<Outcome>((resolve) => {
     settle = resolve;
   });
+  // Every outcome that ends a wait goes through `pending`: the check of a committed URL and the
+  // `addMcpTab` call of a replaced tab finish first.
+  let pending: Promise<void> = Promise.resolve();
+  const finish = (result: Outcome): void => {
+    void pending.then(() => settle(result));
+  };
   const own = (details: { tabId: number; frameId: number }): boolean =>
     details.tabId === tabId && details.frameId === 0;
   const listen = <A extends unknown[]>(
@@ -94,20 +152,35 @@ export async function tabsNavigate(params: TabsNavigateParams): Promise<TabsNavi
   try {
     // Register before the navigation call, so no event falls between the two.
     listen(chrome.webNavigation.onCommitted, (d) => {
-      if (own(d)) committed = true;
+      if (!own(d)) return;
+      committed = true;
+      if (!isHistory) return;
+      const tabForCheck = tabId;
+      pending = pending.then(async () => {
+        const failure = await checkCommitted(tabForCheck, d.url);
+        if (failure) settle({ fail: failure });
+      });
     });
     listen(chrome.webNavigation.onDOMContentLoaded, (d) => {
       if (own(d) && committed && params.waitUntil === "domcontentloaded") {
-        settle({ waited: "domcontentloaded" });
+        finish({ waited: "domcontentloaded" });
       }
     });
     listen(chrome.webNavigation.onCompleted, (d) => {
-      if (own(d) && committed) settle({ waited: "load" });
+      if (own(d) && committed) finish({ waited: "load" });
     });
     // Chrome fires no `onCommitted` for a fragment change, so these events count without it.
     // After a cross-document commit they are ignored: the new page may call `replaceState`.
-    const sameDocument = (d: { tabId: number; frameId: number }): void => {
-      if (own(d) && !committed) settle({ waited: "load" });
+    const sameDocument = (d: { tabId: number; frameId: number; url: string }): void => {
+      if (!own(d) || committed) return;
+      if (isHistory) {
+        // A same-document step has no commit: check the final URL.
+        pending = pending.then(async () => {
+          const failure = await checkCommitted(tabId, d.url);
+          if (failure) settle({ fail: failure });
+        });
+      }
+      finish({ waited: "load" });
     };
     listen(chrome.webNavigation.onReferenceFragmentUpdated, sameDocument);
     listen(chrome.webNavigation.onHistoryStateUpdated, sameDocument);
@@ -120,33 +193,40 @@ export async function tabsNavigate(params: TabsNavigateParams): Promise<TabsNavi
         });
         return;
       }
-      settle({ waited: "error", error: d.error });
+      finish({ waited: "error", error: d.error });
     });
     listen(chrome.webNavigation.onTabReplaced, (d) => {
       if (d.replacedTabId !== tabId) return;
       tabId = d.tabId;
       committed = true;
-      void (async () => {
+      const newId = d.tabId;
+      pending = pending.then(async () => {
         try {
-          await addMcpTab(tabId);
+          if (wasMcpTab) await addMcpTab(newId);
           // A prerendered page is usually loaded already: no later event arrives.
-          if ((await chrome.tabs.get(tabId)).status === "complete") settle({ waited: "load" });
+          if ((await chrome.tabs.get(newId)).status === "complete") settle({ waited: "load" });
         } catch (err) {
           settle({
             fail: new GateError("INTERNAL", err instanceof Error ? err.message : String(err)),
           });
         }
-      })();
+      });
+    });
+    listen(chrome.tabs.onRemoved, (removedId) => {
+      if (removedId === tabId) {
+        settle({ fail: new GateError("TAB_NOT_FOUND", `Tab ${removedId} was closed.`) });
+      }
     });
 
-    const timer = setTimeout(() => settle({ waited: "timeout" }), params.timeoutMs);
+    const waitMs = Math.max(0, params.timeoutMs - context.waitedMs);
+    const timer = setTimeout(() => finish({ waited: "timeout" }), waitMs);
     cleanups.push(() => clearTimeout(timer));
 
     await startNavigation(tabId, target);
     const result = await outcome;
     if ("fail" in result) throw result.fail;
 
-    const tab = await chrome.tabs.get(tabId);
+    const tab = await currentTab(tabId);
     return {
       url: tab.url || tab.pendingUrl || "",
       title: tab.title ?? "",

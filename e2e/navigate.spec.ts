@@ -169,6 +169,50 @@ test("D-047: a tab on a page that is no longer allowed can navigate to an allowe
   expect(blocked.text).toMatch(/^DOMAIN_NOT_ALLOWED:/);
 });
 
+test("EX-6: a redirect to a host that is not allowed gives DOMAIN_NOT_ALLOWED", async ({
+  harness,
+}) => {
+  const tabId = await newTab(harness);
+  const blocked = harness.fixtureUrl("index.html", "blocked.test");
+  // localhost is allowed. The network rule stops the redirect target (ERR_BLOCKED_BY_CLIENT).
+  const target = harness.fixtureUrl(`redirect?to=${encodeURIComponent(blocked)}`);
+  const result = await harness.callTool("navigate", { tabId, url: target });
+  expect(result.isError, result.text).toBe(true);
+  expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
+});
+
+test("D-050: reload on a page whose host is no longer allowed gives DOMAIN_NOT_ALLOWED", async ({
+  harness,
+}) => {
+  const tabId = await newTab(harness);
+  const page = harness.fixtureUrl("index.html");
+  expect((await harness.callTool("navigate", { tabId, url: page })).isError).toBe(false);
+
+  // The tab stays on localhost. Only 127.0.0.1 is allowed now.
+  await patchSettings(harness, { allowlist: ["127.0.0.1"] });
+  const result = await harness.callTool("navigate", { tabId, url: "reload" });
+  expect(result.isError, result.text).toBe(true);
+  expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*localhost/);
+});
+
+test("D-050: back to a page whose host is no longer allowed gives DOMAIN_NOT_ALLOWED", async ({
+  harness,
+}) => {
+  const tabId = await newTab(harness);
+  const first = harness.fixtureUrl("index.html");
+  const second = harness.fixtureUrl("page2.html");
+  await harness.callTool("navigate", { tabId, url: first });
+  expect((await harness.callTool("navigate", { tabId, url: second })).isError).toBe(false);
+
+  // Both pages are on localhost, so the history fallback (D-048) can step back. The first page
+  // may come from the back-forward cache: no request, so no network rule.
+  await patchSettings(harness, { allowlist: ["127.0.0.1"] });
+  const result = await harness.callTool("navigate", { tabId, url: "back" });
+  expect(result.isError, result.text).toBe(true);
+  expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*localhost/);
+  expect(result.text).not.toContain("Fixture Index");
+});
+
 test("networkidle is not implemented until B-062", async ({ harness }) => {
   const tabId = await newTab(harness);
   const result = await harness.callTool("navigate", {

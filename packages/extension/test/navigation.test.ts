@@ -27,7 +27,7 @@ class FakeEvent {
   listeners = new Set<Listener>();
   addListener = vi.fn((cb: Listener) => this.listeners.add(cb));
   removeListener = vi.fn((cb: Listener) => this.listeners.delete(cb));
-  fire(details: object): void {
+  fire(details: unknown): void {
     for (const cb of [...this.listeners]) cb(details as never);
   }
 }
@@ -42,7 +42,9 @@ const EVENT_NAMES = [
   "onTabReplaced",
 ] as const;
 
+let local: Record<string, unknown>;
 let session: Record<string, unknown>;
+let tabRemoved: FakeEvent;
 let tabs: FakeTab[];
 let events: Record<(typeof EVENT_NAMES)[number], FakeEvent>;
 let chromeMock: ReturnType<typeof makeChrome>;
@@ -56,7 +58,7 @@ function makeChrome() {
     });
   return {
     storage: {
-      local: { get: vi.fn(() => Promise.resolve({})) },
+      local: { get: vi.fn(() => Promise.resolve(local)) },
       session: {
         get: vi.fn((keys: string | string[]) => {
           const list = Array.isArray(keys) ? keys : [keys];
@@ -82,6 +84,7 @@ function makeChrome() {
         for (const tab of tabs) if (opts.tabIds.includes(tab.id)) tab.groupId = opts.groupId;
         return Promise.resolve(opts.groupId);
       }),
+      onRemoved: tabRemoved,
       update: nav("update"),
       reload: nav("reload"),
       goBack: nav("back"),
@@ -109,11 +112,15 @@ function load(tabId = 1, url = "http://localhost:3000/a"): void {
 }
 
 function listenerCount(): number {
-  return EVENT_NAMES.reduce((n, name) => n + events[name].listeners.size, 0);
+  return (
+    EVENT_NAMES.reduce((n, name) => n + events[name].listeners.size, 0) + tabRemoved.listeners.size
+  );
 }
 
 beforeEach(() => {
+  local = {};
   session = { groupId: GROUP };
+  tabRemoved = new FakeEvent();
   tabs = [
     {
       id: 1,
@@ -146,7 +153,7 @@ describe("tabs.navigate", () => {
       load();
     };
     const result = await tabsNavigate(params());
-    expect(during).toBe(EVENT_NAMES.length);
+    expect(during).toBe(EVENT_NAMES.length + 1);
     expect(result).toMatchObject({ url: "http://localhost:3000/a", waited: "load", tabId: 1 });
     expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: "http://localhost:3000/a" });
     expect(listenerCount()).toBe(0);
@@ -313,7 +320,7 @@ describe("tabs.navigate", () => {
     expect(listenerCount()).toBe(0);
   });
 
-  it("NV-3: onHistoryStateUpdated after onCommitted does not end a load wait", async () => {
+  it("onHistoryStateUpdated after onCommitted does not end a load wait", async () => {
     onNavigate = () => {
       const d = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
       events.onCommitted.fire(d);
@@ -391,5 +398,194 @@ describe("tabs.navigate", () => {
     chromeMock.tabs.update.mockRejectedValueOnce(new Error("No tab with id: 1"));
     await expect(tabsNavigate(params())).rejects.toThrow("No tab with id");
     expect(listenerCount()).toBe(0);
+  });
+
+  it("a tab closed during the wait fails with TAB_NOT_FOUND", async () => {
+    onNavigate = () => {
+      tabs.length = 0;
+      tabRemoved.fire(1);
+    };
+    await expect(tabsNavigate(params())).rejects.toMatchObject({ code: "TAB_NOT_FOUND" });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("a tab that is gone when the result is read fails with TAB_NOT_FOUND", async () => {
+    onNavigate = () => {
+      load();
+      tabs.length = 0;
+    };
+    await expect(tabsNavigate(params())).rejects.toMatchObject({ code: "TAB_NOT_FOUND" });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("D-051: the wait gets timeoutMs minus the time in the queue", async () => {
+    vi.useFakeTimers();
+    onNavigate = () => undefined;
+    const pending = tabsNavigate(params({ timeoutMs: 1000 }), { waitedMs: 600 });
+    let settled = false;
+    void pending.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(399);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await pending).waited).toBe("timeout");
+  });
+});
+
+describe("tabs.navigate: replaced tab", () => {
+  function addTab2(status: string): void {
+    tabs.push({
+      id: 2,
+      windowId: 9,
+      groupId: -1,
+      active: true,
+      url: "http://localhost:3000/b",
+      title: "B",
+      status,
+    });
+  }
+  const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+  it("NV-6: a new tab that still loads waits for its onCompleted, and ignores the old id", async () => {
+    addTab2("loading");
+    onNavigate = () => {
+      events.onTabReplaced.fire({ replacedTabId: 1, tabId: 2, timeStamp: 0 });
+    };
+    let settled = false;
+    const pending = tabsNavigate(params({ url: "http://localhost:3000/b" }));
+    void pending.then(() => (settled = true));
+    await flush();
+    expect(settled).toBe(false);
+    events.onCompleted.fire({ tabId: 1, frameId: 0, url: "http://localhost:3000/a" });
+    await flush();
+    expect(settled).toBe(false);
+    events.onCompleted.fire({ tabId: 2, frameId: 0, url: "http://localhost:3000/b" });
+    const result = await pending;
+    expect(result).toMatchObject({ tabId: 2, waited: "load" });
+    expect(tabs.find((t) => t.id === 2)?.groupId).toBe(GROUP);
+  });
+
+  it("does not settle before addMcpTab has resolved", async () => {
+    addTab2("loading");
+    let release!: () => void;
+    chromeMock.tabs.group.mockImplementationOnce(
+      (opts: { tabIds: number[]; groupId: number }) =>
+        new Promise<number>((resolve) => {
+          release = () => resolve(opts.groupId);
+        }),
+    );
+    onNavigate = () => {
+      events.onTabReplaced.fire({ replacedTabId: 1, tabId: 2, timeStamp: 0 });
+    };
+    let settled = false;
+    const pending = tabsNavigate(params({ url: "http://localhost:3000/b" }));
+    void pending.then(() => (settled = true));
+    await flush();
+    events.onCompleted.fire({ tabId: 2, frameId: 0, url: "http://localhost:3000/b" });
+    await flush();
+    expect(settled).toBe(false);
+    release();
+    expect(await pending).toMatchObject({ tabId: 2, waited: "load" });
+  });
+
+  it("a replaced tab that was not an MCP tab is not added to the MCP set", async () => {
+    addTab2("complete");
+    tabs[0]!.groupId = -1;
+    onNavigate = () => {
+      events.onTabReplaced.fire({ replacedTabId: 1, tabId: 2, timeStamp: 0 });
+    };
+    const result = await tabsNavigate(params({ url: "http://localhost:3000/b" }));
+    expect(result.tabId).toBe(2);
+    expect(chromeMock.tabs.group).not.toHaveBeenCalled();
+    expect(tabs.find((t) => t.id === 2)?.groupId).toBe(-1);
+  });
+});
+
+describe("D-050: history keywords check the URL", () => {
+  const EXAMPLE = "https://example.com/private/page";
+
+  /** Only the history call fires events. The block-page `tabs.update` does not load anything. */
+  function onHistory(kind: string, fire: () => void): void {
+    onNavigate = (k) => {
+      if (k === kind) fire();
+    };
+  }
+
+  it("back to a committed URL that is not allowed: DOMAIN_NOT_ALLOWED, no title, block page", async () => {
+    tabs[0]!.title = "Secret title";
+    onHistory("back", () => {
+      const d = { tabId: 1, frameId: 0, url: EXAMPLE };
+      events.onCommitted.fire(d);
+      events.onDOMContentLoaded.fire(d);
+      events.onCompleted.fire(d);
+    });
+    const err = (await tabsNavigate(params({ url: "back" })).catch((e: unknown) => e)) as Error;
+    expect(err).toMatchObject({ code: "DOMAIN_NOT_ALLOWED" });
+    expect(err.message).toContain("example.com");
+    expect(err.message).not.toContain("private");
+    expect(err.message).not.toContain("Secret");
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, {
+      url: `${EXT}blocked.html?host=example.com`,
+    });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("forward to a restricted committed URL: RESTRICTED_URL, no block page", async () => {
+    onHistory("forward", () => {
+      events.onCommitted.fire({ tabId: 1, frameId: 0, url: "chrome://settings/" });
+    });
+    await expect(tabsNavigate(params({ url: "forward" }))).rejects.toMatchObject({
+      code: "RESTRICTED_URL",
+    });
+    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("back to a same-document entry that is not allowed fails the same way", async () => {
+    onHistory("back", () => {
+      events.onHistoryStateUpdated.fire({ tabId: 1, frameId: 0, url: EXAMPLE });
+    });
+    await expect(tabsNavigate(params({ url: "back" }))).rejects.toMatchObject({
+      code: "DOMAIN_NOT_ALLOWED",
+    });
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, {
+      url: `${EXT}blocked.html?host=example.com`,
+    });
+  });
+
+  it("back to an allowed committed URL passes", async () => {
+    onHistory("back", () => {
+      load(1, "http://localhost:3000/a");
+    });
+    expect(await tabsNavigate(params({ url: "back" }))).toMatchObject({ waited: "load" });
+    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("all mode lets back reach any committed URL", async () => {
+    local.settings = { allowlistMode: "all" };
+    onHistory("back", () => {
+      load(1, EXAMPLE);
+    });
+    expect(await tabsNavigate(params({ url: "back" }))).toMatchObject({ waited: "load" });
+  });
+
+  it("reload on a page that is not allowed: DOMAIN_NOT_ALLOWED before any reload", async () => {
+    tabs[0]!.url = EXAMPLE;
+    await expect(tabsNavigate(params({ url: "reload" }))).rejects.toMatchObject({
+      code: "DOMAIN_NOT_ALLOWED",
+    });
+    expect(chromeMock.tabs.reload).not.toHaveBeenCalled();
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("reload on a restricted page: RESTRICTED_URL", async () => {
+    tabs[0]!.url = "chrome://settings/";
+    await expect(tabsNavigate(params({ url: "reload" }))).rejects.toMatchObject({
+      code: "RESTRICTED_URL",
+    });
+    expect(chromeMock.tabs.reload).not.toHaveBeenCalled();
+  });
+
+  it("reload on an allowed page reloads", async () => {
+    await tabsNavigate(params({ url: "reload" }));
+    expect(chromeMock.tabs.reload).toHaveBeenCalledWith(1);
   });
 });

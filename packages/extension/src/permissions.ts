@@ -36,14 +36,16 @@ export function isRestrictedUrl(url: string, fileAccess: boolean): boolean {
     return false;
   }
   if (parsed.protocol !== "https:") return false;
+  // `chromewebstore.google.com.` is the same host as the name without the dot.
+  const host = parsed.hostname.replace(/\.$/, "");
   return (
-    parsed.hostname === "chromewebstore.google.com" ||
-    (parsed.hostname === "chrome.google.com" && parsed.pathname.startsWith("/webstore"))
+    host === "chromewebstore.google.com" ||
+    (host === "chrome.google.com" && parsed.pathname.startsWith("/webstore"))
   );
 }
 
 /** The host of `blocked.html?host=<host>` when `url` is the extension's own block page. */
-function blockedHost(url: string): string | undefined {
+export function blockedHost(url: string): string | undefined {
   const page = chrome.runtime.getURL("blocked.html");
   if (url !== page && !url.startsWith(`${page}?`) && !url.startsWith(`${page}#`)) return undefined;
   try {
@@ -53,25 +55,44 @@ function blockedHost(url: string): string | undefined {
   }
 }
 
+/** The block page for `host` (D-032). */
+export function blockedPageUrl(host: string): string {
+  return `${chrome.runtime.getURL("blocked.html")}?host=${encodeURIComponent(host)}`;
+}
+
+/**
+ * The scheme, and the host when there is one, for an error text. A page controls its own URL
+ * (`about:blank#<text>`), so the path, query, and fragment never go into a message.
+ */
+function describeUrl(url: string): string {
+  if (!url) return "(none)";
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname ? `${parsed.protocol}//${parsed.hostname}` : parsed.protocol;
+  } catch {
+    return "(unparseable)";
+  }
+}
+
 /** Step 3 of TSD-04 section 6. */
 async function checkRestricted(url: string): Promise<void> {
   const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
   if (isRestrictedUrl(url, fileAccess)) {
-    throw new GateError("RESTRICTED_URL", `The URL ${url || "(none)"} is a restricted page.`);
+    throw new GateError("RESTRICTED_URL", `The URL ${describeUrl(url)} is a restricted page.`);
   }
 }
 
 /** Step 4 of TSD-04 section 6. Skipped in `all` mode. `about:blank` and allowed `file:` URLs pass. */
 async function checkAllowlist(url: string): Promise<void> {
+  const blocked = blockedHost(url);
+  // The block page fails in both modes, also after the user approves the host (D-050).
+  if (blocked !== undefined) {
+    throw new GateError("DOMAIN_NOT_ALLOWED", `The host ${blocked || "(unknown)"} is not allowed.`);
+  }
   const { allowlistMode, allowlist } = await getSettings();
   if (allowlistMode === "all") return;
   const lower = url.trim().toLowerCase();
   if (lower === "about:blank" || lower.startsWith("file:")) return;
-  const blocked = blockedHost(url);
-  // The block page fails also after the user approves the host (D-047).
-  if (blocked !== undefined) {
-    throw new GateError("DOMAIN_NOT_ALLOWED", `The host ${blocked || "(unknown)"} is not allowed.`);
-  }
   if (matchesAllowlist(allowlist, url)) return;
   let host = "";
   try {
@@ -81,8 +102,17 @@ async function checkAllowlist(url: string): Promise<void> {
   }
   throw new GateError(
     "DOMAIN_NOT_ALLOWED",
-    host ? `The host ${host} is not allowed.` : `The URL ${url || "(none)"} is not allowed.`,
+    host ? `The host ${host} is not allowed.` : `The URL ${describeUrl(url)} is not allowed.`,
   );
+}
+
+/**
+ * Steps 3 and 4 of TSD-04 section 6 for a URL that a tab shows or has committed. The block page
+ * skips step 3 and fails step 4 (D-050).
+ */
+export async function checkUrl(url: string): Promise<void> {
+  if (blockedHost(url) === undefined) await checkRestricted(url);
+  await checkAllowlist(url);
 }
 
 /**
@@ -106,9 +136,7 @@ export async function gateTab(
   }
   if (options.skipUrlChecks) return;
   const url = tab.url || tab.pendingUrl || "";
-  // The block page is a chrome-extension:// URL: check it before the restricted list.
-  if (blockedHost(url) === undefined) await checkRestricted(url);
-  await checkAllowlist(url);
+  await checkUrl(url);
   // B-059 (M5) adds step 6 here (DIALOG_OPEN). B-050 (M5) adds step 7 (debugger attach).
 }
 
