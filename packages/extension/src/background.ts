@@ -1,7 +1,7 @@
 import { TabsContextParamsSchema, TabsCreateParamsSchema } from "@local-browser-mcp/shared";
 import { handleTabCreated, handleTabRemoved, tabsContext, tabsCreate } from "./agentWindow.js";
 import {
-  connectNow,
+  connectUnlessReplaced,
   handleAlarm,
   handleSettingsChange,
   KEEPALIVE_ALARM,
@@ -52,12 +52,12 @@ setRequestHandler(route);
 chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
   const message = parsePopupMessage(raw, sender, chrome.runtime.id);
   if (!message) return;
-  void (message.type === "popup-open" ? connectNow() : reconnectNow());
+  void (message.type === "popup-open" ? connectUnlessReplaced() : reconnectNow());
 });
 
 /** Read settings and connect if a token is set. Otherwise show the no-token badge. */
 export async function boot(): Promise<void> {
-  await connectNow();
+  await connectUnlessReplaced();
 }
 
 void boot();

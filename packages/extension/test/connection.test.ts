@@ -5,6 +5,13 @@ import {
   BACKOFF_DELAYS_MS,
   CANNOT_CONNECT_TEXT,
   connectNow,
+  connectUnlessReplaced,
+  FAST_RECONNECT_INTERVAL_MS,
+  FAST_RECONNECT_WINDOW_MS,
+  parseNewOwner,
+  PROTOCOL_MISMATCH_TEXT,
+  reconnectNow,
+  REPLACED_TEXT,
   getConnectionState,
   handleAlarm,
   handleSettingsChange,
@@ -539,6 +546,162 @@ describe("connection", () => {
     await connectFully();
     await handleAlarm(KEEPALIVE_ALARM);
     expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+});
+
+describe("B-021: close codes 4001, 4002, 4003", () => {
+  const closeWith = (ws: FakeWebSocket, code: number, reason?: string): void => {
+    ws.emit("close", { code, reason });
+  };
+
+  it("EX-15: 4002 shows the text, sets no timer, and the alarm reconnects", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4002);
+    await flush();
+    expect(getConnectionState()).toMatchObject({
+      state: "error",
+      lastError: PROTOCOL_MISMATCH_TEXT,
+    });
+    expect(PROTOCOL_MISMATCH_TEXT).toBe("Protocol mismatch: rebuild the extension or the server");
+    await advance(120_000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await handleAlarm(KEEPALIVE_ALARM);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("EX-15: 4003 shows the text, sets no timer, and the alarm does not reconnect", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4003);
+    await flush();
+    expect(getConnectionState()).toMatchObject({ state: "error", lastError: REPLACED_TEXT });
+    await advance(120_000);
+    await handleAlarm(KEEPALIVE_ALARM);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(session.data["stopCode"]).toBe(4003);
+  });
+
+  it("EX-15: after 4003 plain popup open does not connect, popup-reconnect does", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4003);
+    await flush();
+    await connectUnlessReplaced();
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await reconnectNow();
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(session.data["stopCode"]).toBeUndefined();
+  });
+
+  it("EX-15: a settings change after 4003 reconnects", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4003);
+    await flush();
+    await handleSettingsChange({ port: 1, token }, { port: 2, token });
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("EX-15: after a worker restart 4003 blocks boot and the alarm, 4002 does not", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4003);
+    await flush();
+    resetConnectionForTests(); // The session storage stays.
+    await connectUnlessReplaced(); // boot()
+    await handleAlarm(KEEPALIVE_ALARM);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await reconnectNow();
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+
+    closeWith(FakeWebSocket.instances.at(-1)!, 4002);
+    await flush();
+    resetConnectionForTests();
+    await connectUnlessReplaced(); // boot()
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    resetConnectionForTests();
+    await handleAlarm(KEEPALIVE_ALARM);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(4);
+  });
+
+  it("an accepted hello clears the stop code", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4002);
+    await flush();
+    expect(session.data["stopCode"]).toBe(4002);
+    await handleAlarm(KEEPALIVE_ALARM);
+    await flush();
+    const ws = FakeWebSocket.instances.at(-1)!;
+    ws.open();
+    await flush();
+    ws.receiveHello();
+    await flush();
+    expect(session.data["stopCode"]).toBeUndefined();
+  });
+
+  it("4001 retries every 250 ms for 5 s, then uses the backoff", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4001, '{"newOwner":"other"}');
+    await flush();
+    expect(getConnectionState().newOwner).toBe("other");
+    const steps = FAST_RECONNECT_WINDOW_MS / FAST_RECONNECT_INTERVAL_MS;
+    for (let i = 0; i < steps - 1; i++) {
+      const count = FakeWebSocket.instances.length;
+      await advance(FAST_RECONNECT_INTERVAL_MS - 1);
+      expect(FakeWebSocket.instances).toHaveLength(count);
+      await advance(1);
+      expect(FakeWebSocket.instances).toHaveLength(count + 1);
+      FakeWebSocket.instances.at(-1)!.serverClose(1006);
+      await flush();
+    }
+    // The window is over now: the next delay is the first backoff step, 500 ms.
+    await advance(FAST_RECONNECT_INTERVAL_MS);
+    const count = FakeWebSocket.instances.length;
+    FakeWebSocket.instances.at(-1)!.serverClose(1006);
+    await flush();
+    await advance(FAST_RECONNECT_INTERVAL_MS);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    await advance(500 - FAST_RECONNECT_INTERVAL_MS);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+  });
+
+  it("4001 stops the fast retries after a successful connect", async () => {
+    setSettings({});
+    closeWith(await connectFully(), 4001);
+    await flush();
+    await advance(FAST_RECONNECT_INTERVAL_MS);
+    const ws = FakeWebSocket.instances.at(-1)!;
+    ws.open();
+    await flush();
+    ws.receiveHello();
+    await flush();
+    const count = FakeWebSocket.instances.length;
+    ws.serverClose(1000); // Still inside the 5 s window.
+    await flush();
+    await advance(FAST_RECONNECT_INTERVAL_MS);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    await advance(500);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+  });
+
+  it("parses the 4001 reason without throwing", () => {
+    expect(parseNewOwner('{"newOwner":"a b"}')).toBe("a b");
+    expect(parseNewOwner("{not json")).toBeUndefined();
+    expect(parseNewOwner("{}")).toBeUndefined();
+    expect(parseNewOwner('{"newOwner":5}')).toBeUndefined();
+    expect(parseNewOwner("null")).toBeUndefined();
+    expect(parseNewOwner("")).toBeUndefined();
+    expect(parseNewOwner(undefined)).toBeUndefined();
+    const prefix = '{"newOwner":"';
+    const reason = prefix + "x".repeat(123 - prefix.length - 2) + '"}';
+    expect(new TextEncoder().encode(reason).length).toBe(123);
+    expect(parseNewOwner(reason)).toHaveLength(123 - prefix.length - 2);
+    expect(parseNewOwner(reason.slice(0, 100))).toBeUndefined(); // truncated JSON
   });
 });
 

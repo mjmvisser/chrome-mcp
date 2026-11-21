@@ -10,6 +10,7 @@ import {
   tokenError,
   TOKEN_INVALID_TEXT,
 } from "../src/popupModel.js";
+import { PROTOCOL_MISMATCH_TEXT, REPLACED_TEXT } from "../src/connection.js";
 
 describe("generateToken", () => {
   it("makes 43 base64url characters", () => {
@@ -57,6 +58,13 @@ describe("statusView", () => {
     );
     expect(v).toMatchObject({ dot: "green", text: "Connected", sessionLabel: "Claude Code" });
     expect(v.serverVersion).toBe("0.1.0");
+  });
+  it("shows the 4002 and 4003 texts", () => {
+    expect(statusView({ state: "error", lastError: PROTOCOL_MISMATCH_TEXT }, true).lastError).toBe(
+      "Protocol mismatch: rebuild the extension or the server",
+    );
+    const replaced = statusView({ state: "error", lastError: REPLACED_TEXT }, true);
+    expect(replaced).toMatchObject({ dot: "red", lastError: "Another browser profile connected" });
   });
   it("maps the other states", () => {
     expect(statusView({ state: "connecting" }, true).dot).toBe("yellow");

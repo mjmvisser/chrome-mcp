@@ -27,6 +27,11 @@ export const BACKOFF_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 16000, 30000];
 const JITTER = 0.2;
 const FAILURES_BEFORE_HINT = 3;
 export const AUTH_FAILED_TEXT = "The server failed authentication: check the token";
+export const PROTOCOL_MISMATCH_TEXT = "Protocol mismatch: rebuild the extension or the server";
+export const REPLACED_TEXT = "Another browser profile connected";
+/** TSD-01 section 6: after a 4001 close, retry every 250 ms for 5 s, then use the backoff. */
+export const FAST_RECONNECT_INTERVAL_MS = 250;
+export const FAST_RECONNECT_WINDOW_MS = 5000;
 /** Close code for a failed server proof (RFC 6455 policy violation). */
 const CLOSE_POLICY = 1008;
 export const CANNOT_CONNECT_TEXT =
@@ -39,6 +44,8 @@ export interface ConnectionState {
   serverVersion: string | undefined;
   /** Close code of the last closed socket. B-021 reads it to apply the 4001, 4002, and 4003 rules. */
   lastCloseCode: number | undefined;
+  /** Label from the reason of the last 4001 close. The popup owner label comes from the next hello. */
+  newOwner: string | undefined;
 }
 
 export type RequestHandler = (method: string, params: unknown) => Promise<unknown>;
@@ -46,6 +53,8 @@ export type RequestHandler = (method: string, params: unknown) => Promise<unknow
 const HELLO_ID = 1;
 /** Session storage key that only `onHello` writes: the session label of the last accepted hello. */
 const LAST_HELLO_LABEL_KEY = "lastHelloLabel";
+/** Session storage key: 4002 or 4003 after a close with that code. Survives a service worker restart. */
+const STOP_CODE_KEY = "stopCode";
 
 /** `nonce` is the nonce of this socket's auth subprotocol. The `serverProof` covers it. */
 let current: { id: number; ws: WebSocket; nonce: string } | null = null;
@@ -57,6 +66,10 @@ let opened = false;
 let helloSocketId: number | null = null;
 let failures = 0;
 let attempt = 0;
+/** End of the 4001 fast reconnect window (ms since epoch). 0 when there is none. */
+let fastUntil = 0;
+/** The last write of the stop code. The gate waits for it. */
+let stopWrite: Promise<unknown> = Promise.resolve();
 let backoffTimer: ReturnType<typeof setTimeout> | undefined;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
 let pongTimer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +82,7 @@ const status: ConnectionState = {
   sessionLabel: undefined,
   serverVersion: undefined,
   lastCloseCode: undefined,
+  newOwner: undefined,
 };
 
 export function getConnectionState(): Readonly<ConnectionState> {
@@ -134,10 +148,42 @@ function backoffDelay(): number {
 
 function scheduleReconnect(): void {
   clearTimeout(backoffTimer);
-  backoffTimer = setTimeout(() => {
-    backoffTimer = undefined;
-    void connectNow();
-  }, backoffDelay());
+  backoffTimer = setTimeout(
+    () => {
+      backoffTimer = undefined;
+      void connectNow();
+    },
+    Date.now() < fastUntil ? FAST_RECONNECT_INTERVAL_MS : backoffDelay(),
+  );
+}
+
+function writeStopCode(code: number | undefined): void {
+  stopWrite = (
+    code === undefined
+      ? chrome.storage.session.remove(STOP_CODE_KEY)
+      : chrome.storage.session.set({ [STOP_CODE_KEY]: code })
+  ).catch((err: unknown) => console.error("connection: cannot store the stop code", err));
+}
+
+async function readStopCode(): Promise<unknown> {
+  await stopWrite;
+  try {
+    return (await chrome.storage.session.get(STOP_CODE_KEY))[STOP_CODE_KEY];
+  } catch (err) {
+    console.error("connection: cannot read the stop code", err);
+    return undefined;
+  }
+}
+
+/** The `newOwner` label of a 4001 close reason. Returns undefined for anything else. */
+export function parseNewOwner(reason: unknown): string | undefined {
+  if (typeof reason !== "string" || reason === "") return undefined;
+  try {
+    const owner = (JSON.parse(reason) as { newOwner?: unknown } | null)?.newOwner;
+    return typeof owner === "string" ? owner : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function send(ws: WebSocket, message: unknown): void {
@@ -216,7 +262,7 @@ function openSocket(settings: Settings, authProtocol: string, nonce: string): bo
   });
   ws.addEventListener("close", (ev: CloseEvent) => {
     if (!isCurrent()) return;
-    onClose(ev.code);
+    onClose(ev.code, ev.reason);
   });
   ws.addEventListener("error", () => {
     // A close event always follows. Handle the failure there.
@@ -304,6 +350,9 @@ async function onHello(ws: WebSocket, id: number, result: unknown): Promise<void
   status.sessionLabel = hello.sessionLabel;
   status.serverVersion = hello.serverVersion;
   status.lastCloseCode = undefined;
+  status.newOwner = undefined;
+  fastUntil = 0;
+  writeStopCode(undefined);
   helloSocketId = id;
   startHeartbeat(ws, id);
   await setState("connected");
@@ -387,17 +436,33 @@ async function onRequest(
   if (current?.id === socketId) send(ws, reply);
 }
 
-function onClose(code: number): void {
+function onClose(code: number, reason?: string): void {
   const wasOpened = opened;
   current = null;
   stopHeartbeat();
   status.lastCloseCode = code;
-  // B-021 (M2): add the 4001 (fast reconnect), 4002, and 4003 (alarm) rules here.
-  // Until then every close uses the backoff.
+  if (code === CLOSE_CODES.PROTOCOL_MISMATCH || code === CLOSE_CODES.REPLACED) {
+    // Stop: no backoff timer. The alarm retries after 4002. Nothing retries after 4003.
+    clearTimeout(backoffTimer);
+    backoffTimer = undefined;
+    fastUntil = 0;
+    writeStopCode(code);
+    void setState(
+      "error",
+      code === CLOSE_CODES.PROTOCOL_MISMATCH ? PROTOCOL_MISMATCH_TEXT : REPLACED_TEXT,
+    );
+    return;
+  }
+  writeStopCode(undefined);
+  const fast = code === CLOSE_CODES.TAKEOVER;
+  if (fast) {
+    status.newOwner = parseNewOwner(reason);
+    fastUntil = Date.now() + FAST_RECONNECT_WINDOW_MS;
+  }
   let error: string | undefined;
   if (!wasOpened) {
     failures += 1;
-    if (failures >= FAILURES_BEFORE_HINT) error = CANNOT_CONNECT_TEXT;
+    if (failures >= FAILURES_BEFORE_HINT && Date.now() >= fastUntil) error = CANNOT_CONNECT_TEXT;
   }
   void setState(error ? "error" : "disconnected", error);
   scheduleReconnect();
@@ -412,14 +477,25 @@ export async function reconnectNow(): Promise<void> {
   detach();
   attempt = 0;
   failures = 0;
+  fastUntil = 0;
+  writeStopCode(undefined);
+  await stopWrite;
   await connectNow();
 }
 
-/** Alarm trigger: connect at once if there is no socket and no attempt. */
+/**
+ * Connect unless the last close was 4003. Used by the alarm, `boot()`, and the popup open message.
+ * After 4002 it connects: a cold wake from the alarm must retry (TSD-04 section 3.1).
+ */
+export async function connectUnlessReplaced(): Promise<void> {
+  if ((await readStopCode()) === CLOSE_CODES.REPLACED) return;
+  await connectNow();
+}
+
+/** Alarm trigger: connect at once if there is no socket and no attempt, except after 4003. */
 export async function handleAlarm(name: string): Promise<void> {
   if (name !== KEEPALIVE_ALARM) return;
-  // B-021 (M2): skip the connect after close code 4003.
-  await connectNow();
+  await connectUnlessReplaced();
 }
 
 /** Settings trigger: reconnect when `port` or `token` changed. */
@@ -441,6 +517,8 @@ export function resetConnectionForTests(): void {
   starting = false;
   opened = false;
   helloSocketId = null;
+  fastUntil = 0;
+  stopWrite = Promise.resolve();
   failures = 0;
   attempt = 0;
   handler = null;
@@ -451,5 +529,6 @@ export function resetConnectionForTests(): void {
     sessionLabel: undefined,
     serverVersion: undefined,
     lastCloseCode: undefined,
+    newOwner: undefined,
   });
 }
