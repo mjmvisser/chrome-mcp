@@ -50,6 +50,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. MS-13 also compares types, enum members, and integer versus number (D-046). (M)
 - [x] B-026 Server tests that spawn `dist/index.js` stop the child process when a test times out or fails. Under load, timed-out tests in `tools.test.ts` and `server.test.ts` left orphan servers running with deleted data directories. (S)
 - [ ] B-027 `navigate` to the URL the tab already shows (for example right after `tabs_create_mcp` with that `url`) returns `INTERNAL: Navigation rejected.` Find the cause and fix it, with a test. Found in M4 by B-042. (S)
+- [ ] B-028 After an extension reload, `storage.session` is empty, so the first gated call on a tab that is still in the MCP group returns `TAB_NOT_IN_GROUP` until `tabs_context_mcp` adopts the window again. The MCP tab check finds the agent window and group again when `groupId` is missing (TSD-04 sections 5.1, 5.2). Then remove the extra `tabs_context_mcp` call from EX-14. Found in M4 by B-047. (S)
 
 ## M4: DOM tools (content script)
 
@@ -61,7 +62,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-045 Tool `form_input`. (M)
 - [x] B-046 Fixture pages: login form, React 18 controlled form, Vue 3 form, shadow DOM, article, long list, dialogs, drag-and-drop, file input, drop zone. (M)
 - [x] B-048 `shared/imageScale.ts` (`scaleFor`, tier constants) and test IN-5. Needed by the boxes in `find` and the `read_page` header. (S)
-- [ ] B-047 Tests CS-1, CS-2, CS-4 to CS-8, CS-11 to CS-13, CS-15, EX-14. (M)
+- [x] B-047 Tests CS-1, CS-2, CS-4 to CS-8, CS-11 to CS-13, CS-15, EX-14. (M)
 - [x] B-049 Rename the identifiers that contain `local-browser` to `local-chrome` (D-054): package scope `@local-chrome-mcp/*`, subprotocols `local-chrome-mcp.v1` and `local-chrome-mcp.control.v1`, token prefix, `LOCAL_CHROME_MCP_TOKEN`, data directory `.local-chrome-mcp/`, MCP server name `local-chrome` and its `bin`, tool permissions in `.claude/settings.json`, and the TSDs, tests, and README. The user pairs the extension again. Do it after M3 merges. (M) The short prefix `lbm` became `lcm` (D-057).
 
 ## M5: CDP input, capture, JavaScript, dialogs

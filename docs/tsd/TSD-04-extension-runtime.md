@@ -209,7 +209,8 @@ detach(tabId), detachAll()
 
 ## 9. Content script bridge
 
-- `ensureContent(tabId)`: `chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] })`. The script compares `globalThis.__lcmContent` with its own build id. If equal, it returns early. If different (an older build after an extension reload), it replaces the old instance.
+- `ensureContent(tabId)`: `chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] })`. The script compares `globalThis.__lcmContent` with its own build id. If equal, it returns early. If different, it replaces the old instance.
+- After an extension reload, Chrome runs the content script in a new isolated world. Verified in Chromium 159 by EX-14, for a new and for the same build id: the new injection does not see `__lcmContent` of the old instance, and `sendMessage` gets "Receiving end does not exist" from the old one. The inject-and-retry below loads the new build. The guard's replace branch does not run on a reload.
 - Messages: `chrome.tabs.sendMessage(tabId, { op, params }, { frameId: 0 })`. The content script returns `{ ok: true, result } | { ok: false, code, message }`.
 - If `sendMessage` fails with "Receiving end does not exist" (new document), inject and retry once.
 
