@@ -50,6 +50,9 @@ Rules:
 | D-041 | 2026-11-21 | Takeover race: "not the owner" reply and control idle limit | Superseded by D-043 |
 | D-042 | 2026-11-21 | Close 4003 counts only from a verified server; stop-code triggers | Accepted |
 | D-043 | 2026-11-21 | Takeover race: transient release failures go to the bind retries | Accepted |
+| D-044 | 2026-11-21 | `tabs_create_mcp` uses the `navigate` URL rules | Accepted |
+| D-045 | 2026-11-21 | An empty `url` fails schema validation | Accepted |
+| D-046 | 2026-11-21 | MS-13 compares parameter types, enums, and integers | Accepted |
 
 ---
 
@@ -354,3 +357,21 @@ Rules:
   - A control message has at most 4096 bytes in both directions. The holder closes a larger first message with 1009.
 - **Alternatives:** Only `not the owner` and "connect refused" go to the bind retries (D-041); the old owner keeps accepting control upgrades until in-flight handshakes finish.
 - **Reason:** When two servers call tools at the same moment, the second control handshake can still be in progress when the owner closes its listener. The `ws` library then answers HTTP 503, resets the connection, or closes the socket without a reply. All of these mean that the port is being freed. Without this rule, the second server fails with `PORT_IN_USE`, which BP-13 forbids. A holder that is not a local-browser-mcp server ends in `PORT_IN_USE` after at most about 8 s (two rounds of the 2 s release timeout and the 2 s bind window).
+
+## D-044: `tabs_create_mcp` uses the `navigate` URL rules
+
+- **Decision:** `tabs_create_mcp` and `navigate` share one URL normalizer in `shared`. A URL without a scheme gets `https://`, or `http://` for `localhost`, `127.0.0.1`, and `*.localhost`. Allowed schemes: `http`, `https`, `about:blank`, and `file` if the extension has file access. Other schemes fail with `INVALID_ARGUMENT`. The allowlist and the restricted-URL check apply to the normalized URL.
+- **Alternatives:** `http`, `https`, and `about:blank` only for `tabs_create_mcp`; no scheme check (the M1 behavior, which opened `chrome://` and `data:` URLs).
+- **Reason:** A tab opened on a `data:` or `javascript:` URL escapes the allowlist, because these URLs have no host for the network rules to match. One rule for both tools gives the agent one behavior to learn and one function to test.
+
+## D-045: An empty `url` fails schema validation
+
+- **Decision:** The `url` parameter of `navigate` and `tabs_create_mcp` has `min(1)` in the zod schema. An empty string fails before the handler runs. An omitted `url` in `tabs_create_mcp` still defaults to `about:blank`.
+- **Alternatives:** In `tabs_create_mcp`, treat `""` as an omitted `url`.
+- **Reason:** An empty string is a caller error in both tools. A schema rule shows the limit in the JSON Schema that the agent reads, so the agent does not need a failed call to learn it.
+
+## D-046: MS-13 compares parameter types, enums, and integers
+
+- **Decision:** Test MS-13 compares each tool parameter in `shared/tools.ts` with TSD-02: the name, whether it is optional, the type, the enum members, and integer versus number (D-039).
+- **Alternatives:** Compare tool names and parameter names only.
+- **Reason:** CLAUDE.md requires `tools.ts` and TSD-02 to stay the same. A changed enum member or a number that should be an integer is drift that a name check does not find.

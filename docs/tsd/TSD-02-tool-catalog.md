@@ -63,11 +63,12 @@ MCP group 412 in agent window 77 (3 tabs)
 ### 3.2 `tabs_create_mcp`
 
 ```ts
-{ url?: string = "about:blank", active?: boolean = true }
+{ url?: string = "about:blank" /* min length 1 */, active?: boolean = true }
 ```
 
 - Creates the agent window and group if they do not exist. Opens the new tab in the agent window and adds it to the group.
-- `url` is subject to the allowlist.
+- `url` follows the `navigate` URL rules (section 3.10): the same default scheme and the same allowed schemes (D-044). An empty string fails schema validation (D-045).
+- `url` is subject to the allowlist and the restricted-URL check.
 - Output: `Created tabId 1104 in MCP group 412: <url>`.
 
 ### 3.3 `read_page`
@@ -222,7 +223,7 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 ```ts
 {
   tabId: number,
-  url: string,                      // URL, or "back" | "forward" | "reload"
+  url: string,                      // URL, or "back" | "forward" | "reload"; min length 1
   waitUntil?: "domcontentloaded" | "load" | "networkidle" = "load",
   timeoutMs?: number = 30000        // 1000-120000
 }
@@ -230,6 +231,7 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 
 - A URL without a scheme gets `https://`, except `localhost`, `127.0.0.1`, and `*.localhost`, which get `http://`.
 - Allowed schemes: `http`, `https`, `about:blank`, and `file` if the extension has file access. `file` URLs have no host, so they pass the allowlist like `about:blank`. Other schemes (`javascript:`, `data:`, `blob:`, `chrome:`) fail with `INVALID_ARGUMENT`.
+- An empty `url` fails schema validation (D-045). `tabs_create_mcp` uses the same URL rules (D-044).
 - `back` or `forward` with no history entry fails with `INVALID_ARGUMENT`.
 - If Chrome replaces the tab (prerender), the output gives the new `tabId`.
 - The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`.

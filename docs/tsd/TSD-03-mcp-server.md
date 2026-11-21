@@ -163,7 +163,7 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 | MS-10 | `computer` with `action: "left_click"` and neither `coordinate` nor `ref` returns `INVALID_ARGUMENT`. `upload_image` with two sources returns `INVALID_ARGUMENT`. |
 | MS-11 | The server started from another working directory finds the same data directory. |
 | MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
-| MS-13 | Tool names, parameter names, and defaults in `shared/tools.ts` match the TypeScript blocks in TSD-02 (the test parses the markdown). |
+| MS-13 | Tool names, parameter names, optional markers, defaults, types, enum members, and integer versus number in `shared/tools.ts` match the TypeScript blocks and the integer list in TSD-02 (the test parses the markdown, D-046). |
 | GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. |
 | SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |
