@@ -36,6 +36,8 @@ export async function launchExtension(
   const userDataDir = await mkdtemp(join(tmpdir(), `${prefix}-`));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
+    // No viewport emulation: pages use the real window size, as in Chrome.
+    viewport: null,
     args: [
       `--disable-extensions-except=${extensionDir}`,
       `--load-extension=${extensionDir}`,
