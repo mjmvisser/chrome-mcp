@@ -48,7 +48,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-036 E2E harness: Playwright launches full Chromium with the extension (`launchPersistentContext`), an MCP client spawns the server, the fixture site is served locally, and the token is injected into extension storage. (L)
 - [x] B-038 Spike (manual, user): on real Chrome on macOS, open the agent window with `tabs_context_mcp`. In the extension service worker DevTools console, run `chrome.tabs.captureVisibleTab(<agentWindowId>)` while VS Code covers the window completely and while it is on another Space, and open the data URLs. Record the result in DECISIONS.md, and switch to the CDP capture fallback if captures are blank or old (TSD-06 section 5.1). (S)
 - [x] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. MS-13 also compares types, enum members, and integer versus number (D-046). (M)
-- [~] B-026 Server tests that spawn `dist/index.js` stop the child process when a test times out or fails. Under load, timed-out tests in `tools.test.ts` and `server.test.ts` left orphan servers running with deleted data directories. (S)
+- [x] B-026 Server tests that spawn `dist/index.js` stop the child process when a test times out or fails. Under load, timed-out tests in `tools.test.ts` and `server.test.ts` left orphan servers running with deleted data directories. (S)
 
 ## M4: DOM tools (content script)
 

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { TOOL_NAMES } from "@local-browser-mcp/shared";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { BridgeError } from "../src/bridge/BridgeError.js";
 import type { DispatchContext, ToolEnv, ToolHandlers } from "../src/tools/context.js";
 import { dispatch } from "../src/tools/dispatch.js";
@@ -29,6 +29,15 @@ function tempDir(): string {
   temps.push(dir);
   return dir;
 }
+
+/** Every client transport. A test that times out cannot leave a server behind. */
+const transports = new Set<StdioClientTransport>();
+
+afterEach(async () => {
+  const open = [...transports];
+  transports.clear();
+  await Promise.all(open.map((transport) => transport.close().catch(() => undefined)));
+});
 
 afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
@@ -65,6 +74,7 @@ async function withClient<T>(
     cwd: dataDir,
     stderr: "ignore",
   });
+  transports.add(transport);
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(transport);
   try {

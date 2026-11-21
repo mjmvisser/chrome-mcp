@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync, statSync, writeFileSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { defaultDataDir, loadConfig } from "../src/config.js";
 import { sessionLabel, truncateUtf8 } from "../src/label.js";
 import { createLogger, redact } from "../src/log.js";
@@ -20,6 +20,20 @@ function tempDir(): string {
   temps.push(dir);
   return dir;
 }
+
+/** Every spawned child and client transport. A test that times out cannot leave one behind. */
+const children = new Set<ChildProcess>();
+const transports = new Set<StdioClientTransport>();
+
+afterEach(async () => {
+  for (const child of children) {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+  children.clear();
+  const open = [...transports];
+  transports.clear();
+  await Promise.all(open.map((transport) => transport.close().catch(() => undefined)));
+});
 
 afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
@@ -47,6 +61,7 @@ async function runServer(
     cwd,
     stdio: ["pipe", "ignore", "pipe"],
   });
+  children.add(child);
   let stderr = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {
@@ -87,6 +102,7 @@ async function withClient<T>(
     cwd,
     stderr: "ignore",
   });
+  transports.add(transport);
   const client = new Client({ name: "test-client", version: "0.0.0" });
   await client.connect(transport);
   try {
@@ -347,6 +363,7 @@ describe("stdout", () => {
       }),
       stdio: ["pipe", "pipe", "pipe"],
     });
+    children.add(child);
     let out = "";
     let err = "";
     child.stdout.setEncoding("utf8");

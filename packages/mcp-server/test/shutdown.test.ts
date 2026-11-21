@@ -7,16 +7,33 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildAuthSubprotocol } from "@local-browser-mcp/shared";
 import { WebSocket } from "ws";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 const serverFile = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 const EXT_PROTOCOL = "local-browser-mcp.v1";
 const temps: string[] = [];
-const children: ChildProcess[] = [];
+const parentFile = fileURLToPath(new URL("./helpers/orphan-parent.mjs", import.meta.url));
+/** Every spawned process. A test that times out cannot leave one behind. */
+const children = new Set<ChildProcess>();
+const serverPids = new Set<number>();
+
+afterEach(() => {
+  for (const child of children) {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+  children.clear();
+  for (const pid of serverPids) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // The server already exited.
+    }
+  }
+  serverPids.clear();
+});
 
 afterAll(() => {
-  for (const child of children) child.kill("SIGKILL");
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -55,7 +72,7 @@ async function startListening(): Promise<Running> {
     },
     stdio: ["pipe", "ignore", "pipe"],
   });
-  children.push(child);
+  children.add(child);
   const exit = new Promise<{ code: number | null; at: number }>((resolve) => {
     child.once("close", (code) => resolve({ code, at: performance.now() }));
   });
@@ -133,4 +150,85 @@ describe("MS-8 graceful shutdown", () => {
     expect(result.code).toBe(0);
     expect(result.at - start).toBeLessThan(1000);
   });
+});
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("B-026 the server exits when its parent process dies", () => {
+  // The preload delays every listen() by 500 ms, so the bridge bind is still pending.
+  const delay = encodeURIComponent(
+    "import net from 'node:net';const l=net.Server.prototype.listen;" +
+      "net.Server.prototype.listen=function(...a){setTimeout(()=>l.apply(this,a),500);return this};",
+  );
+  const cases: { mode: "raw" | "sdk"; stage: string; preload: string; name: string }[] = [
+    { mode: "raw", stage: "start", preload: "", name: "raw spawn, before initialize" },
+    { mode: "raw", stage: "initialized", preload: "", name: "raw spawn, after initialize" },
+    { mode: "raw", stage: "initialized", preload: delay, name: "raw spawn, bind delayed" },
+    { mode: "raw", stage: "listening", preload: "", name: "raw spawn, bridge listening" },
+    { mode: "sdk", stage: "start", preload: "", name: "StdioClientTransport, before initialize" },
+    {
+      mode: "sdk",
+      stage: "initialized",
+      preload: "",
+      name: "StdioClientTransport, after initialize",
+    },
+    {
+      mode: "sdk",
+      stage: "initialized",
+      preload: delay,
+      name: "StdioClientTransport, bind delayed",
+    },
+    {
+      mode: "sdk",
+      stage: "listening",
+      preload: "",
+      name: "StdioClientTransport, bridge listening",
+    },
+  ];
+
+  for (const { mode, stage, preload, name } of cases) {
+    it(`SIGKILL of the parent ends the server within 2 s: ${name}`, async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), "lbm-shutdown-"));
+      temps.push(dataDir);
+      const env: Record<string, string> = {};
+      for (const [key, value] of Object.entries(process.env)) {
+        if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+      }
+      const parent = spawn(process.execPath, [parentFile, serverFile, mode, stage, preload], {
+        env: {
+          ...env,
+          LOCAL_BROWSER_MCP_PORT: String(await freePort()),
+          LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
+          LOCAL_BROWSER_MCP_TOKEN: TOKEN,
+        },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      children.add(parent);
+      const pid = await new Promise<number>((resolve, reject) => {
+        let out = "";
+        parent.stdout?.setEncoding("utf8");
+        parent.stdout?.on("data", (chunk: string) => {
+          out += chunk;
+          const match = /pid (\d+)/.exec(out);
+          if (match) resolve(Number(match[1]));
+        });
+        parent.once("close", () => reject(new Error(`parent exited early: ${out}`)));
+      });
+      serverPids.add(pid);
+      expect(isAlive(pid)).toBe(true);
+      parent.kill("SIGKILL");
+      const deadline = performance.now() + 2000;
+      while (isAlive(pid) && performance.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(isAlive(pid), "the server is still running after its parent died").toBe(false);
+    });
+  }
 });
