@@ -246,7 +246,7 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 { tabId: number, width: number /* 200-10000 */, height: number /* 200-10000 */ }
 ```
 
-- Acts only on the agent window (D-024), or on the tab's own window when "Allow any tab" is on.
+- Acts only on the agent window (D-024), or on the tab's own window when "Allow any tab" is on. An MCP tab in another window (a popup, D-030) fails with `INVALID_ARGUMENT`.
 - Sets the window `state` to `normal` first if it is maximized, minimized, or fullscreen.
 - Output: `Window 77 resized to 1280x800 (viewport 1280x713)`.
 

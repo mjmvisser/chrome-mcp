@@ -53,9 +53,12 @@ Rules:
 | D-044 | 2026-11-21 | `tabs_create_mcp` uses the `navigate` URL rules | Accepted |
 | D-045 | 2026-11-21 | An empty `url` fails schema validation | Accepted |
 | D-046 | 2026-11-21 | MS-13 compares parameter types, enums, and integers | Accepted |
-| D-047 | 2026-11-21 | `navigate` checks only the target URL | Accepted |
+| D-047 | 2026-11-21 | `navigate` checks only the target URL | Superseded by D-050 |
 | D-048 | 2026-11-21 | `back` and `forward` fall back to the page history | Accepted |
 | D-049 | 2026-11-21 | A failed page load is a successful `navigate` call | Accepted |
+| D-050 | 2026-11-21 | `navigate` checks the target URL, or the committed URL for history keywords | Accepted |
+| D-051 | 2026-11-21 | Queued gated calls have a deadline | Accepted |
+| D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted |
 
 ---
 
@@ -381,6 +384,9 @@ Rules:
 
 ## D-047: `navigate` checks only the target URL
 
+**Superseded by D-050.** `back`, `forward`, and `reload` had no URL check. A back-forward-cache restore makes no network request, and with "Allow any tab" on a non-MCP tab has no network rules, so a page that is not allowed could load and its title reached the agent.
+
+
 - **Decision:**
   - For `tabs.navigate`, the gate skips steps 3 and 4 (restricted URL, allowlist) on the tab's current URL. It checks the target URL (step 5). Steps 1 and 2 (tab exists, MCP tab) still apply.
   - Every other gated method on a tab that shows `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host. This also holds after the user approves the host, until the tab loads another page.
@@ -398,3 +404,26 @@ Rules:
 - **Decision:** When the main-frame load fails with a network error other than `net::ERR_BLOCKED_BY_CLIENT` (for example `net::ERR_CONNECTION_REFUSED`), `navigate` returns a result without `isError`, with `waited: error` and the text `Navigation to <url> failed: <error> (error, <n> ms)`. `net::ERR_BLOCKED_BY_CLIENT` stays `DOMAIN_NOT_ALLOWED`.
 - **Alternatives:** `isError: true` with a new error code `NAVIGATION_FAILED`.
 - **Reason:** The tool did its work: the tab went to the URL, and the page failed to load. This is the same rule as `waited: timeout`. A stopped dev server is a normal case in local development, and the text names the network error. No new error code is needed.
+
+## D-050: `navigate` checks the target URL, or the committed URL for history keywords
+
+- **Decision:**
+  - For `tabs.navigate`, the gate skips steps 3 and 4 on the tab's current URL. Steps 1 and 2 still apply.
+  - A URL target is checked with steps 3 and 4 before the navigation (step 5).
+  - `reload` checks the current URL with steps 3 and 4 before it reloads.
+  - `back` and `forward` check the committed main-frame URL with steps 3 and 4. On failure the call returns `DOMAIN_NOT_ALLOWED` or `RESTRICTED_URL` with no URL or title of that page. In `allowlist` mode the extension also sends the tab to `blocked.html?host=<host>`.
+  - Every other gated method on a tab that shows `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host, in both modes, also after the user approves the host.
+- **Alternatives:** Check only the final URL before the result is returned (the page loads and runs first); keep D-047 and record the gap in the SDD threat model.
+- **Reason:** D-047 relied on the network rules for `back` and `forward`. A back-forward-cache restore makes no network request, so the rules do not apply. With "Allow any tab" on, a non-MCP tab has no rules at all (TSD-04 section 6.3). A check on the commit stops the page at the first point where its URL is known, and the agent gets no text from it.
+
+## D-051: Queued gated calls have a deadline
+
+- **Decision:** The default timeout of each bridge method (TSD-01 section 5.2) is a constant in `packages/shared`, and both the server and the extension use it. The extension records the arrival time of each request. A gated call that waited in the per-tab queue (D-034) and starts after its deadline fails with `TIMEOUT` and does not run. `navigate` waits only for the time that remains of `timeoutMs`.
+- **Alternatives:** The server sends a deadline with each gated request (a protocol change); accept that a call can run after the server reported `TIMEOUT`, and document it.
+- **Reason:** The server starts its timer when it sends a request. A call queued behind a slow call on the same tab got `TIMEOUT` and then ran later, so the agent could retry an action that still happened. Requests are not retried because input actions are not idempotent (TSD-01 section 9), and a late run breaks the same rule. Both sides use the same constants, so no protocol change is needed. The clocks are in the same process on each side, so clock skew does not matter.
+
+## D-052: A blocked main-frame load in an MCP tab ends on `blocked.html`
+
+- **Decision:** In `allowlist` mode, a main-frame `webNavigation.onErrorOccurred` with `net::ERR_BLOCKED_BY_CLIENT` in an MCP tab sends the tab to `blocked.html?host=<host>`, the same page as the `onCommitted` fallback (D-032).
+- **Alternatives:** Keep Chrome's error page when the network rule blocks the load.
+- **Reason:** A popup that opens a blocked host is caught either by the network rule (Chrome's error page) or by the `onCommitted` fallback (`blocked.html`), depending on which runs first. One result page tells the user the same thing each time: which host to approve in the popup. Gated calls return `DOMAIN_NOT_ALLOWED` in both cases.

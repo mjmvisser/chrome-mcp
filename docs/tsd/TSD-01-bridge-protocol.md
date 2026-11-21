@@ -119,8 +119,8 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 |---|---|---|---|---|
 | `tabs.context` | no | `createIfEmpty` | `groupId`, `windowId` (both null if no group exists), `tabs[]` (`tabId`, `title`, `url`, `active`) | 10 s |
 | `tabs.create` | allowlist on `url` | `url?`, `active?` | `groupId`, `windowId`, `tab` | 10 s |
-| `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `dialog?` | `timeoutMs` + 2 s |
-| `window.resize` | yes | `tabId`, `width`, `height` | `windowId`, `width`, `height` | 5 s |
+| `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `error?` (D-049), `dialog?` | `timeoutMs` + 2 s |
+| `window.resize` | yes | `tabId`, `width`, `height` | `windowId`, `width`, `height`, `viewportWidth?`, `viewportHeight?` | 5 s |
 | `page.read` | yes | `tabId`, `filter`, `depth`, `refId?`, `maxChars` | `text`, `refCount`, `truncated` | 15 s |
 | `page.find` | yes | `tabId`, `query`, `limit` | `matches[]` | 15 s |
 | `page.text` | yes | `tabId`, `maxChars` | `title`, `url`, `text`, `source`, `truncated` | 15 s |
@@ -208,6 +208,7 @@ owner ── receives bridge.release ──► close listener, close extension s
 - A tool call made while the extension is disconnected waits up to the connect grace period, then fails with `NOT_CONNECTED`.
 - Requests are not retried automatically. Input actions are not idempotent.
 - The extension runs gated requests for one tab in arrival order (D-034, TSD-04 section 2). The server may send requests for one tab in parallel.
+- The default timeouts in section 5.2 are constants in `packages/shared`. The extension uses them as deadlines from the arrival of a request: a gated request that starts after its deadline fails with `TIMEOUT` and does not run (D-051).
 
 ## 10. Test cases
 

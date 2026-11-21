@@ -40,7 +40,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 |---|---|
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
 | `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). |
-| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). Apply the permission gate. |
+| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). Apply the permission gate. |
 | `badge.ts` | Badge text and color. |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
@@ -117,7 +117,7 @@ A tab is an MCP tab if one of these is true:
 
 `chrome.tabs.onRemoved` removes ids from `popupTabIds`. Every change to the MCP tab set updates the network rules (6.3).
 
-A new tab from the opener rule can start loading before its id is in the rules. On `webNavigation.onCommitted` (main frame) in an MCP tab, in `allowlist` mode, if the host is not allowed, the extension calls `chrome.tabs.update(tabId, { url: "blocked.html?host=<host>" })`. The extension page `blocked.html` names the host and tells the user to approve it in the popup. Gated calls on that tab return `DOMAIN_NOT_ALLOWED` with the host (D-032).
+A new tab from the opener rule can start loading before its id is in the rules. On `webNavigation.onCommitted` (main frame) in an MCP tab, in `allowlist` mode, if the host is not allowed, the extension calls `chrome.tabs.update(tabId, { url: "blocked.html?host=<host>" })`. The extension page `blocked.html` names the host and tells the user to approve it in the popup. Gated calls on that tab return `DOMAIN_NOT_ALLOWED` with the host (D-032). A main-frame `onErrorOccurred` with `net::ERR_BLOCKED_BY_CLIENT` in an MCP tab, in `allowlist` mode, also sends the tab to `blocked.html?host=<host>` (D-052).
 
 ## 6. Permission gate
 
@@ -126,8 +126,8 @@ Order of checks for each gated method:
 1. `tabId` exists, else `TAB_NOT_FOUND`.
 2. Tab is an MCP tab, or `allowAnyTab` is true, else `TAB_NOT_IN_GROUP`.
 3. Tab URL is not restricted, else `RESTRICTED_URL`.
-4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), also after the user approves the host.
-5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page (D-047).
+4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), in both modes, also after the user approves the host (D-050).
+5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
 7. If the debugger is not attached to the tab, attach it (D-026).
 
@@ -228,6 +228,8 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 | `networkidle` | `onCompleted`, then 500 ms with zero in-flight requests (TSD-07 section 3.4) |
 
 - Listeners are registered before the navigation call.
+- `reload` checks the current URL with gate steps 3 and 4 before it reloads. For `back` and `forward`, the main-frame `onCommitted` URL is checked with steps 3 and 4. On failure the call returns `DOMAIN_NOT_ALLOWED` or `RESTRICTED_URL` without the page's URL or title, and in `allowlist` mode the tab goes to `blocked.html?host=<host>` (D-050).
+- A request that waited in the per-tab queue gets only the rest of its time: the wait for the page uses `timeoutMs` minus the time in the queue. A request whose deadline passed in the queue fails with `TIMEOUT` and does not run (D-051).
 - Only events after this call's own `webNavigation.onCommitted` count. An `onCompleted` from an earlier load is ignored.
 - `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT` maps to `DOMAIN_NOT_ALLOWED`. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
 - A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
