@@ -152,7 +152,7 @@ Field-level schemas live in `packages/shared/src/methods.ts`. Tool-level semanti
 |---|---|---|
 | `bridge.release` | `{ requesterLabel: string }` | `{ released: true, previousLabel: string, serverProof: string }` |
 
-A control connection accepts only this method. It closes after the response. `serverProof` is computed as in section 2.3 with the nonce of the control connection. The requester checks it before it treats the port as released.
+A control connection accepts only this method. Other methods get -32601. It closes after the response. A control connection that sends nothing for 5 s is closed. A server that has already released the port answers `bridge.release` with the application error `not the owner` (D-041). `serverProof` is computed as in section 2.3 with the nonce of the control connection. The requester checks it before it treats the port as released.
 
 ## 6. Close codes
 
@@ -195,6 +195,8 @@ owner ── receives bridge.release ──► reply, close extension socket 400
 
 - After it becomes `owner`, the tool call waits up to `LOCAL_BROWSER_MCP_CONNECT_GRACE_MS` for the extension `hello`.
 - Concurrent tool calls in one server share one `acquiring` promise.
+- A `not the owner` reply means another requester released the port a moment ago. The requester treats it like "connect refused" and goes to the bind retries (D-041). Two servers that call tools at the same moment then do not get `PORT_IN_USE` (BP-13).
+- A release result with a wrong `serverProof` means the holder is not a local-browser-mcp server with this token: `PORT_IN_USE`.
 - An `owner` does not release the port on its own while it runs. It releases on `bridge.release`, on stdin close, or on `SIGTERM`/`SIGINT`.
 
 ## 9. Request handling (server)

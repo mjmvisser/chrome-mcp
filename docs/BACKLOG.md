@@ -33,7 +33,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 ## M2: Session takeover
 
-- [~] B-020 `ownership.ts`: bind at startup, `acquiring` state, `bridge.release` control role, retry bind, second release on a lost race, `TOKEN_MISMATCH`. (M)
+- [x] B-020 `ownership.ts`: bind at startup, `acquiring` state, `bridge.release` control role, retry bind, second release on a lost race, `TOKEN_MISMATCH`. (M)
 - [x] B-021 Close code 4001 with fast reconnect, and the 4002/4003 no-reconnect rule, in the extension. (S) Review notes (M1): keep the last close code in `chrome.storage.session`, and gate `boot()` as well as the alarm, because a cold wake runs `boot()` before `handleAlarm`. Show the 4002 text in the popup.
 - [ ] B-022 Graceful shutdown on stdin end and signals. (S)
 - [ ] B-023 Tests BP-8, BP-9, BP-12 to BP-14, MS-8, EX-15. (M)

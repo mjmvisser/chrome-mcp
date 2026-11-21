@@ -47,6 +47,7 @@ Rules:
 | D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
 | D-039 | 2026-11-20 | Integer and tuple types in tool schemas | Proposed |
 | D-040 | 2026-11-20 | Mutual HMAC authentication, no raw token on the wire | Accepted |
+| D-041 | 2026-11-21 | Takeover race: "not the owner" reply and control idle limit | Accepted |
 
 ---
 
@@ -319,3 +320,11 @@ Rules:
   - The server proves that it knows the token: the `hello` result (and the `bridge.release` result) carries `serverProof`, an HMAC over the client's nonce. The extension runs no server request until it has checked `serverProof`. On a wrong proof it closes the socket.
 - **Alternatives:** Keep D-003 and record the risk in SDD section 6; first-message challenge-response after the upgrade.
 - **Reason:** On the macOS host, port 18765 is free whenever the VS Code port forward is down. Any process of the user could bind it, receive the raw token from the extension, and then drive the browser, also through the real server later. With HMAC proofs such a process learns nothing that it can reuse, and the extension serves nothing to it. Checking the client proof in the subprotocol keeps the rejection before the upgrade (D-003), so unauthenticated peers still never get an open socket. Trade-off: the extension and the container must have clocks within 120 s of each other. Docker Desktop keeps the VM clock in sync with the host.
+
+## D-041: Takeover race: "not the owner" reply and control idle limit
+
+- **Decision:**
+  - A server that has already released the port answers a later `bridge.release` with the application error `not the owner`. The requester then goes to the bind retries, as after "connect refused", and runs the second release round if it loses the bind race.
+  - The server closes a control connection that sends nothing for 5 s.
+- **Alternatives:** Treat any reply that is not `released: true` as a failure (`PORT_IN_USE`); no idle limit on control connections.
+- **Reason:** When two servers call tools at the same moment, both send `bridge.release` to the owner. The second request reaches a server that no longer owns the port. Without the `not the owner` reply, the second server fails with `PORT_IN_USE`, which BP-13 forbids. A holder that is not a local-browser-mcp server and sends the same text only delays its `PORT_IN_USE` result by the bind window (about 4 s). The idle limit stops an authenticated peer that never sends a request from keeping a socket open.
