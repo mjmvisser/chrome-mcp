@@ -80,6 +80,7 @@ function makeChrome() {
       goBack: nav("back"),
       goForward: nav("forward"),
     },
+    scripting: { executeScript: vi.fn(() => Promise.resolve([{ result: true }])) },
     webNavigation: events,
   };
 }
@@ -298,8 +299,60 @@ describe("tabs.navigate", () => {
 
   it("back with no history fails with INVALID_ARGUMENT and removes the listeners", async () => {
     chromeMock.tabs.goBack.mockRejectedValueOnce(new Error("Cannot find a previous page"));
+    chromeMock.scripting.executeScript.mockResolvedValueOnce([{ result: false }]);
     await expect(tabsNavigate(params({ url: "back" }))).rejects.toMatchObject({
       code: "INVALID_ARGUMENT",
+    });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("NV-3: onHistoryStateUpdated after onCommitted does not end a load wait", async () => {
+    onNavigate = () => {
+      const d = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
+      events.onCommitted.fire(d);
+      events.onHistoryStateUpdated.fire(d);
+      events.onReferenceFragmentUpdated.fire(d);
+      setTimeout(() => {
+        marks.push("completed");
+        events.onCompleted.fire(d);
+      }, 0);
+    };
+    const marks: string[] = [];
+    const result = await tabsNavigate(params());
+    expect(result.waited).toBe("load");
+    expect(marks).toEqual(["completed"]);
+  });
+
+  it("NV-2: goBack rejects and canGoBack is true: history.back runs, the call ends on events", async () => {
+    chromeMock.tabs.goBack.mockRejectedValueOnce(new Error("Cannot find a previous page"));
+    chromeMock.scripting.executeScript.mockImplementationOnce(() => {
+      queueMicrotask(() => load());
+      return Promise.resolve([{ result: true }]);
+    });
+    const result = await tabsNavigate(params({ url: "back" }));
+    expect(result.waited).toBe("load");
+    expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
+      expect.objectContaining({ target: { tabId: 1 }, args: ["back"] }),
+    );
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("NV-2: goForward rejects and canGoForward is false: INVALID_ARGUMENT", async () => {
+    chromeMock.tabs.goForward.mockRejectedValueOnce(new Error("Cannot find a next page"));
+    chromeMock.scripting.executeScript.mockResolvedValueOnce([{ result: false }]);
+    await expect(tabsNavigate(params({ url: "forward" }))).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+      message: expect.stringContaining("no history entry") as string,
+    });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("NV-2: goBack rejects and the script cannot run: INVALID_ARGUMENT", async () => {
+    chromeMock.tabs.goBack.mockRejectedValueOnce(new Error("Cannot find a previous page"));
+    chromeMock.scripting.executeScript.mockRejectedValueOnce(new Error("Cannot access chrome://"));
+    await expect(tabsNavigate(params({ url: "back" }))).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+      message: expect.stringContaining("no history entry") as string,
     });
     expect(listenerCount()).toBe(0);
   });

@@ -17,6 +17,30 @@ function hostOf(url: string): string {
   }
 }
 
+/** Call `history.back()` or `history.forward()` in the main frame when the entry exists (D-048). */
+async function historyStep(tabId: number, direction: "back" | "forward"): Promise<boolean> {
+  try {
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (dir: "back" | "forward"): boolean => {
+        const nav = (
+          globalThis as unknown as { navigation: { canGoBack: boolean; canGoForward: boolean } }
+        ).navigation;
+        if (dir === "back" ? nav.canGoBack : nav.canGoForward) {
+          if (dir === "back") history.back();
+          else history.forward();
+          return true;
+        }
+        return false;
+      },
+      args: [direction],
+    });
+    return injection?.result === true;
+  } catch {
+    return false; // A restricted page does not run the script.
+  }
+}
+
 /** Run the Chrome call for `url`: a URL, or `back`, `forward`, `reload` (TSD-04 section 10). */
 async function startNavigation(tabId: number, url: string): Promise<void> {
   if (url === "reload") {
@@ -24,9 +48,11 @@ async function startNavigation(tabId: number, url: string): Promise<void> {
   } else if (url === "back" || url === "forward") {
     try {
       await (url === "back" ? chrome.tabs.goBack(tabId) : chrome.tabs.goForward(tabId));
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new GateError("INVALID_ARGUMENT", `Cannot go ${url}: ${reason}`);
+    } catch {
+      // Chrome rejects the call for entries without a user gesture (D-048). Ask the page itself.
+      if (!(await historyStep(tabId, url))) {
+        throw new GateError("INVALID_ARGUMENT", `Cannot go ${url}: no history entry to go to.`);
+      }
     }
   } else {
     await chrome.tabs.update(tabId, { url });
@@ -79,8 +105,9 @@ export async function tabsNavigate(params: TabsNavigateParams): Promise<TabsNavi
       if (own(d) && committed) settle({ waited: "load" });
     });
     // Chrome fires no `onCommitted` for a fragment change, so these events count without it.
+    // After a cross-document commit they are ignored: the new page may call `replaceState`.
     const sameDocument = (d: { tabId: number; frameId: number }): void => {
-      if (own(d)) settle({ waited: "load" });
+      if (own(d) && !committed) settle({ waited: "load" });
     };
     listen(chrome.webNavigation.onReferenceFragmentUpdated, sameDocument);
     listen(chrome.webNavigation.onHistoryStateUpdated, sameDocument);

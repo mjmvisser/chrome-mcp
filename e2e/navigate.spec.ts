@@ -51,13 +51,9 @@ test("NV-2: back, forward, reload; back with no history gives INVALID_ARGUMENT",
 
   const a = harness.fixtureUrl("index.html");
   const b = harness.fixtureUrl("page2.html");
+  // No click on the page: Chrome skips entries without a user gesture, so goBack can reject.
+  // The history fallback (D-048) covers that case.
   await harness.callTool("navigate", { tabId, url: a });
-  // Chrome skips history entries that never had a user gesture, so goBack fails without one.
-  // A click gives the page a gesture, as an agent does with the computer tool.
-  await harness.context
-    .pages()
-    .find((p) => p.url() === a)
-    ?.click("h1");
   await harness.callTool("navigate", { tabId, url: b });
 
   const back = await harness.callTool("navigate", { tabId, url: "back" });
@@ -100,6 +96,18 @@ test("NV-3: a hash change completes without a full load", async ({ harness }) =>
   expect(result.isError, result.text).toBe(false);
   expect(result.text).toContain(`Navigated to ${page}#section "Hash Navigation"`);
   expect(await mark()).toBe("same-document");
+});
+
+test("NV-3: a page that calls replaceState while it loads still waits for load", async ({
+  harness,
+}) => {
+  const tabId = await newTab(harness);
+  const page = harness.fixtureUrl("replace-state.html");
+  const result = await harness.callTool("navigate", { tabId, url: page, waitUntil: "load" });
+  expect(result.isError, result.text).toBe(false);
+  // The `load` handler sets this title. An early return would show the first title.
+  expect(result.text).toContain(`"Loaded"`);
+  expect(result.text).toContain("(load,");
 });
 
 test("NV-4: javascript: and data: URLs give INVALID_ARGUMENT", async ({ harness }) => {
@@ -186,8 +194,11 @@ test("RW-1: resize_window 800 x 600 sets the window size and reports the viewpor
     return { width: w.width, height: w.height };
   }, Number(match?.[1]));
   expect(size).toEqual({ width: 800, height: 600 });
-  // The harness context emulates a fixed viewport (Playwright default), so the viewport
-  // numbers stay the emulated size here. Check only that the output reports them.
-  expect(Number(match?.[2])).toBeGreaterThan(0);
-  expect(Number(match?.[3])).toBeGreaterThan(0);
+  // The context has no viewport emulation, so the page sees the real window.
+  const viewportWidth = Number(match?.[2]);
+  const viewportHeight = Number(match?.[3]);
+  expect(viewportWidth).toBeGreaterThan(0);
+  expect(viewportWidth).toBeLessThanOrEqual(800);
+  expect(viewportHeight).toBeGreaterThan(0);
+  expect(viewportHeight).toBeLessThanOrEqual(600);
 });

@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Replacing</title>
+    <script>
+      history.replaceState({ step: 1 }, "", location.pathname + "?replaced=1");
+      window.addEventListener("load", () => {
+        document.title = "Loaded";
+      });
+    </script>
+  </head>
+  <body>
+    <h1>Replace state fixture</h1>
+  </body>
+</html>
