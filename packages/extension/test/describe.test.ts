@@ -11,6 +11,7 @@ beforeEach(() => {
     <button id="b">  Sign
       in  </button>
     <label for="e">Email</label><input id="e" type="email">
+    <label for="p">Password</label><input id="p" type="password">
     <custom-thing id="c"></custom-thing>
     <a id="l" href="/x">${"x".repeat(150)}</a>`;
 });
@@ -19,6 +20,10 @@ group("describe", () => {
   it("uses the ARIA role and the collapsed accessible name", () => {
     expect(describe(el("#b"))).toBe('button "Sign in"');
     expect(describe(el("#e"))).toBe('textbox "Email"');
+  });
+
+  it("names a password input a textbox (D-060)", () => {
+    expect(describe(el("#p"))).toBe('textbox "Password"');
   });
 
   it("falls back to the tag name and omits an empty name", () => {

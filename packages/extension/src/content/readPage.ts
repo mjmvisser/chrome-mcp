@@ -224,7 +224,9 @@ function attrsOf(
 ): string[] {
   const attrs: string[] = [];
   const input = el instanceof HTMLInputElement ? el : undefined;
-  if (input && input.type !== "text") attrs.push(`type=${input.type}`);
+  // The role already says checkbox or radio (D-061).
+  if (input && !["text", "checkbox", "radio"].includes(input.type))
+    attrs.push(`type=${input.type}`);
   const value = valueOf(el);
   if (value !== undefined) attrs.push(`value="${value}"`);
   const placeholder = el.getAttribute("placeholder");

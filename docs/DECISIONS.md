@@ -66,6 +66,12 @@ Rules:
 | D-057 | 2026-11-21 | Short prefix `lcm` replaces `lbm` | Accepted |
 | D-058 | 2026-11-21 | Settings storage is closed to content scripts | Accepted |
 | D-059 | 2026-11-21 | `read_page` always shows the value of a password input | Accepted |
+| D-060 | 2026-11-21 | A password input has the role `textbox` | Accepted |
+| D-061 | 2026-11-21 | `read_page` omits `type=` for checkbox and radio | Accepted |
+| D-062 | 2026-11-21 | `read_page` marker without an open ancestor | Accepted |
+| D-063 | 2026-11-21 | `get_page_text` output format | Accepted |
+| D-064 | 2026-11-21 | `form_input` value types and output | Accepted |
+| D-065 | 2026-11-21 | `form_input` has no visibility check | Accepted |
 
 ---
 
@@ -481,3 +487,39 @@ Rules:
 - **Decision:** A password input shows `value=""` when it is empty and `value="•••"` when it has text, like other text-like inputs. The TSD-02 `read_page` example shows `value=""` on the empty password.
 - **Alternatives:** Omit `value` on an empty password.
 - **Reason:** The product owner chose it on 2026-11-21. TSD-05 and the TSD-02 example disagreed. One rule for all text-like inputs lets the agent see that a password field is still empty.
+
+## D-060: A password input has the role `textbox`
+
+- **Decision:** `roleOf` in `content/describe.ts` returns `textbox` for `input[type=password]`. `read_page`, `find`, and `form_input` name it `textbox "Password"`.
+- **Alternatives:** Keep the tag name fallback (`input "Password"`) and change the TSD-02 example.
+- **Reason:** The product owner chose it on 2026-11-21. `dom-accessibility-api` gives a password input no role, because ARIA defines none. The agent should see it as a text field like the TSD-02 example shows, and `type=password` still tells it apart.
+
+## D-061: `read_page` omits `type=` for checkbox and radio
+
+- **Decision:** `read_page` shows `type=` for `input` types other than `text`, `checkbox`, and `radio`. Attribute order stays as in TSD-05 section 4.3 (`value` before `placeholder`). The TSD-02 example follows this order.
+- **Alternatives:** Show `type=checkbox` and `type=radio` as TSD-05 said, and fix only the example.
+- **Reason:** The product owner chose it on 2026-11-21. The role already says checkbox or radio, so `type=` repeats it and costs characters on long forms. TSD-05 and the TSD-02 example disagreed on both points.
+
+## D-062: `read_page` marker without an open ancestor
+
+- **Decision:** If the `max_chars` cap cuts the output where no included ancestor is open and there is no `ref_id` root, the marker is `[truncated: <n> more elements; use filter=interactive]`.
+- **Alternatives:** Name the last printed ref, which is not an ancestor of the cut elements.
+- **Reason:** The product owner chose it on 2026-11-21. Example: the 5000 `li` of the long-list fixture sit directly under `body`, which has no ref. A ref that is not an ancestor would point the agent at the wrong subtree.
+
+## D-063: `get_page_text` output format
+
+- **Decision:** The output is three lines `title: <document.title>`, `url: <url>`, `source: readability|fallback`, a blank line, then the text. Truncated text ends with `[truncated: <n> more characters; use read_page or find for a part of the page]`. The content script cuts the text and adds the marker.
+- **Alternatives:** One header line in the `read_page` style.
+- **Reason:** The product owner chose it on 2026-11-21. TSD-02 listed the fields but not the format. Only the content script knows how many characters it cut.
+
+## D-064: `form_input` value types and output
+
+- **Decision:** Value types are strict (TSD-02 section 3.8): `textarea` and contenteditable take a string; a single `select` takes a string; a multiple `select` takes a string or a `string[]`, and an empty array clears it; a checkbox takes a boolean; `file`, `hidden`, `button`, `submit`, `reset`, and `image` inputs and non-form elements are rejected. Any other type fails with `INVALID_ARGUMENT`. Output: `Set [ref_N] <role> "<name>" = <final value as JSON>`. A `select` shows option labels. A password shows `"•••"` or `""`, and the content script masks it, so the typed password never crosses the bridge.
+- **Alternatives:** Coerce safe cases (a number for a `textarea`, `"true"` for a checkbox).
+- **Reason:** The product owner chose it on 2026-11-21. TSD-02 and TSD-05 left these cases open. A strict error tells the agent what to send, and coercion can hide a wrong target. Labels match the `select` `value=` in `read_page`.
+
+## D-065: `form_input` has no visibility check
+
+- **Decision:** `form_input` sets values on hidden elements too. Its tool description no longer lists `ELEMENT_NOT_VISIBLE`, and it now lists disabled and readonly elements under `INVALID_ARGUMENT`.
+- **Alternatives:** Reject elements with no box with `ELEMENT_NOT_VISIBLE`.
+- **Reason:** The product owner chose it on 2026-11-21. Neither TSD-02 section 3.8 nor TSD-05 section 7 has a visibility rule, and the value setter works without a box. The description listed an error that the tool never returned.

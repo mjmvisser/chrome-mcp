@@ -72,10 +72,10 @@ describe("read_page lines", () => {
       '      [ref_6] textbox "Email" type=email value="" placeholder="you@example.test" required',
       "    [ref_7] p",
       '      [ref_8] label "Password"',
-      '      [ref_9] input "Password" type=password value=""',
+      '      [ref_9] textbox "Password" type=password value=""',
       "    [ref_10] p",
       '      [ref_11] label "Remember me"',
-      '        [ref_12] checkbox "Remember me" type=checkbox checked=false',
+      '        [ref_12] checkbox "Remember me" checked=false',
       "    [ref_13] p",
       '      [ref_14] button "Continue" disabled',
       "  [ref_15] p",
@@ -92,9 +92,9 @@ describe("read_page lines", () => {
 
   it('D-059: a password shows value="" when empty and value="•••" with text', () => {
     document.body.innerHTML = `<input aria-label="Password" type="password" />`;
-    expect(body()).toEqual(['[ref_1] input "Password" type=password value=""']);
+    expect(body()).toEqual(['[ref_1] textbox "Password" type=password value=""']);
     (document.querySelector("input") as HTMLInputElement).value = "secret";
-    expect(body()).toEqual(['[ref_1] input "Password" type=password value="•••"']);
+    expect(body()).toEqual(['[ref_1] textbox "Password" type=password value="•••"']);
   });
 
   it("shows select, textarea, option, ARIA states, and focus", () => {
@@ -151,8 +151,8 @@ describe("read_page filter and depth", () => {
       '  [ref_2] heading "Sign in" level=1',
       "  [ref_3] form",
       '    [ref_4] textbox "Email" type=email value="" placeholder="you@example.test" required',
-      '    [ref_5] input "Password" type=password value=""',
-      '    [ref_6] checkbox "Remember me" type=checkbox checked=false',
+      '    [ref_5] textbox "Password" type=password value=""',
+      '    [ref_6] checkbox "Remember me" checked=false',
       '    [ref_7] button "Continue" disabled',
       '  [ref_8] link "Forgot password?" href=/reset?x=1#y offscreen',
       '  [ref_9] link "Other" href=https://other.test/a',
@@ -177,8 +177,8 @@ describe("read_page filter and depth", () => {
     expect(body({ refId: "ref_3", filter: "interactive", depth: 1 })).toEqual([
       "[ref_3] form",
       '  [ref_4] textbox "Email" type=email value="" placeholder="you@example.test" required',
-      '  [ref_5] input "Password" type=password value=""',
-      '  [ref_6] checkbox "Remember me" type=checkbox checked=false',
+      '  [ref_5] textbox "Password" type=password value=""',
+      '  [ref_6] checkbox "Remember me" checked=false',
       '  [ref_7] button "Continue" disabled',
     ]);
   });

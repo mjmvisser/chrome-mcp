@@ -92,7 +92,7 @@ Output header, then one line per node, indented by depth (format in TSD-05 secti
 url: https://app.acme.test/login  title: "Login - Acme"  viewport: 1280x800  scale: 1
 [ref_1] main
   [ref_2] heading "Sign in" level=1
-  [ref_3] textbox "Email" placeholder="you@example.com" value=""
+  [ref_3] textbox "Email" value="" placeholder="you@example.com"
   [ref_4] textbox "Password" type=password value=""
   [ref_5] checkbox "Remember me" checked=false
   [ref_6] button "Continue"
@@ -123,7 +123,19 @@ Errors: `REF_NOT_FOUND` for an unknown `ref_id`.
 { tabId: number, max_chars?: number = 40000 /* 1000-80000 */ }
 ```
 
-Output: `title`, `url`, `source: readability|fallback`, a blank line, then the text. Headings start with `#` marks, list items with `- `.
+Output: three header lines, a blank line, then the text (D-063). Headings start with `#` marks, list items with `- `.
+
+```
+title: Release notes
+url: https://app.acme.test/notes
+source: readability
+
+# Release notes
+...
+```
+
+- `title` is `document.title`.
+- Truncated text ends with `[truncated: <n> more characters; use read_page or find for a part of the page]`.
 
 ### 3.6 `javascript_tool`
 
@@ -197,7 +209,15 @@ Text output examples: `left_click at (612,431) hit button "Continue" [ref_6]`; `
 | radio | `true` | `click()` if not checked |
 | contenteditable | string | Focus, select all, `insertText` |
 
-Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` for a wrong value type or no matching option.
+Value types are strict (D-064). Any other type fails with `INVALID_ARGUMENT`:
+
+- `textarea` and contenteditable take a string only.
+- A single `select` takes a string only. A multiple `select` takes a string or a `string[]`. An empty array clears the selection. If one value has no match, nothing changes.
+- A checkbox takes a boolean only.
+- `input` types `file`, `hidden`, `button`, `submit`, `reset`, and `image`, and elements that are not form controls, are rejected. The `file` error names `upload_image`.
+- A `disabled` or `readonly` element is rejected.
+
+Output: `Set [ref_N] <role> "<name>" = <final value as JSON>`, for example `Set [ref_3] textbox "Email" = "a@b.test"`, `Set [ref_5] checkbox "Remember me" = true`, `Set [ref_8] listbox "Tags" = ["Beta","Gamma"]`. A `select` shows the selected option labels. A password shows `"•••"`, or `""` when empty; the typed password never crosses the bridge. Errors: `INVALID_ARGUMENT` for a wrong value type, no matching option, or a rejected element.
 
 ### 3.9 `upload_image`
 

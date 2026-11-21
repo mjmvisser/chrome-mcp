@@ -218,7 +218,7 @@ export const toolDefinitions = {
       "Set the value of a form control by ref. Text-like input, textarea, and contenteditable take a string (number for number inputs). " +
       "select takes a string or an array of strings (multiple), matched by option value, then by label text. " +
       "checkbox takes a boolean. radio takes true. " +
-      `${DIALOG} Errors: INVALID_ARGUMENT (wrong value type or no matching option), REF_NOT_FOUND, ELEMENT_NOT_VISIBLE, ${TAB_ERRORS}.`,
+      `${DIALOG} Errors: INVALID_ARGUMENT (wrong value type or no matching option, disabled or readonly element), REF_NOT_FOUND, ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({
       tabId,

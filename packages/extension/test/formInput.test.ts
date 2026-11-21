@@ -96,7 +96,7 @@ describe("form_input: text-like inputs and textarea", () => {
   });
 
   it("masks a password in finalValue (D-059)", () => {
-    expect(run("#pw", "hunter2")).toEqual({ description: 'input "Password"', finalValue: "•••" });
+    expect(run("#pw", "hunter2")).toEqual({ description: 'textbox "Password"', finalValue: "•••" });
     expect((document.querySelector("#pw") as HTMLInputElement).value).toBe("hunter2");
     expect(run("#pw", "").finalValue).toBe("");
   });

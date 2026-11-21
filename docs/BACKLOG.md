@@ -49,15 +49,16 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-038 Spike (manual, user): on real Chrome on macOS, open the agent window with `tabs_context_mcp`. In the extension service worker DevTools console, run `chrome.tabs.captureVisibleTab(<agentWindowId>)` while VS Code covers the window completely and while it is on another Space, and open the data URLs. Record the result in DECISIONS.md, and switch to the CDP capture fallback if captures are blank or old (TSD-06 section 5.1). (S)
 - [x] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. MS-13 also compares types, enum members, and integer versus number (D-046). (M)
 - [x] B-026 Server tests that spawn `dist/index.js` stop the child process when a test times out or fails. Under load, timed-out tests in `tools.test.ts` and `server.test.ts` left orphan servers running with deleted data directories. (S)
+- [ ] B-027 `navigate` to the URL the tab already shows (for example right after `tabs_create_mcp` with that `url`) returns `INTERNAL: Navigation rejected.` Find the cause and fix it, with a test. Found in M4 by B-042. (S)
 
 ## M4: DOM tools (content script)
 
 - [x] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S) Check result: yes in Chromium 159. Call it at each worker start (D-058).
 - [x] B-041 Ref registry. (S)
-- [ ] B-042 Tree builder and tool `read_page`. (L) Refs match `ref_N` (D-056).
+- [x] B-042 Tree builder and tool `read_page`. (L) Refs match `ref_N` (D-056).
 - [ ] B-043 Tool `find`. (M)
-- [ ] B-044 Tool `get_page_text` (Readability and fallback). (M)
-- [ ] B-045 Tool `form_input`. (M)
+- [x] B-044 Tool `get_page_text` (Readability and fallback). (M)
+- [x] B-045 Tool `form_input`. (M)
 - [x] B-046 Fixture pages: login form, React 18 controlled form, Vue 3 form, shadow DOM, article, long list, dialogs, drag-and-drop, file input, drop zone. (M)
 - [x] B-048 `shared/imageScale.ts` (`scaleFor`, tier constants) and test IN-5. Needed by the boxes in `find` and the `read_page` header. (S)
 - [ ] B-047 Tests CS-1, CS-2, CS-4 to CS-8, CS-11 to CS-13, CS-15, EX-14. (M)

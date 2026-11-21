@@ -73,13 +73,13 @@ function resolve(ref: string): Element // REF_NOT_FOUND if unknown, collected, o
 <indent>[ref_N] <role> "<name>" <attrs...>
 ```
 
-- `role`: from `dom-accessibility-api` `getRole`, else the tag name.
+- `role`: from `dom-accessibility-api` `getRole`. A password input, which has no ARIA role, is `textbox` (D-060). Else the tag name.
 - `name`: `computeAccessibleName`, whitespace collapsed, max 100 characters with `…`. Omitted if empty. Content nodes use their direct text (max 120 characters).
 - Attributes, in this order, only when present:
 
 | Attr | When |
 |---|---|
-| `type=` | `input` types other than `text` |
+| `type=` | `input` types other than `text`, `checkbox`, and `radio` (the role already names those, D-061) |
 | `value=""` | Text-like inputs, `textarea` (max 80 chars), `select` (selected label). Always shown, also when empty. A password with text is shown as `value="•••"`, an empty one as `value=""` (D-059). |
 | `placeholder=""` | If set |
 | `checked=`, `selected=`, `expanded=`, `pressed=` | From the property or `aria-*` |
@@ -90,7 +90,7 @@ function resolve(ref: string): Element // REF_NOT_FOUND if unknown, collected, o
 
 - Indentation: 2 spaces per level.
 - Header line: `url`, `title`, `viewport` (CSS px), `scale` (from the service worker).
-- `max_chars`: stop adding lines at the cap. Append `[truncated: <n> more elements; use ref_id=<deepest open ancestor> or filter=interactive]`.
+- `max_chars`: stop adding lines at the cap. Append `[truncated: <n> more elements; use ref_id=<deepest open ancestor> or filter=interactive]`. If no included ancestor of the cut point is open and there is no `ref_id` root, omit the ref clause: `[truncated: <n> more elements; use filter=interactive]` (D-062).
 
 ## 5. `find`
 
@@ -164,7 +164,7 @@ Common steps: resolve the ref. Reject `disabled` or `readonly` elements with `IN
 
 Why the setter works with React and Vue: React replaces the `value` property on the element object in the **main world** to track changes. The content script has its own wrapper object for the same DOM node, so its `value` write skips React's tracker. When the `input` event arrives, React compares its tracked value with the real DOM value, finds a difference, and fires `onChange`. `click()` on checkboxes goes through the browser's own activation behavior, so all frameworks see it.
 
-Result: `finalValue` is read back from the element after the events.
+Result: `finalValue` is read back from the element after the events: `value` for text-like inputs and `textarea`, the selected option labels for `select` (a `string[]` for a multiple `select`), `checked` for checkbox and radio, `textContent` for contenteditable. A password `finalValue` is `"•••"`, or `""` when empty (D-059, D-064). Value type rules: TSD-02 section 3.8.
 
 ## 8. `upload_image` in the page (D-004)
 
