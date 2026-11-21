@@ -152,7 +152,7 @@ Field-level schemas live in `packages/shared/src/methods.ts`. Tool-level semanti
 |---|---|---|
 | `bridge.release` | `{ requesterLabel: string }` | `{ released: true, previousLabel: string, serverProof: string }` |
 
-A control connection accepts only this method. Other methods get -32601. It closes after the response. A control connection that sends nothing for 5 s is closed. A server that has already released the port answers `bridge.release` with the application error `not the owner` (D-041). `serverProof` is computed as in section 2.3 with the nonce of the control connection. The requester checks it before it treats the port as released.
+A control connection accepts only this method. Other methods get -32601. It closes after the response. A control connection that sends nothing for 5 s is closed. A server that has already released the port answers `bridge.release` with the application error `not the owner` (D-043). `requesterLabel` has at most 256 characters; the holder cuts it to 100 bytes before it logs it or puts it in the 4001 reason. `serverProof` is computed as in section 2.3 with the nonce of the control connection. The requester checks it before it treats the port as released.
 
 ## 6. Close codes
 
@@ -162,7 +162,7 @@ A control connection accepts only this method. Other methods get -32601. It clos
 | 4000 | server | Heartbeat timeout | Backoff reconnect |
 | 4001 | server | Takeover. Reason is JSON `{"newOwner":"<label>"}`, truncated so the reason is at most 123 bytes (WebSocket limit). | Fast reconnect: every 250 ms for 5 s, then backoff |
 | 4002 | server | Protocol version mismatch | Stop. Show the error in the popup. Retry when settings change, on the next 30 s alarm, on a worker start (an alarm wake starts the worker), or when the popup opens. |
-| 4003 | server | Replaced by a newer extension connection | Stop. Show "Another browser profile connected". Do not reconnect from the alarm, on a worker start, or when the popup opens. Reconnect only on a settings change or the popup "Save and reconnect" button, so two profiles do not replace each other every 30 s. |
+| 4003 | server | Replaced by a newer extension connection | Only from a socket whose server passed the `serverProof` check; a 4003 from any other socket is a normal close with backoff (D-042). Then: stop. Show "Another browser profile connected". Do not reconnect from the alarm, on a worker start, or when the popup opens. Reconnect only on a settings change or the popup "Save and reconnect" button, so two profiles do not replace each other every 30 s. |
 
 ## 7. Reconnect policy (extension)
 
@@ -186,16 +186,18 @@ acquiring:
      │                                                            may have won the race), then
      │                                                            nonOwner, PORT_IN_USE
      ├─ HTTP 401 ──► nonOwner, TOKEN_MISMATCH
-     └─ connect refused (port now free) ──► go to step "retry bind"
+     ├─ connect refused (port now free), "not the owner", HTTP 503 or 426,
+     │  ECONNRESET, or close 1000 with no reply (D-043) ──► go to step "retry bind"
      └─ other failure / timeout ──► nonOwner, PORT_IN_USE
-owner ── receives bridge.release ──► reply, close extension socket 4001,
+owner ── receives bridge.release ──► close listener, close extension socket 4001,
                                      reject pending requests with BRIDGE_TAKEN_OVER,
-                                     close listener ──► nonOwner
+                                     reply ──► nonOwner
 ```
 
 - After it becomes `owner`, the tool call waits up to `LOCAL_BROWSER_MCP_CONNECT_GRACE_MS` for the extension `hello`.
 - Concurrent tool calls in one server share one `acquiring` promise.
-- A `not the owner` reply means another requester released the port a moment ago. The requester treats it like "connect refused" and goes to the bind retries (D-041). Two servers that call tools at the same moment then do not get `PORT_IN_USE` (BP-13).
+- The owner closes the listener before it replies, so the port is free when the requester reads the reply.
+- A `not the owner` reply, HTTP 503 or 426, ECONNRESET during the upgrade, or a close 1000 with no reply mean that the holder released the port a moment ago, or is releasing it. The requester goes to the bind retries (D-043). Two servers that call tools at the same moment then do not get `PORT_IN_USE` (BP-13). A holder that is not a local-browser-mcp server ends in `PORT_IN_USE` after at most about 8 s (two rounds of release timeout plus bind window).
 - A release result with a wrong `serverProof` means the holder is not a local-browser-mcp server with this token: `PORT_IN_USE`.
 - An `owner` does not release the port on its own while it runs. It releases on `bridge.release`, on stdin close, or on `SIGTERM`/`SIGINT`.
 

@@ -64,7 +64,7 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 | `connected` | `ON` | `#1a7f37` (green) | `Connected to <sessionLabel> on port <p>` |
 | any other | `OFF` | `#cf222e` (red) | `Not connected: <last error or "waiting for server">` |
 
-- `boot()` reads settings. If a token is set, it connects.
+- `boot()` reads settings. If a token is set, it connects, unless the last verified close was 4003 (TSD-01 section 6). A cold wake from the alarm runs `boot()` first, so `boot()` follows the alarm rule.
 - Only one socket or connect attempt exists at a time. `connection.ts` gives each socket an id and ignores events from sockets that are no longer current. An alarm and a backoff timer that fire together cannot open two sockets, so the server never sends 4003 to the extension's own older socket.
 - If no token is set, the badge is `OFF` and the tooltip says "Paste the token in the popup".
 - The connection state and last error are mirrored to `chrome.storage.session`, so the popup can read them while the worker sleeps.
@@ -73,7 +73,8 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 ### 3.1 Keep-alive
 
 - `chrome.alarms.create("lbm-keepalive", { periodInMinutes: 0.5 })` at install and startup.
-- Alarm handler: if disconnected, connect now, unless the last close was 4003 (TSD-01 section 6). After 4002 the alarm retries, so a rebuilt server or extension reconnects without user action. If connected, do nothing.
+- Alarm handler: if disconnected, connect now, unless the last close was a 4003 from a verified socket (TSD-01 section 6, D-042). After 4002 the alarm retries, so a rebuilt server or extension reconnects without user action. If connected, do nothing.
+- The stop code (4002 or 4003) is stored in `chrome.storage.session`, so the rules hold after a worker restart. An accepted `hello`, a settings change, and the popup "Save and reconnect" button clear it.
 
 ## 4. Settings
 

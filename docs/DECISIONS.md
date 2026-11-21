@@ -47,7 +47,9 @@ Rules:
 | D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
 | D-039 | 2026-11-20 | Integer and tuple types in tool schemas | Proposed |
 | D-040 | 2026-11-20 | Mutual HMAC authentication, no raw token on the wire | Accepted |
-| D-041 | 2026-11-21 | Takeover race: "not the owner" reply and control idle limit | Accepted |
+| D-041 | 2026-11-21 | Takeover race: "not the owner" reply and control idle limit | Superseded by D-043 |
+| D-042 | 2026-11-21 | Close 4003 counts only from a verified server; stop-code triggers | Accepted |
+| D-043 | 2026-11-21 | Takeover race: transient release failures go to the bind retries | Accepted |
 
 ---
 
@@ -323,8 +325,31 @@ Rules:
 
 ## D-041: Takeover race: "not the owner" reply and control idle limit
 
+**Superseded by D-043.** A requester whose handshake was still in progress at the release failed with HTTP 503 or ECONNRESET, and the delay bound was 8 s, not 4 s.
+
+
 - **Decision:**
   - A server that has already released the port answers a later `bridge.release` with the application error `not the owner`. The requester then goes to the bind retries, as after "connect refused", and runs the second release round if it loses the bind race.
   - The server closes a control connection that sends nothing for 5 s.
 - **Alternatives:** Treat any reply that is not `released: true` as a failure (`PORT_IN_USE`); no idle limit on control connections.
 - **Reason:** When two servers call tools at the same moment, both send `bridge.release` to the owner. The second request reaches a server that no longer owns the port. Without the `not the owner` reply, the second server fails with `PORT_IN_USE`, which BP-13 forbids. A holder that is not a local-browser-mcp server and sends the same text only delays its `PORT_IN_USE` result by the bind window (about 4 s). The idle limit stops an authenticated peer that never sends a request from keeping a socket open.
+
+## D-042: Close 4003 counts only from a verified server; stop-code triggers
+
+- **Decision:**
+  - The extension obeys close 4003 (stop, store the stop code, no reconnect) only from a socket whose server passed the `serverProof` check. A 4003 from any other socket is a normal close with backoff.
+  - After a verified 4003, nothing reconnects except a settings change or the popup "Save and reconnect" button: not the alarm, not a worker start, not opening the popup.
+  - After 4002, the alarm, a worker start, and opening the popup retry.
+  - The stop code is stored in `chrome.storage.session`. An accepted `hello`, a settings change, and "Save and reconnect" clear it.
+- **Alternatives:** Obey 4003 from any socket; retry after 4002 from the alarm only.
+- **Reason:** A process without the token that holds the port could send 4003 and stop the extension for the whole browser session, even after a real server binds the port. A real server sends 4003 only to an older socket that completed a verified `hello`, so the condition costs nothing. A cold wake from the alarm runs `boot()` before the alarm handler, so a worker start must follow the alarm rule, or the 4002 retry never happens.
+
+## D-043: Takeover race: transient release failures go to the bind retries
+
+- **Decision:**
+  - The requester treats these results of `bridge.release` like "connect refused" and goes to the bind retries: the application error `not the owner`, HTTP 503 or 426 during the upgrade, ECONNRESET, and a close 1000 with no reply.
+  - A server that has already released the port answers `bridge.release` with `not the owner`.
+  - The server closes a control connection that sends nothing for 5 s.
+  - `requesterLabel` has at most 256 characters. The holder cuts it to 100 bytes before it logs it or builds the 4001 reason.
+- **Alternatives:** Only `not the owner` and "connect refused" go to the bind retries (D-041); the old owner keeps accepting control upgrades until in-flight handshakes finish.
+- **Reason:** When two servers call tools at the same moment, the second control handshake can still be in progress when the owner closes its listener. The `ws` library then answers HTTP 503, resets the connection, or closes the socket without a reply. All of these mean that the port is being freed. Without this rule, the second server fails with `PORT_IN_USE`, which BP-13 forbids. A holder that is not a local-browser-mcp server ends in `PORT_IN_USE` after at most about 8 s (two rounds of the 2 s release timeout and the 2 s bind window).
