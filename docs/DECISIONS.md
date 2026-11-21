@@ -76,6 +76,7 @@ Rules:
 | D-067 | 2026-11-21 | `find` role-only scoring only for role-only queries | Accepted |
 | D-068 | 2026-11-21 | `find` matching details | Accepted |
 | D-069 | 2026-11-21 | Store a neutralized copy of the reference extension's session instructions | Accepted |
+| D-070 | 2026-11-21 | Role and ARIA values from the page are cut and collapsed | Accepted |
 
 ---
 
@@ -551,3 +552,9 @@ Rules:
 - **Decision:** `docs/reference/agent-session-instructions.md` holds the session instructions that a comparable proprietary extension injects into the agent session. The product name is replaced with "the reference extension" and the MCP tool prefix with `mcp__<server>__`. The rest of the text is unchanged. The file is a record, like `docs/SPEC.md`.
 - **Alternatives:** Store the text verbatim with an exception to the clean-room rule. Store it outside the repository.
 - **Reason:** The product owner chose it on 2026-11-21. The text helps when the server instructions and tool descriptions are written. The clean-room rule (PRD G4) bans proprietary names, so the copy removes them. A copy outside the repository breaks the self-contained project rule.
+
+## D-070: Role and ARIA values from the page are cut and collapsed
+
+- **Decision:** The content script collapses whitespace in the role and in each printed `aria-*` attribute value, and cuts the role at 40 characters and an `aria-*` value at 20. TSD-05 section 4.3 states the rule.
+- **Alternatives:** Print only known tokens (`true`, `false`, `mixed`, digits) and drop other values.
+- **Reason:** The product owner chose the fix on 2026-11-21, after the M4 code review. `getRole` returns the first token of the `role` attribute after splitting on spaces only, so a role or an `aria-level` value with a newline let a page forge extra `[ref_N]` lines in `read_page`, `find`, and `form_input` output. Names, values, and hrefs already went through the same cut.
