@@ -37,8 +37,8 @@ Examples (standard tier, approximate until the unit test fixes them):
 | Viewport (CSS px) | Tokens at s = 1 | Result |
 |---|---|---|
 | 1280 × 800 | 46 × 29 = 1334 | s = 1 |
-| 1512 × 900 | 54 × 33 = 1782 | s ≈ 1.07 |
-| 1920 × 1080 | 69 × 39 = 2691 | s ≈ 1.32 |
+| 1512 × 900 | 54 × 33 = 1782 | s = 1.071 |
+| 1920 × 1080 | 69 × 39 = 2691 | s = 1.319 |
 
 ## 2. Mouse
 
