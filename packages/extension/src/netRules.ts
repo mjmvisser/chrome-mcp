@@ -1,8 +1,9 @@
-import { compilePatternRegex, matchesAllowlist } from "@local-browser-mcp/shared";
+import {
+  compilePatternRegex,
+  matchesAllowlist,
+  MAX_ALLOWLIST_PATTERNS,
+} from "@local-browser-mcp/shared";
 import { getSettings, type SettingsChange } from "./settings.js";
-
-/** Chrome allows 1000 regex rules. One rule is the block rule. */
-export const MAX_PATTERNS = 900;
 
 const BLOCK_RULE_ID = 1;
 const BLOCK_PAGE = "blocked.html";
@@ -36,7 +37,7 @@ async function computeRules(): Promise<chrome.declarativeNetRequest.Rule[]> {
     },
   ];
   for (const pattern of allowlist) {
-    if (rules.length > MAX_PATTERNS) break;
+    if (rules.length > MAX_ALLOWLIST_PATTERNS) break;
     const regexFilter = compilePatternRegex(pattern);
     if (regexFilter === null) continue;
     rules.push({

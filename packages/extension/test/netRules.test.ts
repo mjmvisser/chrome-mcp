@@ -4,9 +4,9 @@ import {
   handleNavigationError,
   handleRulesSettingsChange,
   handleTabGroupChanged,
-  MAX_PATTERNS,
   updateNetRules,
 } from "../src/netRules.js";
+import { MAX_ALLOWLIST_PATTERNS } from "@local-browser-mcp/shared";
 import { DEFAULT_SETTINGS, type Settings } from "../src/settings.js";
 
 type Rule = {
@@ -142,7 +142,7 @@ describe("network rules", () => {
       allowlist: ["http://bad", ...Array.from({ length: 1000 }, (_, i) => `h${i}.test`)],
     };
     await updateNetRules();
-    expect(installed).toHaveLength(MAX_PATTERNS + 1);
+    expect(installed).toHaveLength(MAX_ALLOWLIST_PATTERNS + 1);
   });
 
   it("updates the rules on a change to the mode or the allowlist only", async () => {
