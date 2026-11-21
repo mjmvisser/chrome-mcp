@@ -6,14 +6,14 @@ import {
   cssToScreenshotPoint,
   scaleFor,
   screenshotToCss,
-  tokens,
+  imageTokens,
 } from "../src/index.js";
 
 function fits(cssW: number, cssH: number, s: number, tier: ImageTier): boolean {
   const { maxEdge, maxTokens } = IMAGE_TIERS[tier];
   const w = Math.round(cssW / s);
   const h = Math.round(cssH / s);
-  return Math.max(w, h) <= maxEdge && tokens(w, h) <= maxTokens;
+  return Math.max(w, h) <= maxEdge && imageTokens(w, h) <= maxTokens;
 }
 
 const VIEWPORTS: [number, number][] = [
@@ -30,9 +30,9 @@ const EXPECTED: Record<ImageTier, number[]> = {
 
 describe("IN-5: scaleFor (TSD-06 section 1.1)", () => {
   it("counts one token for each started 28 px tile", () => {
-    expect(tokens(1280, 800)).toBe(46 * 29);
-    expect(tokens(28, 28)).toBe(1);
-    expect(tokens(29, 28)).toBe(2);
+    expect(imageTokens(1280, 800)).toBe(46 * 29);
+    expect(imageTokens(28, 28)).toBe(1);
+    expect(imageTokens(29, 28)).toBe(2);
   });
 
   for (const tier of ["standard", "high"] as const) {

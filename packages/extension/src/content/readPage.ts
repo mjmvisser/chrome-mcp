@@ -380,7 +380,7 @@ export function readPage(params: ReadPageParams): ReadPageResult {
     // The walk stops without `leave` calls, so `stack` holds the open ancestors.
     const open = stack.at(-1) ?? refRoot;
     if (!full && open) openRef = refFor(open);
-    more += Math.max(0, root.getElementsByTagName("*").length - walk.visited);
+    more += walk.remaining;
   }
   const truncated = full || walk.capped;
   if (truncated) {

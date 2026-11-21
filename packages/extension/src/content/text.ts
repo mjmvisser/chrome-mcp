@@ -72,7 +72,10 @@ const MORE_HINT = "use read_page or find for a part of the page";
 /** The fallback root: a clone of the first match, without navigation and other page chrome. */
 export function fallbackRoot(doc: Document): Element {
   const found = FALLBACK_ROOTS.map((s) => doc.querySelector(s)).find((el) => el !== null);
-  const root = (found ?? doc.documentElement).cloneNode(true) as Element;
+  // Import into an inert document: a clone in the live document can load a `video`, an `audio`,
+  // or an `img` again (B-065).
+  const inert = doc.implementation.createHTMLDocument("");
+  const root = inert.importNode(found ?? doc.documentElement, true);
   for (const el of root.querySelectorAll(FALLBACK_REMOVE)) el.remove();
   return root;
 }
@@ -99,12 +102,23 @@ export function toText(root: Node): string {
     item = false;
   };
 
-  const walk = (node: Node): void => {
+  // Iterative, so a page that nests many elements cannot overflow the stack (B-066). A function
+  // on the stack runs after the children of its element.
+  const stack: (Node | (() => void))[] = [root];
+  const pushChildren = (el: Element): void => {
+    for (let i = el.childNodes.length - 1; i >= 0; i--) stack.push(el.childNodes[i] as Node);
+  };
+  while (stack.length > 0) {
+    const node = stack.pop() as Node | (() => void);
+    if (typeof node === "function") {
+      node();
+      continue;
+    }
     if (node.nodeType === Node.TEXT_NODE) {
       line += (node.nodeValue ?? "").replace(/\s+/g, " ");
-      return;
+      continue;
     }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
     const el = node as Element;
     const heading = HEADING.exec(el.tagName);
     if (heading) {
@@ -120,19 +134,17 @@ export function toText(root: Node): string {
     } else if (el.tagName === "LI") {
       flush();
       item = true;
-      for (const child of el.childNodes) walk(child);
-      flush();
+      stack.push(flush);
+      pushChildren(el);
     } else if (BLOCKS.has(el.tagName)) {
       flush();
-      for (const child of el.childNodes) walk(child);
-      flush();
+      stack.push(flush);
+      pushChildren(el);
     } else {
       if (el.tagName === "TD" || el.tagName === "TH") line += " ";
-      for (const child of el.childNodes) walk(child);
+      pushChildren(el);
     }
-  };
-
-  walk(root);
+  }
   flush();
   return blocks
     .map((b, i) => (i === 0 ? b.text : `${b.item && blocks[i - 1]?.item ? "\n" : "\n\n"}${b.text}`))

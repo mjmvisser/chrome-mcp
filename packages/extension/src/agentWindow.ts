@@ -111,7 +111,9 @@ function changePopupTabIds(change: (ids: number[]) => number[]): Promise<boolean
 /** TSD-04 section 5.2: a tab in the MCP group, or a popup tab stored from the opener rule. */
 export async function isMcpTab(tabId: number): Promise<boolean> {
   if ((await popupTabIds()).includes(tabId)) return true;
-  const { groupId } = await chrome.storage.session.get("groupId");
+  const stored = (await chrome.storage.session.get("groupId")).groupId as number | undefined;
+  // After an extension reload `storage.session` is empty: find the agent group again (B-028).
+  const groupId = stored ?? (await findAgent())?.groupId;
   if (groupId === undefined) return false;
   try {
     return (await chrome.tabs.get(tabId)).groupId === groupId;

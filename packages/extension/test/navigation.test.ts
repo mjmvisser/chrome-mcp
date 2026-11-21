@@ -19,6 +19,7 @@ interface FakeTab {
   url?: string;
   title?: string;
   status?: string;
+  pendingUrl?: string;
 }
 
 type Listener = (details: never) => void;
@@ -33,6 +34,7 @@ class FakeEvent {
 }
 
 const EVENT_NAMES = [
+  "onBeforeNavigate",
   "onCommitted",
   "onDOMContentLoaded",
   "onCompleted",
@@ -103,10 +105,16 @@ const params = (over: Partial<Parameters<typeof tabsNavigate>[0]> = {}) => ({
   ...over,
 });
 
+/** Fire the start and the commit of a main-frame load. */
+function commit(d: { tabId: number; frameId: number; url: string }): void {
+  events.onBeforeNavigate.fire(d);
+  events.onCommitted.fire(d);
+}
+
 /** Fire the events of a normal load of `url` in tab 1. */
 function load(tabId = 1, url = "http://localhost:3000/a"): void {
   const d = { tabId, frameId: 0, url };
-  events.onCommitted.fire(d);
+  commit(d);
   events.onDOMContentLoaded.fire(d);
   events.onCompleted.fire(d);
 }
@@ -162,7 +170,7 @@ describe("tabs.navigate", () => {
   it("domcontentloaded resolves on onDOMContentLoaded, before onCompleted", async () => {
     onNavigate = () => {
       const d = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
-      events.onCommitted.fire(d);
+      commit(d);
       events.onDOMContentLoaded.fire(d);
     };
     const result = await tabsNavigate(params({ waitUntil: "domcontentloaded" }));
@@ -172,7 +180,7 @@ describe("tabs.navigate", () => {
   it("load ignores onDOMContentLoaded and sub-frame events", async () => {
     onNavigate = () => {
       const d = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
-      events.onCommitted.fire(d);
+      commit(d);
       events.onDOMContentLoaded.fire(d);
       events.onCompleted.fire({ ...d, frameId: 3 });
       events.onCompleted.fire({ ...d, tabId: 2 });
@@ -180,6 +188,55 @@ describe("tabs.navigate", () => {
     };
     const result = await tabsNavigate(params());
     expect(result.waited).toBe("load");
+  });
+
+  it("B-027: a load that started before the call and commits after it does not count", async () => {
+    vi.useFakeTimers();
+    onNavigate = () => {
+      // The load from `tabs.create` commits and completes. This call's own load has not started.
+      const old = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
+      events.onCommitted.fire(old);
+      events.onCompleted.fire(old);
+    };
+    const pending = tabsNavigate(params({ timeoutMs: 1000 }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await pending).waited).toBe("timeout");
+  });
+
+  it("B-027: a tab that already loads the target URL is not navigated again", async () => {
+    tabs[0]!.status = "loading";
+    tabs[0]!.pendingUrl = "http://localhost:3000/b";
+    const pending = tabsNavigate(params({ url: "http://localhost:3000/b" }));
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    load(1, "http://localhost:3000/b");
+    expect((await pending).waited).toBe("load");
+    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("B-027: a rejected tabs.update to the pending URL waits for the load in flight", async () => {
+    let calls = 0;
+    chromeMock.tabs.get.mockImplementation((id: number) => {
+      calls += 1;
+      const tab = tabs.find((t) => t.id === id) as FakeTab;
+      // The pending URL shows only after `tabs.update` rejected.
+      return Promise.resolve(calls > 2 ? { ...tab, pendingUrl: "http://localhost:3000/b" } : tab);
+    });
+    chromeMock.tabs.update.mockImplementation(() => {
+      queueMicrotask(() => setTimeout(() => load(1, "http://localhost:3000/b"), 0));
+      return Promise.reject(new Error("Navigation rejected."));
+    });
+    const result = await tabsNavigate(params({ url: "http://localhost:3000/b" }));
+    expect(result.waited).toBe("load");
+  });
+
+  it("B-027: a rejected tabs.update without a pending URL fails", async () => {
+    chromeMock.tabs.update.mockImplementation(() =>
+      Promise.reject(new Error("Navigation rejected.")),
+    );
+    await expect(tabsNavigate(params({ url: "http://localhost:3000/b" }))).rejects.toThrow(
+      "Navigation rejected.",
+    );
   });
 
   it("stale rule: an onCompleted before this call's onCommitted does not count", async () => {
@@ -333,7 +390,7 @@ describe("tabs.navigate", () => {
   it("onHistoryStateUpdated after onCommitted does not end a load wait", async () => {
     onNavigate = () => {
       const d = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
-      events.onCommitted.fire(d);
+      commit(d);
       events.onHistoryStateUpdated.fire(d);
       events.onReferenceFragmentUpdated.fire(d);
       setTimeout(() => {
@@ -524,7 +581,7 @@ describe("D-050: history keywords check the URL", () => {
     tabs[0]!.title = "Secret title";
     onHistory("back", () => {
       const d = { tabId: 1, frameId: 0, url: EXAMPLE };
-      events.onCommitted.fire(d);
+      commit(d);
       events.onDOMContentLoaded.fire(d);
       events.onCompleted.fire(d);
     });
@@ -541,7 +598,7 @@ describe("D-050: history keywords check the URL", () => {
 
   it("forward to a restricted committed URL: RESTRICTED_URL, no block page", async () => {
     onHistory("forward", () => {
-      events.onCommitted.fire({ tabId: 1, frameId: 0, url: "chrome://settings/" });
+      commit({ tabId: 1, frameId: 0, url: "chrome://settings/" });
     });
     await expect(tabsNavigate(params({ url: "forward" }))).rejects.toMatchObject({
       code: "RESTRICTED_URL",

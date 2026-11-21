@@ -54,6 +54,14 @@ describe("fallbackRoot", () => {
     expect(document.querySelector("main nav")).not.toBeNull();
   });
 
+  it("B-065: the clone belongs to an inert document, not the live document", () => {
+    document.body.innerHTML = `<main><video src="/v.mp4"></video><img src="/i.png"><p>Text</p></main>`;
+    const root = fallbackRoot(document);
+    expect(root.ownerDocument).not.toBe(document);
+    expect(root.querySelector("video")).not.toBeNull();
+    expect(document.querySelector("main video")).not.toBeNull();
+  });
+
   it("takes [role=main], then article, then body", () => {
     document.body.innerHTML = `<p>B</p><article>A</article><div role="main">R</div>`;
     expect(toText(fallbackRoot(document))).toBe("R");

@@ -94,7 +94,7 @@ Other keys: `shortcuts: Shortcut[]`.
 
 At each worker start, before any other storage call, the worker calls `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`. Content scripts then cannot read the token (D-058).
 
-`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan`, `connection: { state, lastError, sessionLabel, serverVersion }`.
+`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan`, `connection: { state, lastError, sessionLabel, serverVersion }`, `imageTier` (from the `hello` result, TSD-01 section 2).
 
 A change to `port` or `token` closes the socket and reconnects at once. A change to the allowlist updates the network rules.
 
@@ -116,6 +116,8 @@ A tab is an MCP tab if one of these is true:
 
 - It is in the MCP group.
 - Its `openerTabId` is an MCP tab. In a normal window, the extension adds it to the group (`chrome.tabs.onCreated`). In a popup window, it stores the id in `popupTabIds`.
+
+The check for the MCP group reads `groupId` from `storage.session`. If `groupId` is missing (after an extension reload), the check runs the search of section 5.1, step 2, which never creates a window. A tab that is still in the MCP group is therefore an MCP tab with no call to `tabs_context_mcp` first.
 
 `chrome.tabs.onRemoved` removes ids from `popupTabIds`. Every change to the MCP tab set updates the network rules (6.3).
 
@@ -236,6 +238,8 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 - `reload` checks the current URL with gate steps 3 and 4 before it reloads. For `back` and `forward`, the main-frame `onCommitted` URL is checked with steps 3 and 4. On failure the call returns `DOMAIN_NOT_ALLOWED` or `RESTRICTED_URL` without the page's URL or title, and in `allowlist` mode the tab goes to `blocked.html?host=<host>` (D-050).
 - A request that waited in the per-tab queue gets only the rest of its time: the wait for the page uses `timeoutMs` minus the time in the queue. A request whose deadline passed in the queue fails with `TIMEOUT` and does not run (D-051).
 - Only events after this call's own `webNavigation.onCommitted` count. An `onCompleted` from an earlier load is ignored.
+- A load that started before the call (for example `tabs.create` with a `url`) can commit after the listeners exist. `onCommitted` counts only after the main-frame `onBeforeNavigate` of this call.
+- If the tab already loads the target URL (`pendingUrl` equals it), the extension does not call `chrome.tabs.update`. Chrome rejects that call with `Navigation rejected.` The load in flight is the load of this call. If `chrome.tabs.update` rejects with that text and the tab then shows the target as `pendingUrl`, the extension treats the call the same way. Else the call fails with `INTERNAL`.
 - `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT` maps to `DOMAIN_NOT_ALLOWED`. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
 - A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
 - `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.

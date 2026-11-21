@@ -69,6 +69,15 @@ async function currentTab(tabId: number): Promise<chrome.tabs.Tab> {
   }
 }
 
+function sameUrl(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return a === b;
+  }
+}
+
 /**
  * Check a URL that a history step committed (D-050). On failure, send an allowlist failure to
  * the block page, so the page stops at the first point where its URL is known.
@@ -124,7 +133,10 @@ export async function tabsNavigate(
   }
   // Only a replaced MCP tab joins the MCP tab set. With "Allow any tab" a user tab stays out.
   const wasMcpTab = await isMcpTab(tabId);
-  // Events count only after the main-frame `onCommitted` of this call.
+  // Events count only after the main-frame `onCommitted` of this call. A load that started
+  // before this call (for example from `tabs.create` with a `url`) can commit after the listeners
+  // exist, so `onCommitted` counts only after the `onBeforeNavigate` of this call (B-027).
+  let began = false;
   let committed = false;
 
   const cleanups: (() => void)[] = [];
@@ -153,8 +165,11 @@ export async function tabsNavigate(
 
   try {
     // Register before the navigation call, so no event falls between the two.
+    listen(chrome.webNavigation.onBeforeNavigate, (d) => {
+      if (own(d)) began = true;
+    });
     listen(chrome.webNavigation.onCommitted, (d) => {
-      if (!own(d)) return;
+      if (!own(d) || !began) return;
       committed = true;
       if (!isHistory) return;
       const tabForCheck = tabId;
@@ -224,7 +239,22 @@ export async function tabsNavigate(
     const timer = setTimeout(() => finish({ waited: "timeout" }), waitMs);
     cleanups.push(() => clearTimeout(timer));
 
-    await startNavigation(tabId, target);
+    // The tab may already load `target` (for example from `tabs.create` with a `url`). Chrome
+    // rejects a second `tabs.update` to the pending URL with "Navigation rejected." (B-027).
+    // Then the load in flight is this call's load: wait for it.
+    const pendingFor = async (): Promise<boolean> =>
+      !isKeyword && sameUrl((await currentTab(tabId)).pendingUrl, target);
+    if (await pendingFor()) {
+      began = true;
+    } else {
+      try {
+        await startNavigation(tabId, target);
+      } catch (err) {
+        if (!(err instanceof Error) || !/Navigation rejected/.test(err.message)) throw err;
+        if (!(await pendingFor())) throw err;
+        began = true;
+      }
+    }
     const result = await outcome;
     if ("fail" in result) throw result.fail;
 

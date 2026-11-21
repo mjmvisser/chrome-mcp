@@ -87,12 +87,8 @@ for (const newBuild of [true, false]) {
       }, tabId);
       expect(orphan).toContain("Receiving end does not exist");
 
-      // The reload clears `storage.session`. `tabs_context_mcp` adopts the agent window again
-      // (TSD-04 section 5.1, step 2).
-      const context = await harness.callTool("tabs_context_mcp");
-      expect(context.isError, context.text).toBe(false);
-      expect(context.text).toContain(String(tabId));
-
+      // The reload clears `storage.session`. The first gated call finds the group again
+      // (TSD-04 section 5.2).
       // The tool call injects the new build and gets a reply.
       const after = await harness.callTool("find", { tabId, query: "email field" });
       expect(after.isError, after.text).toBe(false);

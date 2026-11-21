@@ -324,6 +324,21 @@ describe("MCP tab set", () => {
     expect(await isMcpTab(500)).toBe(true);
   });
 
+  it("B-028: finds the group again when storage.session is empty (extension reload)", async () => {
+    const { tab, groupId } = await tabsCreate({});
+    for (const key of Object.keys(session)) delete session[key];
+    expect(await isMcpTab(tab.tabId)).toBe(true);
+    expect(session.groupId).toBe(groupId);
+  });
+
+  it("B-028: a tab outside the group is not an MCP tab when storage.session is empty", async () => {
+    await ensureAgent();
+    windows.set(1, { id: 1, type: "normal" });
+    tabs.push({ id: 900, windowId: 1, groupId: -1, active: true });
+    for (const key of Object.keys(session)) delete session[key];
+    expect(await isMcpTab(900)).toBe(false);
+  });
+
   it("ignores a tab whose opener is not an MCP tab", async () => {
     await ensureAgent();
     windows.set(1, { id: 1, type: "normal" });

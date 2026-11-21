@@ -17,12 +17,12 @@ const TIERS = {
   standard: { maxEdge: 1568, maxTokens: 1568 },
   high:     { maxEdge: 2576, maxTokens: 4784 },
 };
-const tokens = (w: number, h: number) => Math.ceil(w / 28) * Math.ceil(h / 28);
+const imageTokens = (w: number, h: number) => Math.ceil(w / 28) * Math.ceil(h / 28);
 
 function scaleFor(cssW: number, cssH: number, tier: Tier): number {
   // smallest s >= 1 with round(cssW/s), round(cssH/s) inside both limits
   let s = Math.max(1, Math.max(cssW, cssH) / tier.maxEdge);
-  // binary search on s in [s, s * 4] until tokens(...) <= maxTokens; precision 0.001
+  // binary search on s in [s, s * 4] until imageTokens(...) <= maxTokens; precision 0.001
 }
 ```
 

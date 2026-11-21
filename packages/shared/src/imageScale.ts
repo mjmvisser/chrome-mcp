@@ -7,7 +7,7 @@ export const IMAGE_TIERS = {
 } as const satisfies Record<ImageTier, { maxEdge: number; maxTokens: number }>;
 
 /** Image tokens of a `w` × `h` image: one token for each started 28 × 28 px tile. */
-export function tokens(w: number, h: number): number {
+export function imageTokens(w: number, h: number): number {
   return Math.ceil(w / 28) * Math.ceil(h / 28);
 }
 
@@ -15,7 +15,7 @@ function fits(cssW: number, cssH: number, s: number, tier: ImageTier): boolean {
   const { maxEdge, maxTokens } = IMAGE_TIERS[tier];
   const w = Math.round(cssW / s);
   const h = Math.round(cssH / s);
-  return Math.max(w, h) <= maxEdge && tokens(w, h) <= maxTokens;
+  return Math.max(w, h) <= maxEdge && imageTokens(w, h) <= maxTokens;
 }
 
 /**

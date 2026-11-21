@@ -110,6 +110,19 @@ test("NV-3: a page that calls replaceState while it loads still waits for load",
   expect(result.text).toContain("(load,");
 });
 
+test("NV-7: navigate to the URL the tab already shows loads the page", async ({ harness }) => {
+  const url = harness.fixtureUrl("index.html");
+  const created = await harness.callTool("tabs_create_mcp", { url });
+  const match = /^Created tabId (\d+) /.exec(created.text);
+  expect(match, created.text).not.toBeNull();
+  const tabId = Number(match?.[1]);
+  const again = await harness.callTool("navigate", { tabId, url });
+  expect(again.isError, again.text).toBe(false);
+  expect(again.text).toContain(`Navigated to ${url} "Fixture Index"`);
+  const twice = await harness.callTool("navigate", { tabId, url });
+  expect(twice.isError, twice.text).toBe(false);
+});
+
 test("NV-4: javascript: and data: URLs give INVALID_ARGUMENT", async ({ harness }) => {
   const tabId = await newTab(harness);
   for (const url of ["javascript:alert(1)", "data:text/html,<h1>x</h1>"]) {

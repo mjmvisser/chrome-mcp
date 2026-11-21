@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REF_PATTERN } from "./methods.js";
 
 /** Tool names in the order of TSD-02 section 2. */
 export const TOOL_NAMES = [
@@ -35,7 +36,6 @@ export interface ToolDefinition {
 
 const tabId = z.number().int().describe("Tab id from tabs_context_mcp or tabs_create_mcp.");
 const point = z.array(z.number()).length(2);
-const REF_PATTERN = /^ref_[1-9][0-9]*$/;
 const ref = z
   .string()
   .regex(REF_PATTERN)

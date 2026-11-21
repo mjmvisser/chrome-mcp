@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** The shape of a ref: `ref_` and a positive integer (TSD-05 section 3). */
+export const REF_PATTERN = /^ref_[1-9][0-9]*$/;
+
 export const ImageTierSchema = z.enum(["standard", "high"]);
 export type ImageTier = z.infer<typeof ImageTierSchema>;
 
@@ -100,10 +103,7 @@ export const PageReadParamsSchema = z.object({
   tabId: z.number().int(),
   filter: z.enum(["interactive", "all"]).default("interactive"),
   depth: z.number().int().min(1).max(100).default(30),
-  refId: z
-    .string()
-    .regex(/^ref_[1-9][0-9]*$/)
-    .optional(),
+  refId: z.string().regex(REF_PATTERN).optional(),
   maxChars: z.number().int().min(1000).max(80000).default(40000),
 });
 export type PageReadParams = z.infer<typeof PageReadParamsSchema>;
@@ -128,7 +128,7 @@ export type PageFindParams = z.infer<typeof PageFindParamsSchema>;
 export const PageFindResultSchema = z.object({
   matches: z.array(
     z.object({
-      ref: z.string().regex(/^ref_[1-9][0-9]*$/),
+      ref: z.string().regex(REF_PATTERN),
       role: z.string(),
       name: z.string(),
       box: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]),
@@ -177,7 +177,7 @@ export type FormInputValue = z.infer<typeof FormInputValueSchema>;
 
 export const PageFormInputParamsSchema = z.object({
   tabId: z.number().int(),
-  ref: z.string().regex(/^ref_[1-9][0-9]*$/),
+  ref: z.string().regex(REF_PATTERN),
   value: FormInputValueSchema,
 });
 export type PageFormInputParams = z.infer<typeof PageFormInputParamsSchema>;

@@ -53,13 +53,13 @@ function resolve(ref: string): Element // REF_NOT_FOUND if unknown, collected, o
   - `visibility: hidden` or `collapse`: skip the element's own line, but walk its children, because a child can set `visibility: visible`.
   - Otherwise the element is visible if `el.checkVisibility({ checkVisibilityCSS: true })` is true and its box has a non-zero size.
 - **File inputs:** most file inputs are visually hidden, often inside a hidden wrapper. After the walk, a separate `querySelectorAll('input[type=file]')` pass (including open shadow roots) adds every file input that the walk did not emit. Each one is listed under the root with the `hidden` flag.
-- Stop at 20000 visited elements. Mark the output truncated.
+- Stop at 20000 walked elements. An element that the walk skips (`script`, `style`, `display: none`, `aria-hidden`, `inert`, and their subtrees) does not count. Mark the output truncated. The walk is iterative, so a deeply nested page cannot overflow the stack. After the cap, the walk goes on without output. It counts the elements that it would walk, including those in open shadow roots. The `<n>` of the truncation marker adds this count.
 
 ### 4.2 Inclusion
 
 | Category | Rule | In `interactive` | In `all` |
 |---|---|---|---|
-| Interactive | `a[href]`, `button`, `input` (not `type=hidden`), `select`, `textarea`, `summary`, `[contenteditable=true]`, `[tabindex]` ≥ 0, interactive ARIA roles (`button`, `link`, `checkbox`, `radio`, `switch`, `tab`, `menuitem`, `menuitemcheckbox`, `menuitemradio`, `option`, `combobox`, `textbox`, `searchbox`, `slider`, `spinbutton`, `treeitem`), `[onclick]`, `cursor: pointer` when the parent's cursor is not `pointer` | yes | yes |
+| Interactive | `a[href]`, `button`, `input` (not `type=hidden`), `select`, `textarea`, `summary`, `[contenteditable]` with the value `""`, `true`, or `plaintext-only`, `[tabindex]` ≥ 0, interactive ARIA roles (`button`, `link`, `checkbox`, `radio`, `switch`, `tab`, `menuitem`, `menuitemcheckbox`, `menuitemradio`, `option`, `combobox`, `textbox`, `searchbox`, `slider`, `spinbutton`, `treeitem`), `[onclick]`, `cursor: pointer` when the parent's cursor is not `pointer` | yes | yes |
 | Structure | Landmarks (`main`, `nav`, `header`/`banner`, `footer`/`contentinfo`, `aside`, `form`, `search`, named `region`), `dialog`/`alertdialog`, headings | yes | yes |
 | Content | `img`/`role=img` with a name, `p`, `li`, `td`, `th`, `label`, `figcaption`, `blockquote`, `pre`, other elements with direct text of 2 or more characters | no | yes |
 
@@ -153,7 +153,7 @@ Output name: the accessible name (max 100 characters). If it is empty, the direc
 ## 6. `get_page_text`
 
 1. `const clone = document.cloneNode(true)`, then `new Readability(clone, { charThreshold: 500 }).parse()`.
-2. If the result is `null` or has less than 200 characters of text, use the fallback: root = first of `main`, `[role=main]`, `article`, `body`. Clone it, then remove `nav`, `header`, `footer`, `aside`, `script`, `style`, `noscript`, `svg`, `[aria-hidden=true]`, `[role=navigation]`, `[role=banner]`, `[role=contentinfo]`, `[role=complementary]`.
+2. If the result is `null` or has less than 200 characters of text, use the fallback: root = first of `main`, `[role=main]`, `article`, `body`. Import a deep copy of it into `document.implementation.createHTMLDocument()`, so a `video`, an `audio`, or an `img` in the copy does not load again. Then remove `nav`, `header`, `footer`, `aside`, `script`, `style`, `noscript`, `svg`, `[aria-hidden=true]`, `[role=navigation]`, `[role=banner]`, `[role=contentinfo]`, `[role=complementary]`.
 3. Convert to text. Parse Readability's HTML with `DOMParser` (it does not run scripts):
    - `h1`-`h6`: `#` × level, a space, the text.
    - `li`: `- ` prefix.
@@ -161,6 +161,8 @@ Output name: the accessible name (max 100 characters). If it is empty, the direc
    - Block elements: separate with a blank line.
    - Collapse other whitespace runs to one space.
 4. Apply `max_chars`.
+
+The conversion to text is iterative, so a deeply nested page cannot overflow the stack.
 
 ## 7. `form_input`
 

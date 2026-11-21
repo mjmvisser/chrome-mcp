@@ -16,6 +16,8 @@ export interface WalkHooks {
 export interface WalkResult {
   /** Number of elements passed to `enter`. */
   visited: number;
+  /** Elements after the cap that the walk would also visit. Zero when it did not stop. */
+  remaining: number;
   /** True if the walk stopped at `maxElements`. */
   capped: boolean;
 }
@@ -37,51 +39,65 @@ function childrenOf(el: Element): Element[] {
  * Walk the descendants of `root` depth-first (not `root` itself). Skips the subtree of
  * `display: none`, `aria-hidden="true"`, and `inert` elements. Walks the children of other
  * elements that have no visible box (`display: contents`, `visibility: hidden`, zero size).
- * Stops after `maxElements` visited elements.
+ * Stops after `maxElements` walked elements. The walk is iterative, so a deep tree cannot
+ * overflow the stack (B-066). After the cap it only counts the elements that it would visit.
  */
 export function walkVisible(root: Element, hooks: WalkHooks, maxElements: number): WalkResult {
   let visited = 0;
+  let remaining = 0;
   let capped = false;
 
-  const visit = (el: Element): void => {
-    if (SKIP_TAGS.has(el.localName)) return;
-    if (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) return;
-    if (visited >= maxElements) {
-      capped = true;
-      return;
+  interface Frame {
+    /** The element whose children this frame holds. `null` for the root. */
+    el: Element | null;
+    children: Element[];
+    next: number;
+  }
+  const stack: Frame[] = [{ el: null, children: childrenOf(root), next: 0 }];
+
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1] as Frame;
+    if (frame.next >= frame.children.length) {
+      stack.pop();
+      if (frame.el && !capped) hooks.leave?.(frame.el);
+      continue;
     }
-    visited++;
+    const el = frame.children[frame.next++] as Element;
+    if (SKIP_TAGS.has(el.localName)) continue;
+    if (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) continue;
     let box: DOMRect | null = null;
     // `getComputedStyle` only when `checkVisibility` says no: it tells `display: none` from the rest.
     if (el.checkVisibility({ checkVisibilityCSS: true })) {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) box = rect;
     } else if (getComputedStyle(el).display === "none") {
-      return;
+      continue;
     }
-    hooks.enter(el, box);
-    for (const child of childrenOf(el)) {
-      visit(child);
-      if (capped) return;
-    }
-    hooks.leave?.(el);
-  };
-
-  for (const child of childrenOf(root)) {
-    visit(child);
-    if (capped) break;
+    // A `display: none` element and its subtree are not walked: they do not count (B-029).
+    if (!capped && visited >= maxElements) capped = true;
+    if (capped) remaining++;
+    else visited++;
+    if (!capped) hooks.enter(el, box);
+    stack.push({ el, children: childrenOf(el), next: 0 });
   }
-  return { visited, capped };
+  return { visited, remaining, capped };
 }
 
 /** All elements under `root` that match `selector`, including inside open shadow roots. */
 export function deepQueryAll(root: Element | ShadowRoot, selector: string): Element[] {
-  const found = [...root.querySelectorAll(selector)];
-  if (root instanceof Element && root.shadowRoot) {
-    found.push(...deepQueryAll(root.shadowRoot, selector));
-  }
-  for (const el of root.querySelectorAll("*")) {
-    if (el.shadowRoot) found.push(...deepQueryAll(el.shadowRoot, selector));
+  // A work list, so nested shadow roots cannot overflow the stack (B-066).
+  const found: Element[] = [];
+  const todo: (Element | ShadowRoot)[] = [root];
+  while (todo.length > 0) {
+    const scope = todo.pop() as Element | ShadowRoot;
+    found.push(...scope.querySelectorAll(selector));
+    const roots: ShadowRoot[] = [];
+    if (scope instanceof Element && scope.shadowRoot) roots.push(scope.shadowRoot);
+    for (const el of scope.querySelectorAll("*")) {
+      if (el.shadowRoot) roots.push(el.shadowRoot);
+    }
+    // Reverse, so the first shadow root is the next to pop: the order of a recursive search.
+    todo.push(...roots.reverse());
   }
   return found;
 }

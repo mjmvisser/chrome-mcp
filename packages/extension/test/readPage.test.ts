@@ -250,6 +250,21 @@ describe("read_page max_chars", () => {
     );
   });
 
+  it("B-029: the marker after the 20000-element cap counts only elements the walk would walk", () => {
+    const fill = "<span></span>".repeat(20000);
+    const host = document.createElement("div");
+    host.attachShadow({ mode: "open" }).innerHTML = "<span></span><span></span>";
+    document.body.innerHTML =
+      fill +
+      '<span></span><script></script><style></style><div style="display:none"><span></span></div>' +
+      '<div aria-hidden="true"><span></span></div>';
+    document.body.append(host);
+    const result = readPage({ filter: "all", depth: 30, maxChars: 40000, tier: "standard" });
+    expect(result.truncated).toBe(true);
+    // One span, then the host and its 2 shadow children. No script, style, or hidden subtree.
+    expect(result.text.split("\n").at(-1)).toMatch(/^\[truncated: 4 more elements; /);
+  });
+
   it("keeps the same output on a second call", () => {
     document.body.innerHTML = nav(200);
     const first = read({ maxChars: 1000 });
