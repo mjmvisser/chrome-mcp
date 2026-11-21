@@ -86,7 +86,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [ ] B-068 Cleanup: `cssToScreenshotPoint` and `screenshotToCss` in `shared/imageScale.ts` are used only by tests until M5; `shared/index.ts` re-exports the generic name `tokens`; the ref regex is written in `methods.ts` three times and in `tools.ts` once. Use one exported constant. Found in the M4 code review. (S)
 - [ ] B-050 `debugger.ts`: attach on the first gated call, detach, re-adoption by probe command, event routing. (M)
 - [ ] B-059 `dialogs.ts`: dialog state, `DIALOG_OPEN` gate, `dialog.handle`, file chooser interception (D-026). (M) Decide: does the `Dialog open` result set `isError`?
-- [ ] B-051 `shared/keys.ts` parser, key table with shifted text, macOS command table. (M) Decide: are `meta` and `cmd` the same modifier? Is an empty `text` valid for `key` and `type`?
+- [x] B-051 `shared/keys.ts` parser, key table with shifted text, macOS command table. (M) Decide: are `meta` and `cmd` the same modifier? Is an empty `text` valid for `key` and `type`? Decided in D-075 and D-076.
 - [ ] B-052 Mouse actions with ref targets and shadow-aware hit-test warnings. (M) Decide: is giving both `ref` and `coordinate` an error, or which one wins?
 - [ ] B-053 `type`, `key`, `scroll`, `scroll_to`, `wait`, `handle_dialog`. (M) Decide: the maximum of `duration` in the schema (TSD-02 clamps above 30).
 - [ ] B-054 `left_click_drag` with drag interception. (M)

@@ -47,7 +47,7 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 | `tools.ts` | Zod input schemas and descriptions for the 18 MCP tools. |
 | `errors.ts` | Error code enum and default hint text. |
 | `refs.ts` | `ref_N` format and parser. |
-| `keys.ts` | Key-combination parser and key definition table (TSD-06). |
+| `keys.ts` | Key-combination parser, key definition table, and macOS command table (TSD-06). |
 | `allowlist.ts` | Domain pattern matcher, and the compiler from patterns to `declarativeNetRequest` rules. |
 | `url.ts` | URL normalizer and scheme check for `navigate` and `tabs_create_mcp` (D-044). |
 | `imageScale.ts` | Screenshot scale function for the image tiers (D-025). |

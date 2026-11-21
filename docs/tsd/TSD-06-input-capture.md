@@ -67,7 +67,12 @@ CDP `Input.dispatchMouseEvent` with `x`, `y` in CSS px. Modifier bitmask: Alt 1,
 - Key aliases: `Return` → Enter, `Esc` → Escape, `Del` → Delete, `Up`/`Down`/`Left`/`Right` → `Arrow*`, `PgUp`/`PgDn` → `PageUp`/`PageDown`.
 - Each key maps to `{ key, code, windowsVirtualKeyCode, text?, shiftText? }`. The table covers letters, digits, US punctuation, `F1`-`F12`, navigation keys, editing keys, and `Space`. `shiftText` gives the US shifted character (`1` → `!`, `/` → `?`), and `key` takes that value when Shift is held.
 - `text` is set for every key that produces input: printable characters, `Space` (`" "`), and `Enter` and `NumpadEnter` (`"\r"`). Chrome needs `text: "\r"` on Enter to submit a form or insert a newline.
-- An unknown key returns `INVALID_ARGUMENT` with the closest known name.
+- `plus` maps to `{ key: "+", code: "Equal", windowsVirtualKeyCode: 187, text: "+" }`. It does not add Shift.
+- A modifier name as the last part is the key itself, for example `ctrl+shift` presses the Shift key with Control held.
+- Modifier names, modifier aliases, named keys, and key aliases match without case (`enter`, `CMD`). Single-character keys match with case: `A` and `!` are unknown keys.
+- The parser ignores extra spaces between combos. A modifier that occurs two times counts one time.
+- An unknown key returns `INVALID_ARGUMENT` with the closest known name. The closest name of a shifted character is `shift+<key>`, for example `!` gives `shift+1`. An unknown modifier and an empty part (`ctrl+`) also return `INVALID_ARGUMENT`.
+- Exports: `parseKeys(text)` returns `{ ok: true, combos }` or `{ ok: false, message }`. Each `KeyCombo` has `modifiers` in text order, `mask` (Alt 1, Control 2, Meta 4, Shift 8), `def`, and the `key` and `text` values with Shift applied. `MODIFIER_KEYS` gives the key definitions of the modifier keys. `macCommandsFor(combo)` returns the section 3.3 `commands`, or `undefined`.
 
 ### 3.2 Dispatch
 
