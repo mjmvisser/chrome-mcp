@@ -1,0 +1,204 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CAPTURE_INTERVAL_MS,
+  captureScreenshot,
+  captureZoom,
+  dataUrlToBlob,
+  enqueueCapture,
+  resetCaptureQueueForTests,
+} from "../src/capture.js";
+
+beforeEach(() => {
+  resetCaptureQueueForTests();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("capture throttle (TSD-06 section 5.3)", () => {
+  it("keeps 550 ms between captures, in FIFO order", async () => {
+    vi.useFakeTimers({ now: 10_000 });
+    const at: [string, number][] = [];
+    const capture = (name: string): Promise<void> =>
+      enqueueCapture(async (throttle) => {
+        await throttle();
+        at.push([name, Date.now()]);
+      });
+    const all = Promise.all([capture("a"), capture("b"), capture("c")]);
+    await vi.advanceTimersByTimeAsync(2 * CAPTURE_INTERVAL_MS);
+    await all;
+    expect(at).toEqual([
+      ["a", 10_000],
+      ["b", 10_550],
+      ["c", 11_100],
+    ]);
+  });
+
+  it("does not wait when the last capture was 550 ms or more ago", async () => {
+    vi.useFakeTimers({ now: 0 });
+    await enqueueCapture((throttle) => throttle());
+    await vi.advanceTimersByTimeAsync(600);
+    const start = Date.now();
+    await enqueueCapture((throttle) => throttle());
+    expect(Date.now()).toBe(start);
+  });
+
+  it("a failed task does not stop the queue", async () => {
+    const failed = enqueueCapture(() => Promise.reject(new Error("x")));
+    const next = enqueueCapture(() => Promise.resolve(5));
+    await expect(failed).rejects.toThrow("x");
+    await expect(next).resolves.toBe(5);
+  });
+});
+
+describe("dataUrlToBlob", () => {
+  it("decodes the base64 bytes and keeps the type", async () => {
+    const blob = dataUrlToBlob("data:image/png;base64,QUJD");
+    expect(blob.type).toBe("image/png");
+    expect(await blob.text()).toBe("ABC");
+  });
+});
+
+interface Fake {
+  tab: { id: number; windowId: number; active: boolean; width: number; height: number };
+  windowState: string;
+  zoom: number;
+  bitmap: { width: number; height: number };
+  draws: unknown[][];
+  canvasSize: number[][];
+}
+
+function stubChrome(fake: Fake): void {
+  vi.stubGlobal("chrome", {
+    tabs: {
+      get: vi.fn(() => Promise.resolve({ ...fake.tab })),
+      update: vi.fn(() => {
+        fake.tab.active = true;
+        return Promise.resolve();
+      }),
+      getZoom: vi.fn(() => Promise.resolve(fake.zoom)),
+      captureVisibleTab: vi.fn(() => Promise.resolve("data:image/jpeg;base64,QUJD")),
+    },
+    windows: { get: vi.fn(() => Promise.resolve({ state: fake.windowState })) },
+    storage: { session: { get: vi.fn(() => Promise.resolve({ imageTier: "standard" })) } },
+  });
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(() => Promise.resolve({ ...fake.bitmap, close: () => undefined })),
+  );
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class {
+      constructor(width: number, height: number) {
+        fake.canvasSize.push([width, height]);
+      }
+      getContext(): unknown {
+        return { drawImage: (...args: unknown[]) => fake.draws.push(args.slice(1)) };
+      }
+      convertToBlob(): Promise<Blob> {
+        return Promise.resolve(new Blob(["img"]));
+      }
+    },
+  );
+}
+
+function makeFake(overrides: Partial<Fake> = {}): Fake {
+  return {
+    tab: { id: 7, windowId: 3, active: true, width: 1280, height: 800 },
+    windowState: "normal",
+    zoom: 1,
+    bitmap: { width: 2560, height: 1600 },
+    draws: [],
+    canvasSize: [],
+    ...overrides,
+  };
+}
+
+describe("capture.screenshot (TSD-06 section 5.1)", () => {
+  it("activates an inactive tab, then captures its window at the viewport size", async () => {
+    const fake = makeFake({ tab: { id: 7, windowId: 3, active: false, width: 1280, height: 800 } });
+    stubChrome(fake);
+    const result = await captureScreenshot({
+      tabId: 7,
+      format: "jpeg",
+      quality: 80,
+      tier: "standard",
+    });
+    expect(chrome.tabs.update).toHaveBeenCalledWith(7, { active: true });
+    expect(chrome.tabs.captureVisibleTab).toHaveBeenCalledWith(3, { format: "jpeg", quality: 80 });
+    expect(result).toMatchObject({ width: 1280, height: 800, scale: 1, mimeType: "image/jpeg" });
+    expect(result.base64).toBe(btoa("img"));
+  });
+
+  it("divides the tab size by the page zoom and scales to the tier", async () => {
+    const fake = makeFake({ tab: { id: 7, windowId: 3, active: true, width: 2400, height: 1350 } });
+    fake.zoom = 1.25;
+    stubChrome(fake);
+    const result = await captureScreenshot({
+      tabId: 7,
+      format: "png",
+      quality: 80,
+      tier: "standard",
+    });
+    // 2400 x 1350 at zoom 1.25 is 1920 x 1080 CSS px: s = 1.319 (TSD-06 section 1.1).
+    expect(result).toMatchObject({ width: 1456, height: 819, scale: 1.319 });
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("uses maxEdge instead of the tier", async () => {
+    stubChrome(makeFake({ tab: { id: 7, windowId: 3, active: true, width: 1920, height: 1080 } }));
+    const result = await captureScreenshot({
+      tabId: 7,
+      format: "jpeg",
+      quality: 60,
+      maxEdge: 1280,
+    });
+    expect(result).toMatchObject({ width: 1280, height: 720, scale: 1.5 });
+  });
+
+  it("a minimized window gives WINDOW_MINIMIZED and no capture", async () => {
+    stubChrome(makeFake({ windowState: "minimized" }));
+    await expect(
+      captureScreenshot({ tabId: 7, format: "jpeg", quality: 80, tier: "standard" }),
+    ).rejects.toMatchObject({ code: "WINDOW_MINIMIZED" });
+    expect(chrome.tabs.captureVisibleTab).not.toHaveBeenCalled();
+  });
+});
+
+describe("capture.zoom (TSD-06 section 5.2)", () => {
+  it("crops region x s x r in device px and keeps the device resolution", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    const result = await captureZoom({
+      tabId: 7,
+      region: [100, 50, 200, 100],
+      format: "jpeg",
+      quality: 80,
+    });
+    expect(fake.draws[0]).toEqual([200, 100, 200, 100, 0, 0, 200, 100]);
+    expect(result).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it("scales a large crop down to the tier limits", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    const result = await captureZoom({
+      tabId: 7,
+      region: [0, 0, 1280, 800],
+      format: "jpeg",
+      quality: 80,
+    });
+    // 2560 x 1600 device px does not fit the standard tier.
+    expect(result.width).toBeLessThan(2560);
+    expect(Math.max(result.width, result.height)).toBeLessThanOrEqual(1568);
+  });
+
+  it("D-080: a region outside the viewport is INVALID_ARGUMENT", async () => {
+    stubChrome(makeFake());
+    await expect(
+      captureZoom({ tabId: 7, region: [0, 0, 1281, 10], format: "jpeg", quality: 80 }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+});

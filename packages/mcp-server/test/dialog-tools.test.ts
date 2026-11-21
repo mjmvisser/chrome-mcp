@@ -95,11 +95,4 @@ describe("computer handle_dialog (TSD-06 section 7)", () => {
     );
     expect(text(result)).toBe('Dialog prompt "Name?" dismissed');
   });
-
-  it("other actions are not implemented yet", async () => {
-    const { ctx, request } = ctxWith({});
-    const result = await dispatch("computer", { tabId: 3, action: "screenshot" }, ctx);
-    expect(text(result)).toMatch(/^INTERNAL: not implemented/);
-    expect(request).not.toHaveBeenCalled();
-  });
 });

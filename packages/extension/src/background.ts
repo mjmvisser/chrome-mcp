@@ -1,4 +1,6 @@
 import {
+  CaptureScreenshotParamsSchema,
+  CaptureZoomParamsSchema,
   DialogHandleParamsSchema,
   InputDragParamsSchema,
   InputKeyParamsSchema,
@@ -21,6 +23,7 @@ import {
   handleTabReplaced,
   tabsContext,
 } from "./agentWindow.js";
+import { captureScreenshot, captureZoom } from "./capture.js";
 import {
   connectUnlessReplaced,
   handleAlarm,
@@ -156,6 +159,18 @@ registerMethod("input.scrollTo", {
   gated: true,
   params: InputScrollToParamsSchema,
   handler: inputScrollTo,
+});
+
+// `capture.screenshot` skips the tab queue and works while a dialog is open (TSD-04 section 6).
+registerMethod("capture.screenshot", {
+  gated: true,
+  params: CaptureScreenshotParamsSchema,
+  handler: captureScreenshot,
+});
+registerMethod("capture.zoom", {
+  gated: true,
+  params: CaptureZoomParamsSchema,
+  handler: captureZoom,
 });
 
 // `dialog.handle` skips the tab queue and works while a dialog is open (D-034).

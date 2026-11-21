@@ -222,6 +222,7 @@ function makeCtx(overrides: {
       token: overrides.token ?? { ok: true, token: TOKEN },
       connectGraceMs: 50,
       dataDir: "/unused",
+      imageTier: "standard",
     },
     log: {
       error: (message) => logged.push(message),

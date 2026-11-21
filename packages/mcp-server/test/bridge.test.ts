@@ -428,7 +428,12 @@ describe("BridgeServer hello", () => {
         depth: 0,
         signal: new AbortController().signal,
         env: {
-          config: { token: { ok: true, token: TOKEN }, connectGraceMs: 1000, dataDir: "/unused" },
+          config: {
+            token: { ok: true, token: TOKEN },
+            connectGraceMs: 1000,
+            dataDir: "/unused",
+            imageTier: "standard",
+          },
           log: createLogger({ level: "error", write: () => {} }),
           bridge,
           ownership: { ensure: () => Promise.resolve() },

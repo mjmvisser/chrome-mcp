@@ -1,4 +1,6 @@
 import {
+  CaptureScreenshotResultSchema,
+  CaptureZoomResultSchema,
   DialogHandleResultSchema,
   InputDragResultSchema,
   InputKeyResultSchema,
@@ -12,8 +14,9 @@ import {
   type ToolArgs,
 } from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { screenshots } from "../media/screenshots.js";
 import type { DispatchContext, ToolHandler } from "./context.js";
-import { errorResult, textResult } from "./format.js";
+import { errorResult, imageResult, textResult } from "./format.js";
 
 /** `wait` longer than this is clamped (TSD-02 section 3.7, D-078). */
 export const MAX_WAIT_S = 30;
@@ -68,12 +71,48 @@ async function handleDialog(args: Args, ctx: DispatchContext): Promise<CallToolR
   );
 }
 
+/** `screenshot` (TSD-06 section 5.1): the image goes to the store and gets an `imageId`. */
+async function screenshot(args: Args, ctx: DispatchContext): Promise<CallToolResult> {
+  const tabId = args.tabId as number;
+  const raw = await request(ctx, "capture.screenshot", {
+    tabId,
+    format: args.format ?? "jpeg",
+    quality: args.quality ?? 80,
+    tier: ctx.env.config.imageTier,
+  });
+  const r = CaptureScreenshotResultSchema.parse(raw);
+  const imageId = screenshots.add({ tabId, ...r, createdAt: Date.now() });
+  return imageResult(
+    r.base64,
+    r.mimeType,
+    `imageId=${imageId} size=${r.width}x${r.height} scale=${r.scale}`,
+  );
+}
+
+/** `zoom` (TSD-06 section 5.2). The extension checks the region (D-080). */
+async function zoom(args: Args, ctx: DispatchContext): Promise<CallToolResult> {
+  const tabId = args.tabId as number;
+  const raw = await request(ctx, "capture.zoom", {
+    tabId,
+    region: args.region,
+    format: args.format ?? "jpeg",
+    quality: args.quality ?? 80,
+  });
+  const r = CaptureZoomResultSchema.parse(raw);
+  const imageId = screenshots.add({ tabId, ...r, scale: undefined, createdAt: Date.now() });
+  return imageResult(r.base64, r.mimeType, `imageId=${imageId} size=${r.width}x${r.height}`);
+}
+
 /**
  * `computer` (TSD-02 section 3.7). `dispatch` checked the cross-field rules: the fields that
- * each action needs are set. `screenshot` and `zoom` come with B-055 and B-056.
+ * each action needs are set. `format` and `quality` apply to `screenshot` and `zoom` only (D-079).
  */
 export const computer: ToolHandler<"computer"> = async (args, ctx) => {
   switch (args.action) {
+    case "screenshot":
+      return screenshot(args, ctx);
+    case "zoom":
+      return zoom(args, ctx);
     case "wait":
       return wait(args);
     case "handle_dialog":
@@ -129,7 +168,5 @@ export const computer: ToolHandler<"computer"> = async (args, ctx) => {
       const { rect } = InputScrollToResultSchema.parse(raw);
       return textResult(`scroll_to ${args.ref}: box ${point(rect)}`);
     }
-    default:
-      return errorResult("INTERNAL", "not implemented");
   }
 };

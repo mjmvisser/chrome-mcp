@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
+import { ScreenshotStore, screenshots } from "../src/media/screenshots.js";
 import { dispatch } from "../src/tools/dispatch.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
@@ -10,7 +11,12 @@ function ctxWith(result: unknown): { ctx: DispatchContext; request: ReturnType<t
     depth: 0,
     signal: new AbortController().signal,
     env: {
-      config: { token: { ok: true, token: TOKEN }, connectGraceMs: 50, dataDir: "/unused" },
+      config: {
+        token: { ok: true, token: TOKEN },
+        connectGraceMs: 50,
+        dataDir: "/unused",
+        imageTier: "standard",
+      },
       log: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
       bridge: { request, waitReady: vi.fn(() => Promise.resolve()) },
       ownership: { ensure: vi.fn(() => Promise.resolve()) },
@@ -199,5 +205,92 @@ describe("computer keyboard, scroll, and drag", () => {
     );
     expect(result.isError).toBeUndefined();
     expect(text(result)).toMatch(/^Dialog open: confirm "Sure\?"/);
+  });
+});
+
+describe("computer screenshot and zoom", () => {
+  const image = { base64: "QUJD", mimeType: "image/jpeg", width: 1280, height: 800 };
+
+  it("screenshot sends the tier, returns the image, and stores it under an imageId", async () => {
+    const { ctx, request } = ctxWith({ ...image, scale: 1 });
+    const result = await dispatch("computer", { tabId: 3, action: "screenshot" }, ctx);
+    expect(request).toHaveBeenCalledWith(
+      "capture.screenshot",
+      { tabId: 3, format: "jpeg", quality: 80, tier: "standard" },
+      { timeoutMs: 10_000 },
+    );
+    const [img, meta] = result.content as [
+      { type: string; data: string; mimeType: string },
+      { text: string },
+    ];
+    expect(img).toEqual({ type: "image", data: "QUJD", mimeType: "image/jpeg" });
+    const id = /^imageId=(img_\d+) size=1280x800 scale=1$/.exec(meta.text)?.[1];
+    expect(id, meta.text).toBeDefined();
+    expect(screenshots.get(id ?? "")).toMatchObject({ tabId: 3, base64: "QUJD", scale: 1 });
+  });
+
+  it("zoom sends the region, format, and quality", async () => {
+    const { ctx, request } = ctxWith({ ...image, width: 200, height: 100 });
+    const result = await dispatch(
+      "computer",
+      { tabId: 3, action: "zoom", region: [100, 50, 200, 100], format: "png", quality: 50 },
+      ctx,
+    );
+    expect(request).toHaveBeenCalledWith(
+      "capture.zoom",
+      { tabId: 3, region: [100, 50, 200, 100], format: "png", quality: 50 },
+      { timeoutMs: 10_000 },
+    );
+    expect((result.content as { text?: string }[])[1]?.text).toMatch(
+      /^imageId=img_\d+ size=200x100$/,
+    );
+  });
+
+  it("zoom without region is INVALID_ARGUMENT", async () => {
+    const { ctx, request } = ctxWith({});
+    const result = await dispatch("computer", { tabId: 3, action: "zoom" }, ctx);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^INVALID_ARGUMENT: /);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("D-079: format and quality on a click are ignored", async () => {
+    const { ctx, request } = ctxWith({ x: 1, y: 2 });
+    const result = await dispatch(
+      "computer",
+      { tabId: 3, action: "left_click", coordinate: [1, 2], format: "png", quality: 5 },
+      ctx,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(request).toHaveBeenCalledWith(
+      "input.mouse",
+      { tabId: 3, action: "left_click", coordinate: [1, 2], modifiers: [] },
+      { timeoutMs: 10_000 },
+    );
+  });
+});
+
+describe("ScreenshotStore (TSD-03 section 4)", () => {
+  const entry = (tabId: number) => ({
+    tabId,
+    mimeType: "image/png",
+    base64: "",
+    width: 1,
+    height: 1,
+    scale: 1,
+    createdAt: 0,
+  });
+
+  it("gives increasing img_<n> ids and evicts the least recently used entry", () => {
+    const store = new ScreenshotStore(2);
+    const a = store.add(entry(1));
+    const b = store.add(entry(2));
+    expect([a, b]).toEqual(["img_1", "img_2"]);
+    store.get(a);
+    const c = store.add(entry(3));
+    expect(c).toBe("img_3");
+    expect(store.get(b)).toBeUndefined();
+    expect(store.get(a)?.tabId).toBe(1);
+    expect(store.get(c)?.tabId).toBe(3);
   });
 });

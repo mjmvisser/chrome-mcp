@@ -87,7 +87,7 @@ test("DL-3: navigate away from a beforeunload page returns the dialog; accepting
     .toContain(target);
 });
 
-test("DL-1: a click that opens confirm returns Dialog open; the gate fails form_input; accept gives true", async ({
+test("DL-1: a click that opens confirm returns Dialog open; screenshot works; the gate fails form_input; accept gives true", async ({
   harness,
 }) => {
   keepDialogsOpen(harness);
@@ -102,7 +102,10 @@ test("DL-1: a click that opens confirm returns Dialog open; the gate fails form_
   expect(clicked.text).toBe(
     'Dialog open: confirm "Confirm message"\nHint: Use `computer` `handle_dialog`.',
   );
-  // B-055 adds the screenshot check while the dialog is open.
+  const shot = await harness.callTool("computer", { tabId, action: "screenshot" });
+  expect(shot.isError, shot.text).toBe(false);
+  expect(shot.content[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+  expect((shot.content[1] as { text: string }).text).toMatch(/^imageId=img_\d+ size=\d+x\d+ /);
 
   const blocked = await harness.callTool("form_input", { tabId, ref: "ref_1", value: "x" });
   expect(blocked.isError).toBe(true);

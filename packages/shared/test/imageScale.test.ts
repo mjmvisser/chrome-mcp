@@ -7,6 +7,7 @@ import {
   scaleFor,
   screenshotToCss,
   imageTokens,
+  zoomRegionError,
 } from "../src/index.js";
 
 function fits(cssW: number, cssH: number, s: number, tier: ImageTier): boolean {
@@ -64,5 +65,32 @@ describe("coordinate conversion (TSD-06 section 1.1)", () => {
 
   it("converts screenshot px to CSS px by multiplying by s", () => {
     expect(screenshotToCss(50, 26, 2)).toEqual([100, 52]);
+  });
+});
+
+describe("zoomRegionError (D-080)", () => {
+  it("accepts an ordered region inside the viewport, edges included", () => {
+    expect(zoomRegionError([0, 0, 1280, 800], 1280, 800, 1)).toBeUndefined();
+    expect(zoomRegionError([100, 50, 200, 100], 1280, 800, 1)).toBeUndefined();
+  });
+
+  it.each([[[200, 50, 100, 100]], [[100, 100, 200, 50]], [[100, 50, 100, 100]]] as [
+    [number, number, number, number],
+  ][])("rejects the unordered region %j", (region) => {
+    expect(zoomRegionError(region, 1280, 800, 1)).toMatch(/needs x0 < x1 and y0 < y1/);
+  });
+
+  it.each([[[-1, 0, 10, 10]], [[0, -1, 10, 10]], [[0, 0, 1281, 10]], [[0, 0, 10, 801]]] as [
+    [number, number, number, number],
+  ][])("rejects %j outside 1280x800", (region) => {
+    expect(zoomRegionError(region, 1280, 800, 1)).toMatch(
+      /is outside the viewport \(1280x800 screenshot px\)/,
+    );
+  });
+
+  it("uses the viewport in screenshot px: 1920x1080 at s = 1.319 is 1456x819", () => {
+    const s = scaleFor(1920, 1080, "standard");
+    expect(zoomRegionError([0, 0, 1456, 819], 1920, 1080, s)).toBeUndefined();
+    expect(zoomRegionError([0, 0, 1457, 819], 1920, 1080, s)).toMatch(/1456x819/);
   });
 });

@@ -1,0 +1,168 @@
+import {
+  scaleFor,
+  zoomRegionError,
+  type CaptureScreenshotParams,
+  type CaptureScreenshotResult,
+  type CaptureZoomParams,
+  type CaptureZoomResult,
+} from "@local-chrome-mcp/shared";
+import { GateError } from "./permissions.js";
+import { storedTier } from "./pageRead.js";
+
+/** Time between two `captureVisibleTab` calls (TSD-06 section 5.3). Chrome allows 2 calls per second. */
+export const CAPTURE_INTERVAL_MS = 550;
+/** Wait for paint after the tab becomes active (TSD-06 section 5.1, step 2). */
+export const PAINT_WAIT_MS = 100;
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+let lastCaptureAt = Number.NEGATIVE_INFINITY;
+let queueTail: Promise<void> = Promise.resolve();
+
+/**
+ * Run `task` in the one global FIFO capture queue (TSD-06 section 5.3). `task` calls `throttle`
+ * just before `captureVisibleTab`: it waits until 550 ms have passed since the previous capture.
+ * Tab activation runs inside the queue too, so a later capture cannot activate another tab
+ * between the activation and the capture of this one.
+ */
+export function enqueueCapture<T>(task: (throttle: () => Promise<void>) => Promise<T>): Promise<T> {
+  const throttle = async (): Promise<void> => {
+    const wait = lastCaptureAt + CAPTURE_INTERVAL_MS - Date.now();
+    if (wait > 0) await delay(wait);
+    lastCaptureAt = Date.now();
+  };
+  const result = queueTail.then(() => task(throttle));
+  queueTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+/** Forget the time of the last capture. Tests call it between cases. */
+export function resetCaptureQueueForTests(): void {
+  lastCaptureAt = Number.NEGATIVE_INFINITY;
+  queueTail = Promise.resolve();
+}
+
+interface Captured {
+  bitmap: ImageBitmap;
+  /** The CSS viewport. */
+  cssW: number;
+  cssH: number;
+}
+
+/** Steps 2-7 of TSD-06 section 5.1. The router ran the permission gate (step 1). */
+function captureTab(tabId: number, format: "jpeg" | "png", quality: number): Promise<Captured> {
+  return enqueueCapture(async (throttle) => {
+    let tab = await chrome.tabs.get(tabId);
+    // The tab's own window: the agent window, a popup of an MCP tab, or with "Allow any tab"
+    // the user's window (as `resize_window`, TSD-02 section 3.11). The window is not focused.
+    if (!tab.active) {
+      await chrome.tabs.update(tabId, { active: true });
+      await delay(PAINT_WAIT_MS);
+    }
+    const win = await chrome.windows.get(tab.windowId);
+    if (win.state === "minimized") {
+      throw new GateError(
+        "WINDOW_MINIMIZED",
+        `The window ${tab.windowId} of tab ${tabId} is minimized, so it cannot be captured.`,
+      );
+    }
+    await throttle();
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format, quality });
+    // The tab size and the zoom come from the browser, not the renderer, so they work while a
+    // dialog blocks the page (step 6).
+    tab = await chrome.tabs.get(tabId);
+    const zoom = await chrome.tabs.getZoom(tabId);
+    const cssW = (tab.width ?? 0) / zoom;
+    const cssH = (tab.height ?? 0) / zoom;
+    const bitmap = await createImageBitmap(dataUrlToBlob(dataUrl));
+    return { bitmap, cssW, cssH };
+  });
+}
+
+/** Decode a base64 data URL with `atob`. The privacy lint bans `fetch` (step 7). */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(",");
+  const mimeType = /^data:([^;,]+)/.exec(dataUrl)?.[1] ?? "application/octet-stream";
+  const binary = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
+}
+
+function base64Of(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Draw the source rectangle of `bitmap` at `width` × `height` and encode it (step 9). */
+async function encode(
+  bitmap: ImageBitmap,
+  source: [number, number, number, number],
+  width: number,
+  height: number,
+  format: "jpeg" | "png",
+  quality: number,
+): Promise<{ base64: string; mimeType: string }> {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("OffscreenCanvas 2d context is not available");
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(bitmap, ...source, 0, 0, width, height);
+  const mimeType = `image/${format}`;
+  const blob = await canvas.convertToBlob({ type: mimeType, quality: quality / 100 });
+  return { base64: base64Of(new Uint8Array(await blob.arrayBuffer())), mimeType };
+}
+
+/** `capture.screenshot` (TSD-06 section 5.1). */
+export async function captureScreenshot(
+  params: CaptureScreenshotParams,
+): Promise<CaptureScreenshotResult> {
+  const { bitmap, cssW, cssH } = await captureTab(params.tabId, params.format, params.quality);
+  try {
+    const s =
+      params.maxEdge !== undefined
+        ? Math.max(1, Math.max(cssW, cssH) / params.maxEdge)
+        : scaleFor(cssW, cssH, params.tier ?? (await storedTier()));
+    const width = Math.round(cssW / s);
+    const height = Math.round(cssH / s);
+    const source: [number, number, number, number] = [0, 0, bitmap.width, bitmap.height];
+    const image = await encode(bitmap, source, width, height, params.format, params.quality);
+    return { ...image, width, height, scale: s };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** `capture.zoom` (TSD-06 section 5.2, D-080). */
+export async function captureZoom(params: CaptureZoomParams): Promise<CaptureZoomResult> {
+  const { bitmap, cssW, cssH } = await captureTab(params.tabId, params.format, params.quality);
+  try {
+    const tier = await storedTier();
+    const s = scaleFor(cssW, cssH, tier);
+    const error = zoomRegionError(params.region, cssW, cssH, s);
+    if (error !== undefined) throw new GateError("INVALID_ARGUMENT", error);
+    // Effective device ratio r: page zoom and the screen factor (TSD-06 section 1.1).
+    const r = bitmap.width / cssW;
+    const [x0, y0, x1, y1] = params.region;
+    const k = s * r;
+    const source: [number, number, number, number] = [x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k];
+    const cropW = Math.round(source[2]);
+    const cropH = Math.round(source[3]);
+    // Scale down, never up, until the crop fits the tier limits.
+    const fit = scaleFor(cropW, cropH, tier);
+    const width = Math.round(cropW / fit);
+    const height = Math.round(cropH / fit);
+    const image = await encode(bitmap, source, width, height, params.format, params.quality);
+    return { ...image, width, height };
+  } finally {
+    bitmap.close();
+  }
+}

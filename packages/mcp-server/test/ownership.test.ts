@@ -436,7 +436,12 @@ describe("ownership", () => {
           depth: 0,
           signal: new AbortController().signal,
           env: {
-            config: { token: { ok: true, token: TOKEN }, connectGraceMs: 2000, dataDir: "/unused" },
+            config: {
+              token: { ok: true, token: TOKEN },
+              connectGraceMs: 2000,
+              dataDir: "/unused",
+              imageTier: "standard",
+            },
             log: createLogger({ level: "error", write: () => {} }),
             bridge: server.bridge,
             ownership: server.ownership,
@@ -840,7 +845,12 @@ describe("state after a release", () => {
         depth: 0,
         signal: new AbortController().signal,
         env: {
-          config: { token: { ok: true, token: TOKEN }, connectGraceMs: 5000, dataDir: "/unused" },
+          config: {
+            token: { ok: true, token: TOKEN },
+            connectGraceMs: 5000,
+            dataDir: "/unused",
+            imageTier: "standard",
+          },
           log: createLogger({ level: "error", write: () => {} }),
           bridge: a.bridge,
           ownership: a.ownership,

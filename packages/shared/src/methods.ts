@@ -311,3 +311,50 @@ export const InputScrollToResultSchema = z.object({
   rect: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]),
 });
 export type InputScrollToResult = z.infer<typeof InputScrollToResultSchema>;
+
+/** `computer` screenshot and zoom image formats (TSD-02 section 3.7). */
+const ImageFormatSchema = z.enum(["jpeg", "png"]);
+
+/**
+ * `capture.screenshot` (TSD-06 section 5.1). Give exactly one of `tier` and `maxEdge`. The GIF
+ * recorder sends `maxEdge` for smaller frames, which are not used for coordinates.
+ */
+export const CaptureScreenshotParamsSchema = z
+  .object({
+    tabId: z.number().int(),
+    format: ImageFormatSchema.default("jpeg"),
+    quality: z.number().int().min(1).max(100).default(80),
+    tier: ImageTierSchema.optional(),
+    maxEdge: z.number().int().min(1).optional(),
+  })
+  .refine((p) => (p.tier === undefined) !== (p.maxEdge === undefined), {
+    message: "give exactly one of tier and maxEdge",
+  });
+export type CaptureScreenshotParams = z.infer<typeof CaptureScreenshotParamsSchema>;
+
+/** `base64` has no data URL prefix. `scale` is `s`, CSS px per image px. */
+export const CaptureScreenshotResultSchema = z.object({
+  base64: z.string(),
+  mimeType: z.string(),
+  width: z.number().int(),
+  height: z.number().int(),
+  scale: z.number(),
+});
+export type CaptureScreenshotResult = z.infer<typeof CaptureScreenshotResultSchema>;
+
+/** `capture.zoom` (TSD-06 section 5.2). `region` is `[x0, y0, x1, y1]` in screenshot px. */
+export const CaptureZoomParamsSchema = z.object({
+  tabId: z.number().int(),
+  region: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  format: ImageFormatSchema.default("jpeg"),
+  quality: z.number().int().min(1).max(100).default(80),
+});
+export type CaptureZoomParams = z.infer<typeof CaptureZoomParamsSchema>;
+
+export const CaptureZoomResultSchema = z.object({
+  base64: z.string(),
+  mimeType: z.string(),
+  width: z.number().int(),
+  height: z.number().int(),
+});
+export type CaptureZoomResult = z.infer<typeof CaptureZoomResultSchema>;

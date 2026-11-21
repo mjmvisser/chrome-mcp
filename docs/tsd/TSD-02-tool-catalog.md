@@ -184,7 +184,7 @@ Required fields per action:
 | Action | Required | Notes |
 |---|---|---|
 | `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. Works while a dialog is open. |
-| `zoom` | `region` | Captures the region at device resolution (2x on Retina), scaled down if needed to fit the image tier limits. |
+| `zoom` | `region` | Captures the region at device resolution (2x on Retina), scaled down if needed to fit the image tier limits. Returns an image plus `imageId=img_8 size=200x100`. The region must have `x0 < x1` and `y0 < y1` and be inside the viewport, else `INVALID_ARGUMENT` (D-080). |
 | `left_click`, `right_click`, `double_click`, `triple_click`, `hover` | `coordinate` or `ref`, not both (D-077) | `ref`: scroll into view, use the box center. Output names the element hit at that point. |
 | `left_click_drag` | `start_coordinate`, `coordinate` | Uses HTML5 drag-and-drop interception if the page starts a drag (TSD-06 section 4). |
 | `type` | `text` | Inserts text into the focused element (`Input.insertText`). An empty `text` returns `INVALID_ARGUMENT` (D-076). |

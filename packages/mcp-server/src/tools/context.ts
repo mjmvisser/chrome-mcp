@@ -10,7 +10,7 @@ export type BridgeLike = Pick<BridgeServer, "waitReady" | "request">;
 
 /** Process-wide state that the tool layer reads. `index.ts` fills the bridge fields when it starts the bridge. */
 export interface ToolEnv {
-  config: Pick<Config, "token" | "connectGraceMs" | "dataDir">;
+  config: Pick<Config, "token" | "connectGraceMs" | "dataDir" | "imageTier">;
   log: Logger;
   /** Undefined when the token is invalid. */
   bridge?: BridgeLike | undefined;

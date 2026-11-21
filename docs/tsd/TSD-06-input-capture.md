@@ -30,7 +30,7 @@ function scaleFor(cssW: number, cssH: number, tier: Tier): number {
 - `s` is a pure function of the viewport and the tier, so no per-tab state is stored. If the viewport changes between a screenshot and a click, the click uses the new scale, which matches what a new screenshot would show.
 - Agent to CSS: `(x × s, y × s)`. CSS to agent (boxes in `find`, `read_page` header): divide by `s` and round.
 - Effective device ratio `r = bitmap.width / innerWidth`. This includes page zoom and the Retina factor.
-- Re-check the limit values against the Claude vision documentation at M5 (B-055).
+- B-055 checked the limit values against the Claude vision documentation (<https://platform.claude.com/docs/en/build-with-claude/vision>). The page gives the same tiers: standard 1568 px and 1568 visual tokens, high resolution 2576 px and 4784 visual tokens, with tokens = ⌈width / 28⌉ × ⌈height / 28⌉.
 
 Examples (standard tier, values checked by test IN-5):
 
@@ -137,7 +137,7 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 ### 5.1 `capture.screenshot`
 
 1. Run the permission gate (TSD-04 section 6). Screenshots are allowed while a dialog is open.
-2. If the tab is not active in the agent window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint. The agent window is not focused or raised (D-024).
+2. If the tab is not active in its window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint. The window is not focused or raised (D-024). For an MCP tab this window is the agent window or a popup (D-030). With "Allow any tab" on, it can be a user window, as for `resize_window`.
 3. If the window is minimized, return `WINDOW_MINIMIZED`.
 4. Wait for the capture throttle (5.3).
 5. `chrome.tabs.captureVisibleTab(windowId, { format, quality })` gives a data URL in device px.
@@ -153,15 +153,15 @@ The bridge method also accepts `maxEdge` instead of `tier`. The GIF recorder use
 
 ### 5.2 `capture.zoom`
 
-1. Validate `region`: `x0 < x1`, `y0 < y1`, inside the viewport in screenshot px (viewport ÷ `s`).
-2. Capture as in 5.1 steps 1-7.
+1. Capture as in 5.1 steps 1-7. The router queues `capture.zoom` in the tab queue, so gate step 6 fails it with `DIALOG_OPEN` while a dialog is open.
+2. Validate `region` with the viewport of 5.1 step 6 (D-080): `x0 < x1`, `y0 < y1`, and inside the viewport in screenshot px (`round(viewport ÷ s)`). Else return `INVALID_ARGUMENT`. `shared/imageScale.ts` `zoomRegionError` does the check.
 3. Crop rectangle in device px = region × `s` × `r`.
 4. Output size = crop size, scaled down (never up) until it fits the tier limits (`scaleFor` on the crop size).
 5. Return the image.
 
 ### 5.3 Capture throttle
 
-Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (2). One global FIFO queue keeps 550 ms between calls. The open WebSocket keeps the worker alive while requests wait. Timers alone do not.
+Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (2). One global FIFO queue keeps 550 ms between calls. Steps 2-5 of 5.1 run in the queue, so a later capture cannot activate another tab before this capture. The open WebSocket keeps the worker alive while requests wait. Timers alone do not.
 
 ## 6. `javascript_tool` (D-012)
 
@@ -209,8 +209,8 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-3 | Click by ref on a button: fixture counter goes up by 1, and `event.isTrusted` is true | E2E |
 | IN-4 | `double_click` selects a word. `triple_click` selects a paragraph. `right_click` fires `contextmenu`. `hover` fires `mouseenter`. Modifier `shift` on click sets `event.shiftKey`. | E2E |
 | IN-5 | `scaleFor` table: 1280 × 800, 1512 × 900, 1920 × 1080, 3000 × 2000 for both tiers. Each result fits both limits. When `s > 1`, `s × 0.999` does not fit. | Unit |
-| IN-6 | Viewport 1920 × 1080: the screenshot size equals `scaleFor` output. A click at a known screenshot point hits the expected element. | E2E |
-| IN-7 | Chromium launched with `--force-device-scale-factor=2` and `viewport: null`: screenshot size equals the viewport CSS size (scale 1 at 1280 × 800). `zoom` on a 100 × 50 region returns 200 × 100. | E2E |
+| IN-6 | Viewport 1920 × 1080: the screenshot size equals `scaleFor` output. A click at a known screenshot point hits the expected element. Chromium runs with `--screen-info={3840x2160}` and `--silent-debugger-extension-api`, so the window can be that large and the debugger infobar does not change the viewport. | E2E |
+| IN-7 | Chromium launched with `--force-device-scale-factor=2` and `viewport: null`, and the IN-6 flags: screenshot size equals the viewport CSS size (scale 1 at 1280 × 800). `zoom` on a 100 × 50 region returns 200 × 100. | E2E |
 | IN-8 | `left_click_drag` on an HTML5 drag-and-drop fixture moves the item (`mode: dnd`). On a pointer-events slider, it moves the slider (`mode: mouse`). | E2E |
 | IN-9 | `type` with a newline into a `textarea` gives two lines | E2E |
 | IN-10 | `javascript_tool` on a page with CSP `script-src 'self'` returns `document.title` | E2E |

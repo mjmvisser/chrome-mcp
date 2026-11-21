@@ -61,3 +61,26 @@ export function cssToScreenshotBox(
 export function screenshotToCss(x: number, y: number, s: number): [number, number] {
   return [x * s, y * s];
 }
+
+/**
+ * The D-080 check of a zoom region `[x0, y0, x1, y1]` in screenshot px (TSD-06 section 5.2).
+ * The viewport in screenshot px is the screenshot size: `round(cssW / s)` × `round(cssH / s)`.
+ * Returns the error message, or undefined when the region is valid.
+ */
+export function zoomRegionError(
+  region: readonly [number, number, number, number],
+  cssW: number,
+  cssH: number,
+  s: number,
+): string | undefined {
+  const [x0, y0, x1, y1] = region;
+  if (!(x0 < x1 && y0 < y1)) {
+    return `The zoom region [${region.join(", ")}] needs x0 < x1 and y0 < y1.`;
+  }
+  const w = Math.round(cssW / s);
+  const h = Math.round(cssH / s);
+  if (x0 < 0 || y0 < 0 || x1 > w || y1 > h) {
+    return `The zoom region [${region.join(", ")}] is outside the viewport (${w}x${h} screenshot px).`;
+  }
+  return undefined;
+}
