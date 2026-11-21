@@ -94,6 +94,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [x] B-056 `zoom`. (S) Decide: validation of the zoom region (x0 < x1, y0 < y1, inside the viewport). Decided in D-080.
 - [ ] B-057 Tool `javascript_tool`. (M) Decide: is an empty `code` valid?
 - [ ] B-058 Tests IN-1 to IN-4, IN-6 to IN-20, DL-1 to DL-4, EX-4, EX-8, EX-10, EX-21, EX-22, CS-3, CS-14, MS-9. (L) B-050 and B-059 added the EX-8, EX-21, and EX-22 unit tests and the DL-3 E2E test. B-052 to B-054 added IN-3, IN-4, IN-8, IN-9, IN-15, IN-16, CS-3, CS-14, DL-2, DL-4, and the click part of EX-10 (E2E), IN-17 (unit), MS-9, and DL-1 without its screenshot check. B-055 and B-056 added IN-6, IN-7, IN-13, IN-19, IN-20, and the DL-1 screenshot check (E2E), and unit tests for the capture throttle, the screenshot and zoom pipeline, the screenshot store, and the zoom region check.
+- [ ] B-097 Wait for the debugging infobar after the first debugger attach (D-086), with a test. Found in M5 by B-055. (S)
 
 ## M6: Console, network, benchmark
 

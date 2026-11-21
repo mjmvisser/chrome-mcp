@@ -91,6 +91,10 @@ Rules:
 | D-082 | 2026-11-21 | Debugger attach for `tabs.navigate` does not fail the call | Proposed |
 | D-083 | 2026-11-21 | A dialog also resolves queued calls, and they do not run | Proposed |
 | D-084 | 2026-11-21 | A file chooser result is not an error | Proposed |
+| D-085 | 2026-11-21 | A screenshot activates the target tab in its own window | Accepted |
+| D-086 | 2026-11-21 | Wait for the debugging infobar after the first attach | Accepted |
+| D-087 | 2026-11-21 | A `javascript_tool` timeout cannot stop code after an `await` | Accepted |
+| D-088 | 2026-11-21 | `javascript_tool` output for objects names the class | Accepted |
 
 ---
 
@@ -656,3 +660,27 @@ Rules:
 - **Decision:** When a file chooser opens during a call, the result is `{ fileChooser: { note } }`, and the server returns the note without `isError` (B-059, TSD-03 section 3.3).
 - **Alternatives:** Return an error code with the note as the message.
 - **Reason:** The action ran, as for a dialog (D-074). The note tells the agent the next step: `upload_image`. The error model has no code for this event.
+
+## D-085: A screenshot activates the target tab in its own window
+
+- **Decision:** If the target tab of `screenshot` or `zoom` is not active, the extension activates it in the window that holds it. With "Allow any tab" on, this can be a user window. The window is not focused or raised. This extends D-024.
+- **Alternatives:** Return an error for an inactive tab outside the agent window.
+- **Reason:** The product owner chose it on 2026-11-21, during M5. `captureVisibleTab` captures only the active tab of a window. `resize_window` already acts on a user window in the same mode, and the user turned that mode on.
+
+## D-086: Wait for the debugging infobar after the first attach
+
+- **Decision:** After a debugger attach while no other tab has a debugger session, the extension waits until the tab height from `chrome.tabs.get` changes, for at most 1000 ms. Then the call continues.
+- **Alternatives:** Do nothing and check it manually; launch Chromium with `--silent-debugger-extension-api` (not possible for the Chrome of the user); a cap of 500 ms or 2000 ms.
+- **Reason:** The product owner chose it on 2026-11-21, during M5. In Chromium the infobar appears about 300 ms after the first attach and makes the viewport about 55 CSS px shorter. A screenshot taken before that has an old viewport size and can have an old scale. Trade-off: up to 1 s more on the first gated call of a debugging session. The cap is an estimate, about 3 times the measured delay.
+
+## D-087: A `javascript_tool` timeout cannot stop code after an `await`
+
+- **Decision:** The CDP `timeout` stops synchronous code. Code that runs after an `await` is not stopped: the call returns `TIMEOUT` with a hint to reload the tab with `navigate` `reload`. IN-18 tests the synchronous case.
+- **Alternatives:** Reload the tab automatically on a timeout; keep it open.
+- **Reason:** The product owner chose it on 2026-11-21, during M5. Chromium refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume }` from an extension ("not allowed for untrusted clients"). Verified in Chromium 1255 with Playwright 1.65.1. An automatic reload would lose page state, and it is not verified that a reload works on a busy page.
+
+## D-088: `javascript_tool` output for objects names the class
+
+- **Decision:** For an object result, the `type:` line is the CDP `className`, and the value is the CDP `description`. `document.body` gives `type: HTMLBodyElement` and then `body`.
+- **Alternatives:** The `type:` line is the CDP subtype (`node`), and the value is the class name only.
+- **Reason:** The product owner chose it on 2026-11-21, during M5. Chromium gives `description: "body"` and `className: "HTMLBodyElement"` for `document.body`, so the TSD example was wrong. The description keeps the id and class detail, for example `button#submit.primary`.
