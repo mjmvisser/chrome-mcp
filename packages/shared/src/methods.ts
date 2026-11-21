@@ -219,3 +219,95 @@ export const PageFormInputResultSchema = z.object({
   finalValue: z.union([z.string(), z.boolean(), z.array(z.string())]),
 });
 export type PageFormInputResult = z.infer<typeof PageFormInputResultSchema>;
+
+/** A point `[x, y]` in screenshot px. */
+const PointSchema = z.tuple([z.number(), z.number()]);
+
+/** `computer` `modifiers` (TSD-02 section 3.7). `meta` and `cmd` are the same (D-075). */
+export const MouseModifierSchema = z.enum(["shift", "ctrl", "alt", "meta", "cmd"]);
+export type MouseModifier = z.infer<typeof MouseModifierSchema>;
+
+/** `input.mouse` (TSD-06 section 2). The server sends exactly one of `coordinate` and `ref` (D-077). */
+export const InputMouseParamsSchema = z.object({
+  tabId: z.number().int(),
+  action: z.enum(["left_click", "right_click", "double_click", "triple_click", "hover"]),
+  coordinate: PointSchema.optional(),
+  ref: z.string().regex(REF_PATTERN).optional(),
+  modifiers: z.array(MouseModifierSchema).default([]),
+});
+export type InputMouseParams = z.infer<typeof InputMouseParamsSchema>;
+
+/**
+ * `x`, `y` is the point in screenshot px. `target` names the element hit at that point; it is
+ * absent when the hit test had no receiver (the click navigated). `warning` is set when a ref
+ * target is covered by another element.
+ */
+export const InputMouseResultSchema = z.object({
+  x: z.number().int(),
+  y: z.number().int(),
+  target: z.string().optional(),
+  warning: z.string().optional(),
+});
+export type InputMouseResult = z.infer<typeof InputMouseResultSchema>;
+
+/** `input.drag` (TSD-06 section 4.3). `from` and `to` are in screenshot px. */
+export const InputDragParamsSchema = z.object({
+  tabId: z.number().int(),
+  from: PointSchema,
+  to: PointSchema,
+  modifiers: z.array(MouseModifierSchema).default([]),
+});
+export type InputDragParams = z.infer<typeof InputDragParamsSchema>;
+
+export const InputDragResultSchema = z.object({ mode: z.enum(["mouse", "dnd"]) });
+export type InputDragResult = z.infer<typeof InputDragResultSchema>;
+
+/** `input.type` (TSD-06 section 3.4). */
+export const InputTypeParamsSchema = z.object({ tabId: z.number().int(), text: z.string().min(1) });
+export type InputTypeParams = z.infer<typeof InputTypeParamsSchema>;
+
+export const InputTypeResultSchema = z.object({ length: z.number().int() });
+export type InputTypeResult = z.infer<typeof InputTypeResultSchema>;
+
+/** `input.key` (TSD-06 section 3.2). `keys` is the `computer` `key` text. */
+export const InputKeyParamsSchema = z.object({
+  tabId: z.number().int(),
+  keys: z.string().min(1),
+  repeat: z.number().int().min(1).max(50).default(1),
+});
+export type InputKeyParams = z.infer<typeof InputKeyParamsSchema>;
+
+/** The combos as the text gives them, in order. Each one was pressed `repeat` times. */
+export const InputKeyResultSchema = z.object({ pressed: z.array(z.string()) });
+export type InputKeyResult = z.infer<typeof InputKeyResultSchema>;
+
+/** `input.scroll` (TSD-06 section 4.1). `coordinate` is in screenshot px. */
+export const InputScrollParamsSchema = z.object({
+  tabId: z.number().int(),
+  coordinate: PointSchema.optional(),
+  direction: z.enum(["up", "down", "left", "right"]),
+  amount: z.number().int().min(1).max(20).default(3),
+});
+export type InputScrollParams = z.infer<typeof InputScrollParamsSchema>;
+
+/** `x`, `y` is the wheel point in screenshot px. `scrollX`, `scrollY` are the page offsets in CSS px. */
+export const InputScrollResultSchema = z.object({
+  x: z.number().int(),
+  y: z.number().int(),
+  scrollX: z.number(),
+  scrollY: z.number(),
+});
+export type InputScrollResult = z.infer<typeof InputScrollResultSchema>;
+
+/** `input.scrollTo` (TSD-06 section 4.2). */
+export const InputScrollToParamsSchema = z.object({
+  tabId: z.number().int(),
+  ref: z.string().regex(REF_PATTERN),
+});
+export type InputScrollToParams = z.infer<typeof InputScrollToParamsSchema>;
+
+/** `rect` is `(x, y, width, height)` in screenshot px, after the scroll. */
+export const InputScrollToResultSchema = z.object({
+  rect: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]),
+});
+export type InputScrollToResult = z.infer<typeof InputScrollToResultSchema>;

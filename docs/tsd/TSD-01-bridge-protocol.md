@@ -128,11 +128,11 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `page.upload` | yes | `tabId`, `ref` or `coordinate`, `files[]` (`name`, `mimeType`, `base64`) | `target`, `fileCount` | 20 s |
 | `upload.path` | yes | `tabId`, `ref`, `path` (host path, CDP) | `target` | 10 s |
 | `js.evaluate` | yes | `tabId`, `code`, `timeoutMs` | `type`, `value`, `exception?` | `timeoutMs` + 2 s |
-| `input.mouse` | yes | `tabId`, `action`, `coordinate` or `ref`, `modifiers` | `x`, `y`, `target?` | 10 s |
+| `input.mouse` | yes | `tabId`, `action`, `coordinate` or `ref`, `modifiers` | `x`, `y`, `target?`, `warning?` | 10 s |
 | `input.drag` | yes | `tabId`, `from`, `to`, `modifiers` | `mode` (`mouse` or `dnd`) | 10 s |
 | `input.type` | yes | `tabId`, `text` | `length` | 15 s |
 | `input.key` | yes | `tabId`, `keys`, `repeat` | `pressed[]` | 10 s |
-| `input.scroll` | yes | `tabId`, `coordinate?`, `direction`, `amount` | `scrollX`, `scrollY` | 5 s |
+| `input.scroll` | yes | `tabId`, `coordinate?`, `direction`, `amount` | `x`, `y`, `scrollX`, `scrollY` | 5 s |
 | `input.scrollTo` | yes | `tabId`, `ref` | `rect` | 5 s |
 | `dialog.handle` | yes (allowed while a dialog is open) | `tabId`, `accept`, `text?` | `type`, `message` | 5 s |
 | `capture.screenshot` | yes (allowed while a dialog is open) | `tabId`, `format`, `quality`, `tier` or `maxEdge` | `base64`, `mimeType`, `width`, `height`, `scale` | 10 s |

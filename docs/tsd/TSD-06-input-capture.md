@@ -1,6 +1,6 @@
 # TSD-06: Input, capture, and JavaScript
 
-Parent: [SDD](../SDD.md) · Files: `packages/extension/src/background/{input,capture,js}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026
+Parent: [SDD](../SDD.md) · Files: `packages/extension/src/{input,capture,js}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026
 
 ## 1. Coordinate spaces and scale
 
@@ -53,8 +53,10 @@ CDP `Input.dispatchMouseEvent` with `x`, `y` in CSS px. Modifier bitmask: Alt 1,
 | `triple_click` | Press/release with clickCount 1, 2, 3 |
 
 - `buttons` is set on `mousePressed` (left 1, right 2) and is 0 on release.
-- Target by `ref`: `geom.resolveRef` scrolls the element into view if needed, then returns its center. After the click, `geom.hitTest` at the same point names the element. If the hit element is not the target or a descendant of it, the output adds `warning: covered by <description>`.
+- Target by `ref`: `geom.resolveRef` scrolls the element into view if needed, then returns its center. If the element has no visible box, or its center is outside the viewport after the scroll, return `ELEMENT_NOT_VISIBLE`.
+- After each action, `geom.hitTest` at the same point names the element. For a `ref` target: if the hit element is not the target or a descendant of it in the composed tree, the output adds `warning: covered by <description> [<ref>]`. If the hit test fails (the click navigated), the output omits the hit element.
 - Target by `coordinate`: convert to CSS px. If outside the viewport, return `INVALID_ARGUMENT`.
+- `ref` and `coordinate` together return `INVALID_ARGUMENT` (D-077).
 - If a dialog or file chooser opens during the sequence, the call resolves with that event (TSD-04 section 8).
 
 ## 3. Keyboard
@@ -76,9 +78,13 @@ CDP `Input.dispatchMouseEvent` with `x`, `y` in CSS px. Modifier bitmask: Alt 1,
 
 ### 3.2 Dispatch
 
-1. For each modifier in order: `rawKeyDown` with the modifier bitmask so far.
-2. Main key: `keyDown` with `text` (or `shiftText`) if the key table gives a text and neither Ctrl nor Meta is held; else `rawKeyDown` without text. Then `keyUp`.
-3. Release modifiers in reverse order with `keyUp`.
+1. For each modifier in order: `rawKeyDown` with the modifier bitmask so far. The bitmask includes the bit of this modifier.
+2. Main key: `keyDown` with `text` (or `shiftText`) if the key table gives a text and neither Ctrl nor Meta is held; else `rawKeyDown` without text. Then `keyUp`. If the main key is a modifier key, its `rawKeyDown` also includes its own bit.
+3. Release modifiers in reverse order with `keyUp`. The bitmask of each `keyUp` does not include the bit of the released modifier.
+
+Puppeteer sets the bits in the same way. Example for `shift+a`: `rawKeyDown Shift` (8), `keyDown A` (8, text `A`), `keyUp A` (8), `keyUp Shift` (0).
+
+`repeat` presses each combo that number of times, in the order of the text. For `cmd+a Backspace` with `repeat: 2`: `cmd+a`, `cmd+a`, `Backspace`, `Backspace`.
 
 ### 3.3 macOS editing commands
 
@@ -108,7 +114,8 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 
 - `Input.dispatchMouseEvent { type: "mouseWheel", x, y, deltaX, deltaY }`. One tick is 100 px. `down` gives positive `deltaY`. `right` gives positive `deltaX`.
 - The default point is the viewport center. The wheel scrolls the scrollable element under the point, so the agent can scroll inner panels.
-- After 150 ms, report `scrollX`/`scrollY` from `geom.viewport`.
+- After 150 ms, report `scrollX`/`scrollY` from `geom.viewport`. These values are page offsets in CSS px. The output says so.
+- A `coordinate` outside the viewport returns `INVALID_ARGUMENT`.
 
 ### 4.2 `scroll_to`
 
@@ -116,12 +123,14 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 
 ### 4.3 `left_click_drag`
 
-1. `Input.setInterceptDrags { enabled: true }`. Listen for `Input.dragIntercepted`.
+1. Convert both points to CSS px. A point outside the viewport returns `INVALID_ARGUMENT`. `Input.setInterceptDrags { enabled: true }`. Listen for `Input.dragIntercepted`.
 2. `mouseMoved` to the start. `mousePressed` (left).
 3. `mouseMoved` in 10 steps to the end, 16 ms apart.
 4. If `dragIntercepted` arrived: `Input.dispatchDragEvent` with `dragEnter`, `dragOver`, and `drop` at the end point with the intercepted `data`. Then `mouseReleased`. Result `mode: "dnd"`.
 5. Else `mouseReleased` at the end. Result `mode: "mouse"`.
-6. Always `Input.setInterceptDrags { enabled: false }`.
+6. Always `Input.setInterceptDrags { enabled: false }`, also when a step fails.
+
+`modifiers` sets the bitmask on all mouse and drag events. IN-8 checks both modes in Chromium.
 
 ## 5. Screenshots
 

@@ -83,7 +83,12 @@ describe("checkToolArgs", () => {
       ["left_click_drag", { coordinate: [1, 1] }, false],
       ["left_click_drag", { coordinate: [1, 1], start_coordinate: [0, 0] }, true],
       ["type", {}, false],
-      ["type", { text: "" }, true],
+      ["type", { text: "" }, false],
+      ["type", { text: "a" }, true],
+      ["key", { text: "" }, false],
+      ["key", { text: "Enter" }, true],
+      ["left_click", { ref: "ref_1", coordinate: [1, 1] }, false],
+      ["hover", { ref: "ref_1", coordinate: [1, 1] }, false],
       ["key", {}, false],
       ["scroll", {}, false],
       ["scroll", { scroll_direction: "down" }, true],
@@ -97,6 +102,10 @@ describe("checkToolArgs", () => {
       expect(result.ok, `${action} ${JSON.stringify(extra)}`).toBe(valid);
     }
     expect(message("computer", { action: "wait" })).toMatch(/duration/);
+    expect(
+      message("computer", { action: "left_click", ...base, ref: "ref_1", coordinate: [1, 1] }),
+    ).toMatch(/not both/);
+    expect(message("computer", { action: "type", ...base, text: "" })).toMatch(/not empty/);
   });
 
   it("requires exactly one upload_image source and one target", () => {

@@ -141,13 +141,14 @@ describe("MS-10 cross-field checks over MCP", () => {
 });
 
 describe("stub handlers over MCP", () => {
-  it("computer wait needs no token and no extension, and reaches the stub", async () => {
+  it("MS-9: computer wait works with no token and no extension", async () => {
     await withClient({ LOCAL_CHROME_MCP_TOKEN: "bad" }, async (client) => {
       const result = await client.callTool({
         name: "computer",
-        arguments: { action: "wait", duration: 0 },
+        arguments: { action: "wait", duration: 0.1 },
       });
-      expect(text(result)).toMatch(/^INTERNAL: not implemented\nHint: /);
+      expect(result.isError).not.toBe(true);
+      expect(text(result)).toBe("Waited 0.1 s");
     });
   });
 

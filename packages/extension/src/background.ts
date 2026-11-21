@@ -1,5 +1,11 @@
 import {
   DialogHandleParamsSchema,
+  InputDragParamsSchema,
+  InputKeyParamsSchema,
+  InputMouseParamsSchema,
+  InputScrollParamsSchema,
+  InputScrollToParamsSchema,
+  InputTypeParamsSchema,
   PageFindParamsSchema,
   PageReadParamsSchema,
   PageTextParamsSchema,
@@ -32,6 +38,7 @@ import {
   restoreAttached,
 } from "./debugger.js";
 import { dialogHandle, initDialogs } from "./dialogs.js";
+import { inputDrag, inputKey, inputMouse, inputScroll, inputScrollTo, inputType } from "./input.js";
 import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
@@ -135,6 +142,20 @@ registerMethod("page.formInput", {
   gated: true,
   params: PageFormInputParamsSchema,
   handler: (p) => sendToContent(p.tabId, "page.formInput", { ref: p.ref, value: p.value }),
+});
+registerMethod("input.mouse", { gated: true, params: InputMouseParamsSchema, handler: inputMouse });
+registerMethod("input.drag", { gated: true, params: InputDragParamsSchema, handler: inputDrag });
+registerMethod("input.type", { gated: true, params: InputTypeParamsSchema, handler: inputType });
+registerMethod("input.key", { gated: true, params: InputKeyParamsSchema, handler: inputKey });
+registerMethod("input.scroll", {
+  gated: true,
+  params: InputScrollParamsSchema,
+  handler: inputScroll,
+});
+registerMethod("input.scrollTo", {
+  gated: true,
+  params: InputScrollToParamsSchema,
+  handler: inputScrollTo,
 });
 
 // `dialog.handle` skips the tab queue and works while a dialog is open (D-034).

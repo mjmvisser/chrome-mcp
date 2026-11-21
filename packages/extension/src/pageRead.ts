@@ -13,7 +13,7 @@ import type { ReadPageParams } from "./content/readPage.js";
 import { sendToContent } from "./contentBridge.js";
 
 /** The image tier from the server `hello` (TSD-06 section 1.1). */
-async function storedTier(): Promise<ImageTier> {
+export async function storedTier(): Promise<ImageTier> {
   const stored = await chrome.storage.session.get("imageTier");
   return ImageTierSchema.catch("standard").parse(stored["imageTier"]);
 }

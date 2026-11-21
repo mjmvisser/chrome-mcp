@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test, type Harness } from "./harness.js";
+import { expect, refOf, test, type Harness } from "./harness.js";
 
 /** Open `url` in the agent window with `tabs_create_mcp`. Returns the tab id and the page. */
 async function openMcpTab(harness: Harness, url: string): Promise<{ tabId: number; page: Page }> {
@@ -204,4 +204,21 @@ test("a main-frame load of a blocked host in an MCP tab is blocked, an allowed h
   const allowedUrl = harness.fixtureUrl("page2.html", "allowed.test");
   await navigate(allowedUrl);
   await expect.poll(() => page.title()).toBe("Fixture Page 2");
+});
+
+test("EX-10: a click on a link to a blocked host leaves the tab on the block page; the next call gives DOMAIN_NOT_ALLOWED", async ({
+  harness,
+}) => {
+  const { tabId } = await openMcpTab(harness, harness.fixtureUrl("link-blocked.html"));
+  await expectRulesCover(harness, tabId);
+  const page = await harness.callTool("read_page", { tabId });
+  const ref = refOf(page.text, /link "Blocked host"/);
+  const clicked = await harness.callTool("computer", { tabId, action: "left_click", ref });
+  expect(clicked.isError, clicked.text).toBe(false);
+  await expect
+    .poll(() => harness.worker.evaluate((id) => chrome.tabs.get(id).then((t) => t.url), tabId))
+    .toContain("blocked.html?host=blocked.test");
+  const next = await harness.callTool("get_page_text", { tabId });
+  expect(next.isError).toBe(true);
+  expect(next.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
 });

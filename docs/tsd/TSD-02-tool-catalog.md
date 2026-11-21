@@ -185,16 +185,25 @@ Required fields per action:
 |---|---|---|
 | `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. Works while a dialog is open. |
 | `zoom` | `region` | Captures the region at device resolution (2x on Retina), scaled down if needed to fit the image tier limits. |
-| `left_click`, `right_click`, `double_click`, `triple_click`, `hover` | `coordinate` or `ref` | `ref`: scroll into view, use the box center. Output names the element hit at that point. |
+| `left_click`, `right_click`, `double_click`, `triple_click`, `hover` | `coordinate` or `ref`, not both (D-077) | `ref`: scroll into view, use the box center. Output names the element hit at that point. |
 | `left_click_drag` | `start_coordinate`, `coordinate` | Uses HTML5 drag-and-drop interception if the page starts a drag (TSD-06 section 4). |
-| `type` | `text` | Inserts text into the focused element (`Input.insertText`). |
+| `type` | `text` | Inserts text into the focused element (`Input.insertText`). An empty `text` returns `INVALID_ARGUMENT` (D-076). |
 | `key` | `text` | For example `"Enter"`, `"cmd+a Backspace"`, `"ctrl+shift+Tab"`. Each space-separated combo is pressed `repeat` times. |
 | `scroll` | `scroll_direction` | `coordinate` defaults to the viewport center. |
 | `scroll_to` | `ref` | `scrollIntoView({block: "center"})`. |
 | `wait` | `duration` | Values above 30 are clamped to 30. Runs in the server. Does not need the bridge. |
 | `handle_dialog` | `accept` | Answers the open dialog on the tab. `text` fills a `prompt`. Fails with `INVALID_ARGUMENT` if no dialog is open. |
 
-Text output examples: `left_click at (612,431) hit button "Continue" [ref_6]`; `key cmd+a x1, Backspace x1`.
+Text output examples:
+
+- `left_click at (612,431) hit button "Continue" [ref_6]`
+- `left_click at (612,431) hit div [ref_9]` and a second line `warning: covered by div [ref_9]`
+- `left_click_drag from (10,10) to (200,10) mode: dnd`
+- `type: inserted 12 characters`
+- `key cmd+a x1, Backspace x1`
+- `scroll down 3 at (640,400): scrollX=0 scrollY=300 (CSS px)`
+- `scroll_to ref_5: box (10,300,100,20)`
+- `Waited 30 s (clamped from 40 s)`
 
 ### 3.8 `form_input`
 

@@ -18,9 +18,9 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 | `page.formInput` | `form_input` | `{ description, finalValue }` |
 | `page.upload` | `upload_image` | `{ target, fileCount }` |
 | `geom.viewport` | capture, input | `{ innerWidth, innerHeight, devicePixelRatio, scrollX, scrollY }` |
-| `geom.resolveRef` | click/hover by ref | Scroll into view if needed, then `{ rect, center, description }` in CSS px |
-| `geom.hitTest` | after click | `{ description, ref, matchesTarget }` for the deepest element at `(x, y)`: call `document.elementFromPoint`, then repeat `shadowRoot.elementFromPoint` while the hit element has an open shadow root |
-| `geom.scrollToRef` | `scroll_to` | `{ rect }` |
+| `geom.resolveRef` | click/hover by ref | Scroll into view if needed, then `{ rect, center, description }` in CSS px. `ELEMENT_NOT_VISIBLE` if the element has no visible box or its center is outside the viewport after the scroll |
+| `geom.hitTest` | after click | `{ description, ref, matchesTarget }` for the deepest element at `(x, y)`: call `document.elementFromPoint`, then repeat `shadowRoot.elementFromPoint` while the hit element has an open shadow root. `matchesTarget` is true if the hit element is the optional target `ref` or below it in the composed tree (through shadow roots) |
+| `geom.scrollToRef` | `scroll_to` | `{ rect }`. `ELEMENT_NOT_VISIBLE` if the element has no visible box |
 
 The service worker converts between CSS px and screenshot px (TSD-06 section 1). The content script works in CSS px only.
 

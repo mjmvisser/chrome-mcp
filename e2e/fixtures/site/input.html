@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Input</title>
+    <style>
+      #covered-wrap {
+        position: relative;
+        display: inline-block;
+      }
+      #overlay {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.2);
+      }
+      #modal[hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Input</h1>
+    <p>
+      <button id="counter" type="button">Count</button>
+      <output id="count">0</output>
+      <output id="trusted">none</output>
+    </p>
+    <p id="words">alpha beta gamma</p>
+    <p id="second">Second paragraph here</p>
+    <p>
+      <button id="menu" type="button">Menu target</button>
+      <output id="menu-status">no contextmenu</output>
+    </p>
+    <p>
+      <button id="hover" type="button">Hover target</button>
+      <output id="hover-status">no mouseenter</output>
+    </p>
+    <p>
+      <button id="shift" type="button">Shift target</button>
+      <output id="shift-status">no click</output>
+    </p>
+    <p>
+      <span id="covered-wrap">
+        <button id="covered" type="button">Covered button</button>
+        <span id="overlay"></span>
+      </span>
+    </p>
+    <p><textarea id="notes" aria-label="Notes"></textarea></p>
+    <form id="form">
+      <input id="first" aria-label="First" />
+      <input id="next" aria-label="Next" />
+      <button type="submit">Send</button>
+    </form>
+    <output id="submitted">not submitted</output>
+    <p><button id="open-modal" type="button">Open modal</button></p>
+    <div id="modal" role="dialog" aria-label="Modal" hidden>
+      <button id="modal-ok" type="button">Modal button</button>
+    </div>
+    <p><input id="upload" type="file" aria-label="Upload" /></p>
+    <script>
+      const counter = document.getElementById("counter");
+      counter.addEventListener("click", (event) => {
+        const count = document.getElementById("count");
+        count.textContent = String(Number(count.textContent) + 1);
+        document.getElementById("trusted").textContent = `trusted: ${event.isTrusted}`;
+      });
+      document.getElementById("menu").addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        document.getElementById("menu-status").textContent = "contextmenu";
+      });
+      document.getElementById("hover").addEventListener("mouseenter", () => {
+        document.getElementById("hover-status").textContent = "mouseenter";
+      });
+      document.getElementById("shift").addEventListener("click", (event) => {
+        document.getElementById("shift-status").textContent = `shiftKey: ${event.shiftKey}`;
+      });
+      document.getElementById("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        document.getElementById("submitted").textContent =
+          `submitted ${document.getElementById("first").value}`;
+      });
+      const modal = document.getElementById("modal");
+      document.getElementById("open-modal").addEventListener("click", () => {
+        modal.hidden = false;
+        document.getElementById("modal-ok").focus();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") modal.hidden = true;
+      });
+    </script>
+  </body>
+</html>

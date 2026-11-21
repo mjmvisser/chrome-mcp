@@ -166,7 +166,7 @@ export const toolDefinitions = {
       `${COORDINATES} Screenshot text shows the scale. ` +
       "Required fields per action: " +
       "screenshot: none. zoom: region [x0, y0, x1, y1]. " +
-      "left_click, right_click, double_click, triple_click, hover: coordinate or ref. " +
+      "left_click, right_click, double_click, triple_click, hover: coordinate or ref, not both. " +
       "left_click_drag: start_coordinate and coordinate. " +
       "type: text. key: text (combos separated by spaces, for example cmd+a Backspace; repeat 1-50). " +
       "scroll: scroll_direction (coordinate optional, scroll_amount 1-20). scroll_to: ref. " +
@@ -420,6 +420,14 @@ const COMPUTER_REQUIRED: Record<string, readonly (readonly string[])[]> = {
   handle_dialog: [["accept"]],
 };
 
+const MOUSE_ACTIONS = new Set([
+  "left_click",
+  "right_click",
+  "double_click",
+  "triple_click",
+  "hover",
+]);
+
 function checkComputer(args: Record<string, unknown>): CheckResult {
   const action = String(args.action);
   if (action !== "wait" && !has(args, "tabId")) {
@@ -429,6 +437,14 @@ function checkComputer(args: Record<string, unknown>): CheckResult {
     if (!alternatives.some((key) => has(args, key))) {
       return fail(`computer action ${action} needs ${alternatives.join(" or ")}`);
     }
+  }
+  // The two targets can point at different elements (D-077).
+  if (MOUSE_ACTIONS.has(action) && has(args, "coordinate") && has(args, "ref")) {
+    return fail(`computer action ${action} needs coordinate or ref, not both`);
+  }
+  // An empty text is almost always an agent error (D-076).
+  if ((action === "type" || action === "key") && args.text === "") {
+    return fail(`computer action ${action} needs a text that is not empty`);
   }
   return { ok: true };
 }

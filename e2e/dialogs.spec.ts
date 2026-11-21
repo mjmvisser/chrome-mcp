@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, openMcpTab, test, type Harness } from "./harness.js";
+import { expect, openMcpTab, refOf, test, type Harness } from "./harness.js";
 
 /** The Playwright page of a fixture that an MCP tab shows. */
 function pageOf(harness: Harness, path: string): Page {
@@ -56,9 +56,14 @@ test("DL-3: navigate away from a beforeunload page returns the dialog; accepting
 }) => {
   keepDialogsOpen(harness);
   const tabId = await openMcpTab(harness, "beforeunload.html");
-  // Chrome shows a beforeunload dialog only after a user gesture. The click tools come in
-  // B-052, so Playwright gives the gesture here.
-  await pageOf(harness, "beforeunload.html").locator("#note").click();
+  // Chrome shows a beforeunload dialog only after a user gesture. A trusted click gives it.
+  const page = await harness.callTool("read_page", { tabId });
+  const clicked = await harness.callTool("computer", {
+    tabId,
+    action: "left_click",
+    ref: refOf(page.text, /textbox "Note"/),
+  });
+  expect(clicked.isError, clicked.text).toBe(false);
 
   const target = harness.fixtureUrl("page2.html");
   const navigated = await harness.callTool("navigate", { tabId, url: target });
@@ -80,4 +85,56 @@ test("DL-3: navigate away from a beforeunload page returns the dialog; accepting
   await expect
     .poll(async () => (await harness.callTool("tabs_context_mcp")).text, { timeout: 10_000 })
     .toContain(target);
+});
+
+test("DL-1: a click that opens confirm returns Dialog open; the gate fails form_input; accept gives true", async ({
+  harness,
+}) => {
+  keepDialogsOpen(harness);
+  const tabId = await openMcpTab(harness, "dialogs.html");
+  const page = await harness.callTool("read_page", { tabId });
+  const clicked = await harness.callTool("computer", {
+    tabId,
+    action: "left_click",
+    ref: refOf(page.text, /button "Confirm"/),
+  });
+  expect(clicked.isError, clicked.text).toBe(false);
+  expect(clicked.text).toBe(
+    'Dialog open: confirm "Confirm message"\nHint: Use `computer` `handle_dialog`.',
+  );
+  // B-055 adds the screenshot check while the dialog is open.
+
+  const blocked = await harness.callTool("form_input", { tabId, ref: "ref_1", value: "x" });
+  expect(blocked.isError).toBe(true);
+  expect(blocked.text).toMatch(/^DIALOG_OPEN: /);
+
+  const answered = await harness.callTool("computer", {
+    tabId,
+    action: "handle_dialog",
+    accept: true,
+  });
+  expect(answered.text).toBe('Dialog confirm "Confirm message" accepted');
+  await expect(pageOf(harness, "dialogs.html").locator("#result")).toHaveText("confirm: true");
+});
+
+test("DL-2: a click that opens prompt, answered with abc: the page receives abc", async ({
+  harness,
+}) => {
+  keepDialogsOpen(harness);
+  const tabId = await openMcpTab(harness, "dialogs.html");
+  const page = await harness.callTool("read_page", { tabId });
+  const clicked = await harness.callTool("computer", {
+    tabId,
+    action: "left_click",
+    ref: refOf(page.text, /button "Prompt"/),
+  });
+  expect(clicked.text).toMatch(/^Dialog open: prompt "Prompt message"\n/);
+  const answered = await harness.callTool("computer", {
+    tabId,
+    action: "handle_dialog",
+    accept: true,
+    text: "abc",
+  });
+  expect(answered.isError, answered.text).toBe(false);
+  await expect(pageOf(harness, "dialogs.html").locator("#result")).toHaveText("prompt: abc");
 });

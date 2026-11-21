@@ -87,13 +87,13 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [x] B-050 `debugger.ts`: attach on the first gated call, detach, re-adoption by probe command, event routing. (M)
 - [x] B-059 `dialogs.ts`: dialog state, `DIALOG_OPEN` gate, `dialog.handle`, file chooser interception (D-026). (M) Decide: does the `Dialog open` result set `isError`? Decided in D-074. The `computer` `handle_dialog` action is also done here.
 - [x] B-051 `shared/keys.ts` parser, key table with shifted text, macOS command table. (M) Decide: are `meta` and `cmd` the same modifier? Is an empty `text` valid for `key` and `type`? Decided in D-075 and D-076.
-- [ ] B-052 Mouse actions with ref targets and shadow-aware hit-test warnings. (M) Decide: is giving both `ref` and `coordinate` an error, or which one wins?
-- [ ] B-053 `type`, `key`, `scroll`, `scroll_to`, `wait`, `handle_dialog` (B-059 did `handle_dialog`). (M) Decide: the maximum of `duration` in the schema (TSD-02 clamps above 30).
-- [ ] B-054 `left_click_drag` with drag interception. (M)
+- [x] B-052 Mouse actions with ref targets and shadow-aware hit-test warnings. (M) Decide: is giving both `ref` and `coordinate` an error, or which one wins? Decided in D-077.
+- [x] B-053 `type`, `key`, `scroll`, `scroll_to`, `wait`, `handle_dialog` (B-059 did `handle_dialog`). (M) Decide: the maximum of `duration` in the schema (TSD-02 clamps above 30). Decided in D-078.
+- [x] B-054 `left_click_drag` with drag interception. (M)
 - [ ] B-055 Screenshot pipeline with scaling (B-048), viewport from `chrome.tabs.get`, throttle, and tab activation in the agent window. Screenshot store in the server. Re-check the image limits against the Claude vision documentation. (M) Decide: are `format` and `quality` on a non-screenshot action an error?
 - [ ] B-056 `zoom`. (S) Decide: validation of the zoom region (x0 < x1, y0 < y1, inside the viewport).
 - [ ] B-057 Tool `javascript_tool`. (M) Decide: is an empty `code` valid?
-- [ ] B-058 Tests IN-1 to IN-4, IN-6 to IN-20, DL-1 to DL-4, EX-4, EX-8, EX-10, EX-21, EX-22, CS-3, CS-14, MS-9. (L) B-050 and B-059 added the EX-8, EX-21, and EX-22 unit tests and the DL-3 E2E test.
+- [ ] B-058 Tests IN-1 to IN-4, IN-6 to IN-20, DL-1 to DL-4, EX-4, EX-8, EX-10, EX-21, EX-22, CS-3, CS-14, MS-9. (L) B-050 and B-059 added the EX-8, EX-21, and EX-22 unit tests and the DL-3 E2E test. B-052 to B-054 added IN-3, IN-4, IN-8, IN-9, IN-15, IN-16, CS-3, CS-14, DL-2, DL-4, and the click part of EX-10 (E2E), IN-17 (unit), MS-9, and DL-1 without its screenshot check (B-055 adds it).
 
 ## M6: Console, network, benchmark
 
