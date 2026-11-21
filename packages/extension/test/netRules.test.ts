@@ -251,4 +251,10 @@ describe("onErrorOccurred (D-052)", () => {
     await handleNavigationError(error);
     expect(tabUpdate).not.toHaveBeenCalled();
   });
+
+  it("an allowed host blocked by another extension does not go to the block page", async () => {
+    settings = { ...settings, allowlist: [...settings.allowlist, "blocked.test"] };
+    await handleNavigationError(error);
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
 });

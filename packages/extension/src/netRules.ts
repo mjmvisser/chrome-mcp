@@ -139,15 +139,6 @@ export async function handleNavigationError(details: {
   error: string;
 }): Promise<void> {
   if (details.frameId !== 0 || details.error !== "net::ERR_BLOCKED_BY_CLIENT") return;
-  let parsed: URL;
-  try {
-    parsed = new URL(details.url);
-  } catch {
-    return;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
-  const { allowlistMode } = await getSettings();
-  if (allowlistMode === "all") return;
-  if (!(await mcpTabIds()).includes(details.tabId)) return;
-  await sendToBlockPage(details.tabId, parsed.hostname);
+  // Another extension can block an allowed host: only a host that is not allowed goes there.
+  await redirectIfBlocked(details.tabId, details.url);
 }
