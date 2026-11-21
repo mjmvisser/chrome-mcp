@@ -63,3 +63,60 @@ test("popup validates, generates, saves, and shows the status", async () => {
     await close();
   }
 });
+
+test("EX-12: popup permissions section shows defaults and saves changes", async () => {
+  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lbm-popup-perm");
+  try {
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${id}/popup.html`);
+    type Stored = { allowlistMode: string; allowlist: string[]; allowAnyTab: boolean };
+    const stored = (): Promise<Stored> =>
+      worker.evaluate(async () => {
+        const api = (
+          globalThis as unknown as {
+            chrome: { storage: { local: { get(k: string): Promise<Record<string, unknown>> } } };
+          }
+        ).chrome;
+        const all = await api.storage.local.get("settings");
+        return (all["settings"] ?? {}) as Stored;
+      });
+
+    // Fresh install: allowlist mode with localhost and 127.0.0.1.
+    await expect(page.locator("#mode-allowlist")).toBeChecked();
+    const items = page.locator("#domain-list li");
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText("localhost");
+    await expect(items.nth(0)).toContainText("localhost and all subdomains");
+    await expect(items.nth(1)).toContainText("127.0.0.1");
+    await expect(items.nth(1)).toContainText("127.0.0.1 only");
+
+    // Add a valid domain.
+    await page.fill("#domain-input", "example.com");
+    await page.click("#domain-add");
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(2)).toContainText("example.com and all subdomains");
+    await expect.poll(async () => (await stored()).allowlist).toContain("example.com");
+
+    // A public suffix is rejected and not saved.
+    await page.fill("#domain-input", "github.io");
+    await page.click("#domain-add");
+    await expect(page.locator("#domain-error")).toContainText("public suffix");
+    await expect(items).toHaveCount(3);
+    expect((await stored()).allowlist).toEqual(["localhost", "127.0.0.1", "example.com"]);
+
+    // Remove a domain.
+    await items.nth(0).getByRole("button", { name: "Remove localhost" }).click();
+    await expect(items).toHaveCount(2);
+    await expect.poll(async () => (await stored()).allowlist).toEqual(["127.0.0.1", "example.com"]);
+
+    // Mode and Allow any tab.
+    await page.check("#mode-all");
+    await expect.poll(async () => (await stored()).allowlistMode).toBe("all");
+    await page.check("#allow-any-tab");
+    await expect.poll(async () => (await stored()).allowAnyTab).toBe(true);
+    await page.check("#mode-allowlist");
+    await expect.poll(async () => (await stored()).allowlistMode).toBe("allowlist");
+  } finally {
+    await close();
+  }
+});

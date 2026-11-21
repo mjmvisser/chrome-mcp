@@ -142,6 +142,47 @@ footer {
 a {
   color: var(--accent);
 }
+fieldset {
+  padding: 0;
+  margin: 0 0 6px;
+  border: 0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+label.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+label.inline input {
+  width: auto;
+}
+ul#domain-list {
+  padding: 0;
+  margin: 0 0 6px;
+  list-style: none;
+}
+#domain-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+#domain-list .domain {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#domain-list .scope {
+  display: block;
+  color: var(--muted);
+}
 [hidden] {
   display: none;
 }

@@ -1,8 +1,13 @@
 import { getSettings, onSettingsChanged, updateSettings, type Settings } from "./settings.js";
 import {
+  addPattern,
+  allowAnyTabPatch,
+  allowlistRows,
   generateToken,
+  modePatch,
   parsePort,
   PORT_INVALID_TEXT,
+  removePattern,
   statusView,
   TOKEN_HELP_TEXT,
   tokenCommand,
@@ -45,6 +50,58 @@ function renderStatus(): void {
 function showError(node: HTMLElement, text: string | undefined): void {
   node.textContent = text ?? "";
   node.hidden = !text;
+}
+
+type Permissions = Pick<Settings, "allowlistMode" | "allowlist" | "allowAnyTab">;
+
+const domainInput = el<HTMLInputElement>("domain-input");
+const domainErr = el<HTMLElement>("domain-error");
+let permissions: Permissions = { allowlistMode: "allowlist", allowlist: [], allowAnyTab: false };
+
+function renderPermissions(): void {
+  el<HTMLInputElement>("mode-all").checked = permissions.allowlistMode === "all";
+  el<HTMLInputElement>("mode-allowlist").checked = permissions.allowlistMode === "allowlist";
+  el<HTMLInputElement>("allow-any-tab").checked = permissions.allowAnyTab;
+  el("allowlist-section").hidden = permissions.allowlistMode !== "allowlist";
+  const list = el("domain-list");
+  list.replaceChildren();
+  for (const row of allowlistRows(permissions.allowlist)) {
+    const item = document.createElement("li");
+    const text = document.createElement("span");
+    text.className = "domain";
+    text.textContent = row.pattern;
+    const scope = document.createElement("span");
+    scope.className = "scope";
+    scope.textContent = row.scope;
+    text.append(scope);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${row.pattern}`);
+    remove.addEventListener("click", () => {
+      void savePermissions({ allowlist: removePattern(permissions.allowlist, row.pattern) });
+    });
+    item.append(text, remove);
+    list.append(item);
+  }
+}
+
+async function savePermissions(patch: Partial<Permissions>): Promise<void> {
+  const next = await updateSettings(patch);
+  permissions = {
+    allowlistMode: next.allowlistMode,
+    allowlist: next.allowlist,
+    allowAnyTab: next.allowAnyTab,
+  };
+  renderPermissions();
+}
+
+function addDomain(): void {
+  const result = addPattern(permissions.allowlist, domainInput.value);
+  showError(domainErr, result.ok ? undefined : result.reason);
+  if (!result.ok) return;
+  domainInput.value = "";
+  void savePermissions({ allowlist: result.allowlist });
 }
 
 function validate(): { port: number; token: string } | undefined {
@@ -91,6 +148,12 @@ async function init(): Promise<void> {
   saved = { port: settings.port, token: settings.token };
   portInput.value = String(settings.port);
   tokenInput.value = settings.token;
+  permissions = {
+    allowlistMode: settings.allowlistMode,
+    allowlist: settings.allowlist,
+    allowAnyTab: settings.allowAnyTab,
+  };
+  renderPermissions();
   const stored = await chrome.storage.session.get("connection");
   connection = stored["connection"] as StoredConnection | undefined;
   renderStatus();
@@ -103,8 +166,29 @@ async function init(): Promise<void> {
   });
   onSettingsChanged(({ newValue }) => {
     saved = { port: newValue.port, token: newValue.token };
+    permissions = {
+      allowlistMode: newValue.allowlistMode,
+      allowlist: newValue.allowlist,
+      allowAnyTab: newValue.allowAnyTab,
+    };
+    renderPermissions();
     renderStatus();
   });
+
+  for (const id of ["mode-all", "mode-allowlist"]) {
+    el<HTMLInputElement>(id).addEventListener("change", (ev) => {
+      const input = ev.target as HTMLInputElement;
+      if (input.checked) void savePermissions(modePatch(input.value as "all" | "allowlist"));
+    });
+  }
+  el<HTMLInputElement>("allow-any-tab").addEventListener("change", (ev) => {
+    void savePermissions(allowAnyTabPatch((ev.target as HTMLInputElement).checked));
+  });
+  el("domain-add").addEventListener("click", addDomain);
+  domainInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") addDomain();
+  });
+  domainInput.addEventListener("input", () => showError(domainErr, undefined));
 
   el("show").addEventListener("click", () => {
     const hidden = tokenInput.type === "password";

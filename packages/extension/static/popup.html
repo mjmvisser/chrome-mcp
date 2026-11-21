@@ -48,7 +48,34 @@
         </div>
       </section>
 
-      <!-- B-035 adds the Permissions section here. B-084 adds the Plan section here. -->
+      <section id="permissions" aria-label="Permissions">
+        <h2>Permissions</h2>
+        <fieldset>
+          <legend class="visually-hidden">Site mode</legend>
+          <label class="inline"
+            ><input type="radio" name="mode" value="all" id="mode-all" /> All sites</label
+          >
+          <label class="inline"
+            ><input type="radio" name="mode" value="allowlist" id="mode-allowlist" />
+            Allowlist</label
+          >
+        </fieldset>
+        <div id="allowlist-section">
+          <ul id="domain-list"></ul>
+          <label for="domain-input">Add a domain</label>
+          <div class="row">
+            <input id="domain-input" type="text" autocomplete="off" spellcheck="false" />
+            <button id="domain-add" type="button">Add</button>
+          </div>
+          <p id="domain-error" class="error" hidden></p>
+        </div>
+        <label class="inline"
+          ><input type="checkbox" id="allow-any-tab" /> Allow any tab (not only the MCP
+          group)</label
+        >
+      </section>
+
+      <!-- B-084 adds the Plan section here. -->
 
       <footer>
         <a id="options-link" href="#">Options</a>

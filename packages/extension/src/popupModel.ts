@@ -1,5 +1,6 @@
-import { TOKEN_REGEX } from "@local-browser-mcp/shared";
+import { effectiveScope, TOKEN_REGEX, validatePattern } from "@local-browser-mcp/shared";
 import type { ConnectionStateName } from "./badge.js";
+import type { Settings } from "./settings.js";
 
 export const TOKEN_HELP_TEXT = "Run `npm run token` in the Dev Container and paste the result.";
 export const TOKEN_INVALID_TEXT = "The token must have 43 characters: letters, digits, - and _.";
@@ -111,4 +112,37 @@ export function generateToken(
 /** Shell command that writes the token to `.local-browser-mcp/token` with mode 0600. */
 export function tokenCommand(token: string): string {
   return `mkdir -p .local-browser-mcp && (umask 077; printf '%s' '${token}' > .local-browser-mcp/token) && chmod 600 .local-browser-mcp/token`;
+}
+
+export const DUPLICATE_PATTERN_TEXT = "This pattern is already in the list.";
+
+export type AddPatternResult = { ok: true; allowlist: string[] } | { ok: false; reason: string };
+
+/** Validate `input` and return the new list. The stored pattern is the trimmed input. */
+export function addPattern(allowlist: readonly string[], input: string): AddPatternResult {
+  const result = validatePattern(input);
+  if (!result.ok) return { ok: false, reason: result.reason };
+  const text = input.trim();
+  const key = text.toLowerCase();
+  if (allowlist.some((entry) => entry.trim().toLowerCase() === key)) {
+    return { ok: false, reason: DUPLICATE_PATTERN_TEXT };
+  }
+  return { ok: true, allowlist: [...allowlist, text] };
+}
+
+export function removePattern(allowlist: readonly string[], pattern: string): string[] {
+  return allowlist.filter((entry) => entry !== pattern);
+}
+
+/** Each row of the domain list: the pattern and its scope text. */
+export function allowlistRows(allowlist: readonly string[]): { pattern: string; scope: string }[] {
+  return allowlist.map((pattern) => ({ pattern, scope: effectiveScope(pattern) }));
+}
+
+export function modePatch(mode: "all" | "allowlist"): Pick<Settings, "allowlistMode"> {
+  return { allowlistMode: mode };
+}
+
+export function allowAnyTabPatch(value: boolean): Pick<Settings, "allowAnyTab"> {
+  return { allowAnyTab: value };
 }

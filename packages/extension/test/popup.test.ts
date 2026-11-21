@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { TOKEN_REGEX } from "@local-browser-mcp/shared";
+import { validatePattern } from "@local-browser-mcp/shared";
 import {
+  addPattern,
+  allowAnyTabPatch,
+  allowlistRows,
+  DUPLICATE_PATTERN_TEXT,
+  modePatch,
+  removePattern,
   generateToken,
   isPopupMessage,
   parsePopupMessage,
@@ -113,5 +120,44 @@ describe("parsePopupMessage", () => {
   });
   it("rejects an unknown message", () => {
     expect(parsePopupMessage({ type: "x" }, { id: "me" }, "me")).toBeNull();
+  });
+});
+
+describe("permissions model", () => {
+  const base = ["localhost", "127.0.0.1"];
+  it("adds a valid pattern, trimmed", () => {
+    expect(addPattern(base, "  example.com ")).toEqual({
+      ok: true,
+      allowlist: [...base, "example.com"],
+    });
+  });
+  it("rejects public suffixes and one-label hosts with the reason", () => {
+    for (const bad of ["com", "co.uk", "foo", "github.io"]) {
+      const expected = validatePattern(bad);
+      expect(expected.ok).toBe(false);
+      const r = addPattern(base, bad);
+      expect(r.ok).toBe(false);
+      if (!r.ok && !expected.ok) expect(r.reason).toBe(expected.reason);
+    }
+  });
+  it("rejects a duplicate after trimming and lowercasing", () => {
+    expect(addPattern(["example.com"], " EXAMPLE.com ")).toEqual({
+      ok: false,
+      reason: DUPLICATE_PATTERN_TEXT,
+    });
+  });
+  it("removes a pattern", () => {
+    expect(removePattern(base, "localhost")).toEqual(["127.0.0.1"]);
+  });
+  it("shows the scope per pattern", () => {
+    expect(allowlistRows(["example.com", "*.example.com", "127.0.0.1"])).toEqual([
+      { pattern: "example.com", scope: "example.com and all subdomains" },
+      { pattern: "*.example.com", scope: "Subdomains of example.com only" },
+      { pattern: "127.0.0.1", scope: "127.0.0.1 only" },
+    ]);
+  });
+  it("builds settings patches", () => {
+    expect(modePatch("all")).toEqual({ allowlistMode: "all" });
+    expect(allowAnyTabPatch(true)).toEqual({ allowAnyTab: true });
   });
 });
