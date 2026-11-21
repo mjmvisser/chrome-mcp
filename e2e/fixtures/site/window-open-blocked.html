@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Window Open Blocked</title>
+  </head>
+  <body>
+    <button id="open">Open</button>
+    <script>
+      document.getElementById("open").addEventListener("click", function () {
+        window.open(
+          "http://blocked.test:" + location.port + "/index.html",
+          "_blank",
+          "popup,width=400,height=300",
+        );
+      });
+    </script>
+  </body>
+</html>

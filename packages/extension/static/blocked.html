@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Blocked: local-browser-mcp</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        max-width: 36rem;
+        margin: 4rem auto;
+        padding: 0 1rem;
+      }
+      code {
+        font-weight: bold;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Host not allowed</h1>
+      <p>The allowlist blocks this host for the MCP agent: <code id="host"></code></p>
+      <p>To allow it, approve the host in the extension popup.</p>
+    </main>
+    <script type="module" src="blocked.js"></script>
+  </body>
+</html>

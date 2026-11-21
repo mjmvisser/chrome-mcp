@@ -1,4 +1,5 @@
 import type { McpTab } from "@local-browser-mcp/shared";
+import { refreshNetRules } from "./netRules.js";
 
 export const GROUP_TITLE = "MCP Agent";
 
@@ -58,7 +59,9 @@ async function createAgent(): Promise<AgentIds> {
   const tabId = created?.tabs?.[0]?.id as number;
   const groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
   await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: "orange" });
-  return remember({ windowId, groupId });
+  const ids = await remember({ windowId, groupId });
+  onMcpSetChanged();
+  return ids;
 }
 
 /** TSD-04 section 5.1. Concurrent calls share one run, so two calls never open two windows. */
@@ -119,9 +122,9 @@ export async function listGroupTabs(ids: AgentIds): Promise<McpTab[]> {
   return tabs.filter((tab) => tab.id !== undefined).map(toMcpTab);
 }
 
-/** B-039 (M3) updates the network rules here, after every change to the MCP tab set. */
+/** Update the network rules after every change to the MCP tab set (TSD-04 section 6.3). */
 function onMcpSetChanged(): void {
-  // Empty until B-039.
+  refreshNetRules();
 }
 
 /** `chrome.tabs.onCreated`: the opener rule of TSD-04 section 5.2. */

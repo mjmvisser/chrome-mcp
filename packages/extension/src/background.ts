@@ -8,6 +8,12 @@ import {
   reconnectNow,
   setRequestHandler,
 } from "./connection.js";
+import {
+  handleCommitted,
+  handleRulesSettingsChange,
+  handleTabGroupChanged,
+  refreshNetRules,
+} from "./netRules.js";
 import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
@@ -24,8 +30,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   void handleAlarm(alarm.name);
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  handleStorageChanged(changes, area, ({ oldValue, newValue }) => {
-    void handleSettingsChange(oldValue, newValue);
+  handleStorageChanged(changes, area, (change) => {
+    void handleSettingsChange(change.oldValue, change.newValue);
+    handleRulesSettingsChange(change);
   });
 });
 
@@ -34,6 +41,13 @@ chrome.tabs.onCreated.addListener((tab) => {
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   void handleTabRemoved(tabId);
+});
+
+chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
+  handleTabGroupChanged(changeInfo);
+});
+chrome.webNavigation.onCommitted.addListener((details) => {
+  void handleCommitted(details);
 });
 
 registerMethod("tabs.context", {
@@ -58,6 +72,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
 
 /** Read settings and connect if a token is set. Otherwise show the no-token badge. */
 export async function boot(): Promise<void> {
+  refreshNetRules();
   await connectUnlessReplaced();
 }
 

@@ -11,6 +11,7 @@ const watch = process.argv.includes("--watch");
 const entries = [
   { entry: "src/background.ts", format: "esm" },
   { entry: "src/popup.ts", format: "esm" },
+  { entry: "src/blocked.ts", format: "esm" },
 ];
 
 const common = {

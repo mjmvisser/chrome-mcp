@@ -121,6 +121,35 @@ export function matchesPattern(patternText: string, url: string): boolean {
   return host === base || host.endsWith(`.${base}`);
 }
 
+const URL_END = "(?:[/\\\\?#]|$)";
+const USERINFO = "(?:[^/\\\\?#]*@)?";
+const SUBDOMAIN_PREFIX = "[a-z0-9._-]*\\.";
+
+/**
+ * Compile a pattern into an RE2 `regexFilter` for `declarativeNetRequest` (TSD-04 section 6.3).
+ * Match it case-insensitively against the full URL. It accepts the same http and https URLs as
+ * `matchesPattern`. Returns null for an invalid pattern. The text has no lookaround and no
+ * backreference, so RE2 accepts it.
+ */
+export function compilePatternRegex(patternText: string): string | null {
+  const parsed = parsePattern(patternText);
+  if (!parsed.ok) return null;
+  const { wildcard, host, isIp, port } = parsed.pattern;
+  const escaped = host.replace(/\./g, "\\.");
+  const hostPart = isIp
+    ? escaped
+    : wildcard
+      ? `${SUBDOMAIN_PREFIX}${escaped}`
+      : `(?:${SUBDOMAIN_PREFIX})?${escaped}`;
+  const head = (scheme: string): string => `${scheme}://${USERINFO}${hostPart}`;
+  if (port === null) return `^${head("https?")}(?::[0-9]*)?${URL_END}`;
+  const explicit = (scheme: string): string => `${head(scheme)}:0*${port}${URL_END}`;
+  const implicit = (scheme: string): string => `${head(scheme)}(?::)?${URL_END}`;
+  if (port === 80) return `^(?:${implicit("http")}|${explicit("http")}|${explicit("https")})`;
+  if (port === 443) return `^(?:${implicit("https")}|${explicit("https")}|${explicit("http")})`;
+  return `^${explicit("https?")}`;
+}
+
 /** True when any pattern in `allowlist` matches `url`. */
 export function matchesAllowlist(allowlist: readonly string[], url: string): boolean {
   return allowlist.some((pattern) => matchesPattern(pattern, url));
