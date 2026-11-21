@@ -78,6 +78,23 @@ export const TabsNavigateResultSchema = z.object({
 });
 export type TabsNavigateResult = z.infer<typeof TabsNavigateResultSchema>;
 
+export const WindowResizeParamsSchema = z.object({
+  tabId: z.number().int(),
+  width: z.number().int().min(200).max(10000),
+  height: z.number().int().min(200).max(10000),
+});
+export type WindowResizeParams = z.infer<typeof WindowResizeParamsSchema>;
+
+/** The viewport fields are absent when the extension cannot run a script in the tab. */
+export const WindowResizeResultSchema = z.object({
+  windowId: z.number().int(),
+  width: z.number().int(),
+  height: z.number().int(),
+  viewportWidth: z.number().int().optional(),
+  viewportHeight: z.number().int().optional(),
+});
+export type WindowResizeResult = z.infer<typeof WindowResizeResultSchema>;
+
 /** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
 export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });
 export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;

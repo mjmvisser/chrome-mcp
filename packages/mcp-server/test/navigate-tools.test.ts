@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
 import { navigate } from "../src/tools/navigate.js";
+import { resizeWindow } from "../src/tools/resizeWindow.js";
 
 function ctxWith(result: unknown): { ctx: DispatchContext; request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(() => Promise.resolve(result));
@@ -68,6 +69,32 @@ describe("navigate", () => {
     });
     expect(text(await navigate(args, ctx))).toMatch(
       /^Navigation to http:\/\/localhost\/a failed: net::ERR_CONNECTION_REFUSED \(error, \d+ ms\)$/,
+    );
+  });
+});
+
+describe("resize_window", () => {
+  it("sends window.resize with a 5 s timeout and formats the TSD-02 output", async () => {
+    const { ctx, request } = ctxWith({
+      windowId: 77,
+      width: 1280,
+      height: 800,
+      viewportWidth: 1280,
+      viewportHeight: 713,
+    });
+    const result = await resizeWindow({ tabId: 5, width: 1280, height: 800 }, ctx);
+    expect(request).toHaveBeenCalledWith(
+      "window.resize",
+      { tabId: 5, width: 1280, height: 800 },
+      { timeoutMs: 5000 },
+    );
+    expect(text(result)).toBe("Window 77 resized to 1280x800 (viewport 1280x713)");
+  });
+
+  it("says the viewport is unknown when the extension gives none", async () => {
+    const { ctx } = ctxWith({ windowId: 77, width: 800, height: 600 });
+    expect(text(await resizeWindow({ tabId: 5, width: 800, height: 600 }, ctx))).toBe(
+      "Window 77 resized to 800x600 (viewport unknown)",
     );
   });
 });

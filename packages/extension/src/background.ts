@@ -2,6 +2,7 @@ import {
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
+  WindowResizeParamsSchema,
 } from "@local-browser-mcp/shared";
 import { handleTabCreated, handleTabRemoved, tabsContext } from "./agentWindow.js";
 import {
@@ -23,6 +24,7 @@ import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
+import { windowResize } from "./window.js";
 
 // MV3 rule: register every listener synchronously at top level.
 function createKeepAlive(): void {
@@ -72,6 +74,11 @@ registerMethod("tabs.navigate", {
   checksTargetUrl: true,
   params: TabsNavigateParamsSchema,
   handler: tabsNavigate,
+});
+registerMethod("window.resize", {
+  gated: true,
+  params: WindowResizeParamsSchema,
+  handler: windowResize,
 });
 
 setRequestHandler(route);

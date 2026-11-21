@@ -171,3 +171,23 @@ test("networkidle is not implemented until B-062", async ({ harness }) => {
   expect(result.isError).toBe(true);
   expect(result.text).toMatch(/^INTERNAL: not implemented/);
 });
+
+test("RW-1: resize_window 800 x 600 sets the window size and reports the viewport", async ({
+  harness,
+}) => {
+  const tabId = await newTab(harness);
+  await harness.callTool("navigate", { tabId, url: harness.fixtureUrl("index.html") });
+  const result = await harness.callTool("resize_window", { tabId, width: 800, height: 600 });
+  expect(result.isError, result.text).toBe(false);
+  const match = /^Window (\d+) resized to 800x600 \(viewport (\d+)x(\d+)\)$/.exec(result.text);
+  expect(match, result.text).not.toBeNull();
+  const size = await harness.worker.evaluate(async (id) => {
+    const w = await chrome.windows.get(id);
+    return { width: w.width, height: w.height };
+  }, Number(match?.[1]));
+  expect(size).toEqual({ width: 800, height: 600 });
+  // The harness context emulates a fixed viewport (Playwright default), so the viewport
+  // numbers stay the emulated size here. Check only that the output reports them.
+  expect(Number(match?.[2])).toBeGreaterThan(0);
+  expect(Number(match?.[3])).toBeGreaterThan(0);
+});
