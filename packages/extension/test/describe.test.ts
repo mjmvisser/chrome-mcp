@@ -1,0 +1,38 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe as group, expect, it } from "vitest";
+import { clip, describe, nameOf, roleOf } from "../src/content/describe.js";
+
+function el(selector: string): Element {
+  return document.querySelector(selector) as Element;
+}
+
+beforeEach(() => {
+  document.body.innerHTML = `
+    <button id="b">  Sign
+      in  </button>
+    <label for="e">Email</label><input id="e" type="email">
+    <custom-thing id="c"></custom-thing>
+    <a id="l" href="/x">${"x".repeat(150)}</a>`;
+});
+
+group("describe", () => {
+  it("uses the ARIA role and the collapsed accessible name", () => {
+    expect(describe(el("#b"))).toBe('button "Sign in"');
+    expect(describe(el("#e"))).toBe('textbox "Email"');
+  });
+
+  it("falls back to the tag name and omits an empty name", () => {
+    expect(roleOf(el("#c"))).toBe("custom-thing");
+    expect(describe(el("#c"))).toBe("custom-thing");
+  });
+
+  it("cuts a name to 100 characters with an ellipsis", () => {
+    const name = nameOf(el("#l"));
+    expect(name).toHaveLength(100);
+    expect(name.endsWith("…")).toBe(true);
+  });
+
+  it("clip leaves short text unchanged", () => {
+    expect(clip(" a \n b ", 10)).toBe("a b");
+  });
+});
