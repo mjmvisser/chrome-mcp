@@ -1,16 +1,13 @@
-import { TabsNavigateResultSchema } from "@local-browser-mcp/shared";
+import { methodTimeoutMs, TabsNavigateResultSchema } from "@local-browser-mcp/shared";
 import type { ToolHandler } from "./context.js";
 import { textResult } from "./format.js";
-
-/** Time on top of `timeoutMs`, so the extension answers before the bridge gives up (TSD-01 section 5.2). */
-const BRIDGE_MARGIN_MS = 2000;
 
 export const navigate: ToolHandler<"navigate"> = async (args, ctx) => {
   const started = Date.now();
   const raw = await ctx.env.bridge?.request(
     "tabs.navigate",
     { tabId: args.tabId, url: args.url, waitUntil: args.waitUntil, timeoutMs: args.timeoutMs },
-    { timeoutMs: args.timeoutMs + BRIDGE_MARGIN_MS },
+    { timeoutMs: methodTimeoutMs("tabs.navigate", { timeoutMs: args.timeoutMs }) },
   );
   const result = TabsNavigateResultSchema.parse(raw);
   const elapsed = Date.now() - started;

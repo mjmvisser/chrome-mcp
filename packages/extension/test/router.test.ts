@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { gateTab } from "../src/permissions.js";
 import { registerMethod, resetRouterForTests, route, RouterError } from "../src/router.js";
@@ -162,5 +162,89 @@ describe("router", () => {
     gates.get("a")?.resolve();
     await call;
     expect(gateTab).not.toHaveBeenCalled();
+  });
+});
+
+describe("D-051: queue deadline", () => {
+  const slowParams = z.object({ tabId: z.number(), label: z.string(), timeoutMs: z.number() });
+  let handled: { label: string; waitedMs: number }[];
+  let release: (() => void)[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.mocked(gateTab).mockClear();
+    resetRouterForTests();
+    handled = [];
+    release = [];
+    for (const name of ["tabs.navigate", "window.resize"]) {
+      registerMethod(name, {
+        gated: true,
+        params: slowParams,
+        handler: (p, context) => {
+          handled.push({ label: p.label, waitedMs: context.waitedMs });
+          return new Promise<unknown>((resolve) => release.push(() => resolve("done")));
+        },
+      });
+    }
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a navigate that starts after timeoutMs + 2 s fails with TIMEOUT, without gate or handler", async () => {
+    const first = route("tabs.navigate", { tabId: 1, label: "a", timeoutMs: 1000 });
+    const second = route("tabs.navigate", { tabId: 1, label: "b", timeoutMs: 1000 });
+    const failure = second.catch((e: unknown) => e);
+    await tick();
+    vi.advanceTimersByTime(3000);
+    release[0]?.();
+    await first;
+    expect(await failure).toMatchObject({ errorCode: "TIMEOUT", rpcCode: -32000 });
+    expect(handled.map((h) => h.label)).toEqual(["a"]);
+    expect(gateTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("a navigate that starts in time gets the time it waited", async () => {
+    const first = route("tabs.navigate", { tabId: 1, label: "a", timeoutMs: 1000 });
+    const second = route("tabs.navigate", { tabId: 1, label: "b", timeoutMs: 1000 });
+    await tick();
+    vi.advanceTimersByTime(2999);
+    release[0]?.();
+    await first;
+    await tick();
+    expect(handled).toEqual([
+      { label: "a", waitedMs: 0 },
+      { label: "b", waitedMs: 2999 },
+    ]);
+    release[1]?.();
+    await second;
+  });
+
+  it("a resize queued for 6 s fails with TIMEOUT (5 s default)", async () => {
+    const first = route("window.resize", { tabId: 1, label: "a", timeoutMs: 0 });
+    const second = route("window.resize", { tabId: 1, label: "b", timeoutMs: 0 });
+    const failure = second.catch((e: unknown) => e);
+    await tick();
+    vi.advanceTimersByTime(6000);
+    release[0]?.();
+    await first;
+    expect(await failure).toMatchObject({ errorCode: "TIMEOUT" });
+    expect(handled.map((h) => h.label)).toEqual(["a"]);
+  });
+
+  it("a failed deadline does not block the next call in the queue", async () => {
+    const first = route("window.resize", { tabId: 1, label: "a", timeoutMs: 0 });
+    const second = route("window.resize", { tabId: 1, label: "b", timeoutMs: 0 });
+    const failure = second.catch((e: unknown) => e);
+    await tick();
+    vi.advanceTimersByTime(6000);
+    release[0]?.();
+    await first;
+    await failure;
+    const third = route("window.resize", { tabId: 1, label: "c", timeoutMs: 0 });
+    await tick();
+    expect(handled.map((h) => h.label)).toEqual(["a", "c"]);
+    release[1]?.();
+    await third;
   });
 });

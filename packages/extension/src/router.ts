@@ -1,4 +1,9 @@
-import { JSONRPC_ERRORS, type ErrorCode } from "@local-browser-mcp/shared";
+import {
+  isTimedMethod,
+  JSONRPC_ERRORS,
+  methodTimeoutMs,
+  type ErrorCode,
+} from "@local-browser-mcp/shared";
 import type { ZodType } from "zod";
 import { gateTab } from "./permissions.js";
 
@@ -14,12 +19,18 @@ export class RouterError extends Error {
   }
 }
 
+/** What the router tells a handler about the call. */
+export interface CallContext {
+  /** Time in ms that the call waited in the per-tab queue (D-051). */
+  waitedMs: number;
+}
+
 interface MethodDef {
   gated: boolean;
   /** The handler checks the target URL, so the gate skips the checks on the current URL (D-047). */
   checksTargetUrl?: boolean | undefined;
   params: ZodType;
-  handler: (params: unknown) => Promise<unknown>;
+  handler: (params: unknown, context: CallContext) => Promise<unknown>;
 }
 
 /** Methods that skip the per-tab queue, so they work while a call waits on a dialog (D-034). */
@@ -35,7 +46,7 @@ export function registerMethod<P>(
     gated: boolean;
     checksTargetUrl?: boolean;
     params: ZodType<P>;
-    handler: (params: P) => Promise<unknown>;
+    handler: (params: P, context: CallContext) => Promise<unknown>;
   },
 ): void {
   methods.set(name, def as MethodDef);
@@ -46,12 +57,12 @@ function tabIdOf(params: unknown): number | undefined {
   return typeof id === "number" ? id : undefined;
 }
 
-async function run(def: MethodDef, params: unknown): Promise<unknown> {
+async function run(def: MethodDef, params: unknown, waitedMs = 0): Promise<unknown> {
   const tabId = tabIdOf(params);
   if (def.gated && tabId !== undefined) {
     await (def.checksTargetUrl ? gateTab(tabId, { skipUrlChecks: true }) : gateTab(tabId));
   }
-  return def.handler(params);
+  return def.handler(params, { waitedMs });
 }
 
 function enqueue(tabId: number, task: () => Promise<unknown>): Promise<unknown> {
@@ -91,7 +102,23 @@ export function route(method: string, params: unknown): Promise<unknown> {
   }
   const tabId = tabIdOf(parsed.data);
   if (def.gated && tabId !== undefined && !UNQUEUED.has(method)) {
-    return enqueue(tabId, () => run(def, parsed.data));
+    const arrivedAt = Date.now();
+    return enqueue(tabId, () => {
+      // The server gave up on this call when its timer ran out. Running it now would repeat
+      // an action that the agent has already seen fail (D-051).
+      const waitedMs = Date.now() - arrivedAt;
+      const timeoutMs = isTimedMethod(method)
+        ? methodTimeoutMs(method, parsed.data as { timeoutMs?: number })
+        : undefined;
+      if (timeoutMs !== undefined && waitedMs >= timeoutMs) {
+        throw new RouterError(
+          JSONRPC_ERRORS.APPLICATION,
+          `${method} waited ${waitedMs} ms in the tab queue and passed its ${timeoutMs} ms deadline.`,
+          "TIMEOUT",
+        );
+      }
+      return run(def, parsed.data, waitedMs);
+    });
   }
   return run(def, parsed.data);
 }

@@ -1,3 +1,4 @@
+import { methodTimeoutMs } from "@local-browser-mcp/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
 import { navigate } from "../src/tools/navigate.js";
@@ -29,7 +30,7 @@ describe("navigate", () => {
     expect(request).toHaveBeenCalledWith(
       "tabs.navigate",
       { tabId: 5, url: "http://localhost/a", waitUntil: "load", timeoutMs: 1500 },
-      { timeoutMs: 3500 },
+      { timeoutMs: methodTimeoutMs("tabs.navigate", { timeoutMs: 1500 }) },
     );
   });
 
@@ -86,7 +87,7 @@ describe("resize_window", () => {
     expect(request).toHaveBeenCalledWith(
       "window.resize",
       { tabId: 5, width: 1280, height: 800 },
-      { timeoutMs: 5000 },
+      { timeoutMs: methodTimeoutMs("window.resize") },
     );
     expect(text(result)).toBe("Window 77 resized to 1280x800 (viewport 1280x713)");
   });

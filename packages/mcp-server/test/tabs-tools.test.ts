@@ -1,3 +1,4 @@
+import { methodTimeoutMs } from "@local-browser-mcp/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
 import { tabsContextMcp } from "../src/tools/tabsContext.js";
@@ -30,7 +31,7 @@ describe("tabs_context_mcp", () => {
     expect(request).toHaveBeenCalledWith(
       "tabs.context",
       { createIfEmpty: true },
-      { timeoutMs: 10_000 },
+      { timeoutMs: methodTimeoutMs("tabs.context") },
     );
     expect(text(result)).toBe(
       [
@@ -61,7 +62,7 @@ describe("tabs_create_mcp", () => {
     expect(request).toHaveBeenCalledWith(
       "tabs.create",
       { url: "https://docs.acme.test/", active: true },
-      { timeoutMs: 10_000 },
+      { timeoutMs: methodTimeoutMs("tabs.create") },
     );
     expect(text(result)).toBe("Created tabId 1104 in MCP group 412: https://docs.acme.test/");
   });

@@ -151,8 +151,7 @@ describe("stub handlers over MCP", () => {
   it("MS-2: NOT_CONNECTED arrives within the grace period plus 200 ms", async () => {
     const grace = 1500;
     await withClient({ LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: String(grace) }, async (client) => {
-      // Warm up: the first call binds the bridge port. Time only the wait for the extension.
-      await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      // The first call binds the bridge port and then waits for the grace period. Time it.
       const start = performance.now();
       const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
       const elapsed = performance.now() - start;

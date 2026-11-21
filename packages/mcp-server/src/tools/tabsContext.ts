@@ -1,4 +1,4 @@
-import { TabsContextResultSchema } from "@local-browser-mcp/shared";
+import { methodTimeoutMs, TabsContextResultSchema } from "@local-browser-mcp/shared";
 import type { ToolHandler } from "./context.js";
 import { textResult } from "./format.js";
 
@@ -6,7 +6,7 @@ export const tabsContextMcp: ToolHandler<"tabs_context_mcp"> = async (args, ctx)
   const raw = await ctx.env.bridge?.request(
     "tabs.context",
     { createIfEmpty: args.createIfEmpty },
-    { timeoutMs: 10_000 },
+    { timeoutMs: methodTimeoutMs("tabs.context") },
   );
   const result = TabsContextResultSchema.parse(raw);
   if (result.groupId === null || result.windowId === null) {
