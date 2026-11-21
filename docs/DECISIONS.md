@@ -80,6 +80,14 @@ Rules:
 | D-071 | 2026-11-21 | Template tooling on the Debian image, without uv | Accepted |
 | D-072 | 2026-11-21 | Claude Code config on a Docker volume | Accepted |
 | D-073 | 2026-11-21 | `node_modules` on a Docker volume | Accepted |
+| D-074 | 2026-11-21 | A `Dialog open` result is not an error | Accepted |
+| D-075 | 2026-11-21 | `meta` and `cmd` are the same modifier | Accepted |
+| D-076 | 2026-11-21 | An empty `text` for `key` and `type` is an error | Accepted |
+| D-077 | 2026-11-21 | `ref` and `coordinate` together are an error | Accepted |
+| D-078 | 2026-11-21 | `duration` has no maximum in the schema | Accepted |
+| D-079 | 2026-11-21 | `format` and `quality` on other actions are ignored | Accepted |
+| D-080 | 2026-11-21 | The zoom region must be ordered and inside the viewport | Accepted |
+| D-081 | 2026-11-21 | An empty `code` fails schema validation | Accepted |
 
 ---
 
@@ -579,3 +587,51 @@ Rules:
 - **Decision:** The root `node_modules` is the Docker volume `node-modules-${devcontainerId}`. `.devcontainer/post-create.sh` gives it to the `node` user and runs `npm ci`.
 - **Alternatives:** Keep `node_modules` in the bind mount from macOS.
 - **Reason:** The product owner chose it on 2026-11-21. The packages are Linux builds, and the macOS host does not use them. File access on a volume is faster than on the bind mount. `packages/*/node_modules` hold only tool caches and stay in the bind mount. The build output in `packages/extension/dist` stays in the bind mount, so Chrome on the host can load it.
+
+## D-074: A `Dialog open` result is not an error
+
+- **Decision:** When a JavaScript dialog opens during a call, the result `Dialog open: <type> "<message>"` does not set `isError` (B-059).
+- **Alternatives:** Set `isError: true`.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. The action ran, and the dialog is a normal page state that the agent answers with `handle_dialog`.
+
+## D-075: `meta` and `cmd` are the same modifier
+
+- **Decision:** The `modifiers` values `meta` and `cmd`, and the key aliases `cmd`, `command`, `meta`, `super`, and `win`, all give the CDP Meta modifier (bitmask 4) (B-051).
+- **Alternatives:** Map `meta` to a different key on non-macOS platforms.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. TSD-06 section 3.1 already lists them as aliases. One meaning for each name keeps the parser and the tool description simple.
+
+## D-076: An empty `text` for `key` and `type` is an error
+
+- **Decision:** `computer` `key` and `type` with an empty `text` fail with `INVALID_ARGUMENT` (B-051).
+- **Alternatives:** Accept an empty `text` as a call that does nothing.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. An empty `text` is almost always an agent error. A call that does nothing and reports success hides it.
+
+## D-077: `ref` and `coordinate` together are an error
+
+- **Decision:** A `computer` mouse action with both `ref` and `coordinate` fails with `INVALID_ARGUMENT` (B-052).
+- **Alternatives:** Let `ref` win; let `coordinate` win.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. The two targets can point at different elements. An error makes the agent choose one.
+
+## D-078: `duration` has no maximum in the schema
+
+- **Decision:** The `computer` `duration` schema has a minimum of 0 and no maximum. The server clamps values above 30 to 30 s (B-053).
+- **Alternatives:** Set a schema maximum of 30, which rejects larger values.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. TSD-02 says values above 30 are clamped, and test IN-17 sends `duration: 40`.
+
+## D-079: `format` and `quality` on other actions are ignored
+
+- **Decision:** `computer` ignores `format` and `quality` on actions other than `screenshot` and `zoom` (B-055).
+- **Alternatives:** Fail with `INVALID_ARGUMENT`.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. These fields cannot change the result of other actions, so an extra value is not ambiguous. An error would fail calls for no gain.
+
+## D-080: The zoom region must be ordered and inside the viewport
+
+- **Decision:** `computer` `zoom` fails with `INVALID_ARGUMENT` unless `x0 < x1`, `y0 < y1`, and the region is fully inside the viewport in screenshot px (B-056).
+- **Alternatives:** Clamp the region to the viewport; swap reversed corners.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. TSD-06 section 5.2 gives these rules. A clamped or swapped region would return an image of an area that the agent did not ask for.
+
+## D-081: An empty `code` fails schema validation
+
+- **Decision:** The `javascript_tool` `code` schema has a minimum length of 1 (B-057).
+- **Alternatives:** Accept an empty `code` and return `undefined`.
+- **Reason:** The product owner chose it on 2026-11-21, at the start of M5. The rule is the same as for an empty `url` (D-045).
