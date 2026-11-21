@@ -143,3 +143,30 @@ export const BridgeReleaseResultSchema = z.object({
   serverProof: z.string(),
 });
 export type BridgeReleaseResult = z.infer<typeof BridgeReleaseResultSchema>;
+
+export const FormInputValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.string()),
+]);
+export type FormInputValue = z.infer<typeof FormInputValueSchema>;
+
+export const PageFormInputParamsSchema = z.object({
+  tabId: z.number().int(),
+  ref: z.string().regex(/^ref_[1-9][0-9]*$/),
+  value: FormInputValueSchema,
+});
+export type PageFormInputParams = z.infer<typeof PageFormInputParamsSchema>;
+
+/**
+ * `description` is `<role> "<name>"`. `finalValue` is read back after the events: the value of a
+ * text-like input or textarea (`•••` for a password with text, D-059), the text of a
+ * contenteditable, the selected label of a single select, the selected labels of a multiple
+ * select, `checked` of a checkbox or radio.
+ */
+export const PageFormInputResultSchema = z.object({
+  description: z.string(),
+  finalValue: z.union([z.string(), z.boolean(), z.array(z.string())]),
+});
+export type PageFormInputResult = z.infer<typeof PageFormInputResultSchema>;

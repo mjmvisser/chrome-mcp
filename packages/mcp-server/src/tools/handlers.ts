@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
+import { formInput } from "./formInput.js";
 import { getPageText } from "./getPageText.js";
 import { navigate } from "./navigate.js";
 import { readPage } from "./readPage.js";
@@ -22,7 +23,7 @@ export const handlers: ToolHandlers = {
   get_page_text: getPageText,
   javascript_tool: notImplemented,
   computer: notImplemented,
-  form_input: notImplemented,
+  form_input: formInput,
   upload_image: notImplemented,
   navigate,
   resize_window: resizeWindow,

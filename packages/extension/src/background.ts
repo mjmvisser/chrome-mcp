@@ -1,6 +1,7 @@
 import {
   PageReadParamsSchema,
   PageTextParamsSchema,
+  PageFormInputParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
@@ -108,6 +109,11 @@ registerMethod("page.text", {
   gated: true,
   params: PageTextParamsSchema,
   handler: (p) => sendToContent(p.tabId, "page.text", { maxChars: p.maxChars }),
+});
+registerMethod("page.formInput", {
+  gated: true,
+  params: PageFormInputParamsSchema,
+  handler: (p) => sendToContent(p.tabId, "page.formInput", { ref: p.ref, value: p.value }),
 });
 
 setRequestHandler(route);
