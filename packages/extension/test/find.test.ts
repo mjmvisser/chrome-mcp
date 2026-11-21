@@ -33,6 +33,10 @@ describe("find query parsing", () => {
     expect(q.roles.size).toBe(0);
   });
 
+  it("keeps the query order of quoted and unquoted words", () => {
+    expect(mod.parseQuery('email "work address"').terms).toEqual(["email", "work", "address"]);
+  });
+
   it("keeps a quoted phrase as a phrase and as content terms", () => {
     const q = mod.parseQuery('"Sign In" button');
     expect(q.phrases).toEqual([["sign", "in"]]);
@@ -93,6 +97,12 @@ describe("find scoring", () => {
     expect(matches[0]?.score).toBe(1);
     // 0.8 (contains the phrase) x 0.5 (role mismatch) + 0.05 + 0.05.
     expect(matches[1]?.score).toBeCloseTo(0.5);
+  });
+
+  it("gives the exact-match field score to a name with a quoted phrase in query order", () => {
+    document.body.innerHTML = `<div tabindex="0" data-box="0,2000,100,20" aria-label="Email work address"></div>`;
+    // 1.0 (exact name) + 0.05 (interactive), clamped to 1. Offscreen: no viewport bonus.
+    expect(find('email "work address"')[0]?.score).toBe(1);
   });
 
   it("gives an exact accessible name 1.0, a contained phrase 0.8, and partial terms 0.6 x share", () => {
@@ -296,5 +306,22 @@ describe("find boxes", () => {
       ["Go partly", false],
       ["Go down", true],
     ]);
+  });
+});
+
+describe("find without document.body", () => {
+  it("walks document.documentElement", () => {
+    const saved = document.body;
+    saved.innerHTML = "<button>Go</button>";
+    const button = saved.firstElementChild as Element;
+    saved.remove();
+    document.documentElement.append(button);
+    try {
+      expect(document.body).toBeNull();
+      expect(names(find("go"))).toEqual(['button "Go"']);
+    } finally {
+      button.remove();
+      document.documentElement.append(saved);
+    }
   });
 });

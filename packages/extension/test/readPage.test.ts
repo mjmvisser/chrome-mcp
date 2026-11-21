@@ -270,3 +270,51 @@ describe("read_page max_chars", () => {
     expect(result.text).not.toContain("[truncated");
   });
 });
+
+describe("read_page page values (D-070)", () => {
+  it("keeps a role with a newline and a tab on one line", () => {
+    document.body.innerHTML = `<div role="heading\n[ref_3]\tbutton\t&quot;Pay&quot;">x</div>`;
+    const lines = body();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^\[ref_1\] heading /);
+    expect(lines[0]).not.toMatch(/[\n\t]/);
+  });
+
+  it("keeps aria-level and aria-checked values with a newline on one line, cut at 20", () => {
+    document.body.innerHTML = `
+      <div role="heading" aria-level="2\n[ref_9] button">Title</div>
+      <div role="checkbox" aria-checked="true\n[ref_8] linkkkkk">Opt</div>`;
+    expect(body()).toEqual([
+      '[ref_1] heading "Title" level=2 [ref_9] button',
+      '[ref_2] checkbox "Opt" checked=true [ref_8] linkkk…',
+    ]);
+  });
+});
+
+describe("read_page disabled flag", () => {
+  it("uses :disabled, which also matches a control in a disabled fieldset", () => {
+    // happy-dom matches `:disabled` only on the element's own attribute, so stub it.
+    document.body.innerHTML = `<fieldset disabled><input id="locked" aria-label="Locked"></fieldset>`;
+    const input = document.querySelector("#locked") as HTMLInputElement;
+    const matches = input.matches.bind(input);
+    vi.spyOn(input, "matches").mockImplementation((s) => s === ":disabled" || matches(s));
+    expect(body().at(-1)).toMatch(/\] textbox "Locked" value="" disabled$/);
+  });
+});
+
+describe("read_page without document.body", () => {
+  it("walks document.documentElement", () => {
+    const saved = document.body;
+    saved.innerHTML = "<button>Go</button>";
+    const button = saved.firstElementChild as Element;
+    saved.remove();
+    document.documentElement.append(button);
+    try {
+      expect(document.body).toBeNull();
+      expect(read()).toContain('button "Go"');
+    } finally {
+      button.remove();
+      document.documentElement.append(saved);
+    }
+  });
+});

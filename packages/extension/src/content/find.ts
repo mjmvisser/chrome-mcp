@@ -92,32 +92,37 @@ export function parseQuery(query: string): Query {
   const terms: string[] = [];
   const roles = new Set<string>();
   let search = false;
-  const unquoted = query.replace(/"([^"]*)"/g, (_, phrase: string) => {
-    const words = tokens(phrase);
-    if (words.length > 0) {
-      phrases.push(words);
-      terms.push(...words);
+  // One left-to-right pass keeps the terms in query order. Odd segments are inside quotes,
+  // except the text after an unmatched last quote.
+  const segments = query.split('"');
+  segments.forEach((segment, index) => {
+    if (index % 2 === 1 && index < segments.length - 1) {
+      const words = tokens(segment);
+      if (words.length > 0) {
+        phrases.push(words);
+        terms.push(...words);
+      }
+      return;
     }
-    return " ";
+    const words = segment
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      const pair = `${words[i]} ${words[i + 1]}`;
+      const word = words[i] ?? "";
+      const pairRoles = i + 1 < words.length ? ROLE_WORDS[pair] : undefined;
+      if (pairRoles) {
+        pairRoles.forEach((r) => roles.add(r));
+        i++;
+      } else if (Object.hasOwn(ROLE_WORDS, word)) {
+        ROLE_WORDS[word]?.forEach((r) => roles.add(r));
+        if (word === "search") search = true;
+      } else if (!STOP_WORDS.has(word)) {
+        terms.push(word);
+      }
+    }
   });
-  const words = unquoted
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-  for (let i = 0; i < words.length; i++) {
-    const pair = `${words[i]} ${words[i + 1]}`;
-    const word = words[i] ?? "";
-    const pairRoles = i + 1 < words.length ? ROLE_WORDS[pair] : undefined;
-    if (pairRoles) {
-      pairRoles.forEach((r) => roles.add(r));
-      i++;
-    } else if (Object.hasOwn(ROLE_WORDS, word)) {
-      ROLE_WORDS[word]?.forEach((r) => roles.add(r));
-      if (word === "search") search = true;
-    } else if (!STOP_WORDS.has(word)) {
-      terms.push(word);
-    }
-  }
   return { terms, phrases, roles, search };
 }
 
@@ -244,7 +249,7 @@ export function find(params: FindParams): FindResult {
   const scored: Scored[] = [];
   let order = 0;
   walkVisible(
-    document.body,
+    document.body ?? document.documentElement,
     {
       enter(el, box) {
         order++;

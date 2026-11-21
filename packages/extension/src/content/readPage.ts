@@ -23,6 +23,8 @@ const MAX_ELEMENTS = 20000;
 const CURSOR_BUDGET = 3000;
 const CONTENT_TEXT_MAX = 120;
 const ATTR_TEXT_MAX = 80;
+/** Max length of a printed `aria-*` value (D-070). */
+const ARIA_VALUE_MAX = 20;
 /**
  * Room for `[ref_N] ` in the `max_chars` check. A fixed size keeps the check independent of
  * whether the element already has a ref, so two calls on the same DOM give the same output.
@@ -216,6 +218,11 @@ function isTrue(el: Element, aria: string): boolean {
   return el.getAttribute(aria) === "true";
 }
 
+/** An `aria-*` value from the page, clipped to keep the line intact (D-070). */
+function ariaValue(el: Element, aria: string): string {
+  return clip(el.getAttribute(aria) ?? "", ARIA_VALUE_MAX);
+}
+
 /** True if the box is fully outside the viewport. */
 export function offscreen(box: DOMRect): boolean {
   return box.bottom <= 0 || box.right <= 0 || box.top >= innerHeight || box.left >= innerWidth;
@@ -241,19 +248,20 @@ function attrsOf(
   if (input && (input.type === "checkbox" || input.type === "radio")) {
     attrs.push(`checked=${input.checked}`);
   } else if (el.hasAttribute("aria-checked")) {
-    attrs.push(`checked=${el.getAttribute("aria-checked")}`);
+    attrs.push(`checked=${ariaValue(el, "aria-checked")}`);
   }
   if (el instanceof HTMLOptionElement) attrs.push(`selected=${el.selected}`);
   else if (el.hasAttribute("aria-selected"))
-    attrs.push(`selected=${el.getAttribute("aria-selected")}`);
-  if (el.hasAttribute("aria-expanded")) attrs.push(`expanded=${el.getAttribute("aria-expanded")}`);
+    attrs.push(`selected=${ariaValue(el, "aria-selected")}`);
+  if (el.hasAttribute("aria-expanded")) attrs.push(`expanded=${ariaValue(el, "aria-expanded")}`);
   else if (el.localName === "summary" && el.parentElement instanceof HTMLDetailsElement) {
     attrs.push(`expanded=${el.parentElement.open}`);
   }
-  if (el.hasAttribute("aria-pressed")) attrs.push(`pressed=${el.getAttribute("aria-pressed")}`);
+  if (el.hasAttribute("aria-pressed")) attrs.push(`pressed=${ariaValue(el, "aria-pressed")}`);
 
   const control = el as Partial<HTMLInputElement>;
-  if (control.disabled === true || isTrue(el, "aria-disabled")) attrs.push("disabled");
+  // `:disabled` also covers a control inside a disabled `fieldset`, as in `form_input`.
+  if (el.matches(":disabled") || isTrue(el, "aria-disabled")) attrs.push("disabled");
   if (control.required === true || isTrue(el, "aria-required")) attrs.push("required");
   if (control.readOnly === true || isTrue(el, "aria-readonly")) attrs.push("readonly");
   const invalid = el.getAttribute("aria-invalid");
@@ -264,7 +272,7 @@ function attrsOf(
   const heading = /^h([1-6])$/.exec(el.localName);
   if (heading) attrs.push(`level=${heading[1]}`);
   else if (explicitRole(el) === "heading")
-    attrs.push(`level=${el.getAttribute("aria-level") ?? 2}`);
+    attrs.push(`level=${el.hasAttribute("aria-level") ? ariaValue(el, "aria-level") : 2}`);
   const href = hrefOf(el);
   if (href !== undefined) attrs.push(`href=${href}`);
   if (box && offscreen(box)) attrs.push("offscreen");
@@ -296,7 +304,7 @@ function nonZero(rect: DOMRect): DOMRect | null {
 /** Build the `read_page` output (TSD-05 section 4, TSD-02 section 3.3). */
 export function readPage(params: ReadPageParams): ReadPageResult {
   const refRoot = params.refId === undefined ? undefined : resolve(params.refId);
-  const root = refRoot ?? document.body;
+  const root = refRoot ?? document.body ?? document.documentElement;
   const scale = scaleFor(innerWidth, innerHeight, params.tier);
   const header = `url: ${location.href}  title: "${document.title}"  viewport: ${innerWidth}x${innerHeight}  scale: ${scale}`;
   const lines = [header];

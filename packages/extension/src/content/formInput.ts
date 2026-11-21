@@ -34,7 +34,7 @@ function typeName(value: FormInputValue): string {
 
 /** The option label text, whitespace collapsed. */
 function labelOf(option: HTMLOptionElement): string {
-  return clip(option.text, Number.MAX_SAFE_INTEGER);
+  return clip(option.label || option.text, Number.MAX_SAFE_INTEGER);
 }
 
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {

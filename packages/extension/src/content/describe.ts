@@ -1,6 +1,7 @@
 import { computeAccessibleName, getRole } from "dom-accessibility-api";
 
 const NAME_MAX = 100;
+const ROLE_MAX = 40;
 
 /** Collapse whitespace runs and cut to `max` characters, with `…` as the last one. */
 export function clip(text: string, max: number): string {
@@ -11,10 +12,11 @@ export function clip(text: string, max: number): string {
 /**
  * Role from `getRole`, else the lowercase tag name (TSD-05 section 4.3).
  * A password input has no ARIA role; it is a `textbox` here (D-060).
+ * The role comes from the page, so it is clipped to keep it on one line (D-070).
  */
 export function roleOf(el: Element): string {
   const role = getRole(el);
-  if (role) return role;
+  if (role) return clip(role, ROLE_MAX);
   if (el instanceof HTMLInputElement && el.type === "password") return "textbox";
   return el.tagName.toLowerCase();
 }

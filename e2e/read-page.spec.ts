@@ -80,3 +80,28 @@ test("read_page on long-list.html with filter all returns in under 1 s, truncate
   );
   expect(elapsed).toBeLessThan(1000);
 });
+
+test("a control in a disabled fieldset is disabled in read_page and form_input", async ({
+  harness,
+}) => {
+  const tabId = await openMcpTab(harness, "login.html");
+  const page = harness.context.pages().find((p) => p.url() === harness.fixtureUrl("login.html"));
+  expect(page).toBeDefined();
+  await page
+    ?.locator("#login")
+    .evaluate((form) =>
+      form.insertAdjacentHTML(
+        "beforeend",
+        '<fieldset disabled><input id="locked" aria-label="Locked"></fieldset>',
+      ),
+    );
+
+  const result = await harness.callTool("read_page", { tabId });
+  expect(result.isError, result.text).toBe(false);
+  expect(result.text).toMatch(/\] textbox "Locked" value="" disabled$/m);
+
+  const locked = refOf(result.text, /\] textbox "Locked" /);
+  const input = await harness.callTool("form_input", { tabId, ref: locked, value: "x" });
+  expect(input.isError).toBe(true);
+  expect(input.text).toMatch(/^INVALID_ARGUMENT: .*is disabled/);
+});

@@ -158,6 +158,24 @@ describe("form_input: select", () => {
     expect(() => run("#color", 1)).toThrow(invalid(/not a number/));
   });
 
+  it("matches the option label attribute, as read_page shows it (D-064)", () => {
+    // happy-dom has no `HTMLOptionElement.label`. Chrome returns the attribute, else the text.
+    Object.defineProperty(HTMLOptionElement.prototype, "label", {
+      configurable: true,
+      get(this: HTMLOptionElement) {
+        return this.getAttribute("label") ?? this.text;
+      },
+    });
+    try {
+      document.body.innerHTML = `<select id="s" aria-label="S">
+        <option value="">Pick</option><option value="x" label="Short">Long text</option></select>`;
+      expect(run("#s", "Short").finalValue).toBe("Short");
+      expect((document.querySelector("#s") as HTMLSelectElement).value).toBe("x");
+    } finally {
+      delete (HTMLOptionElement.prototype as { label?: string }).label;
+    }
+  });
+
   it("sets exactly the wanted options of a multiple select", () => {
     expect(run("#tags", ["b", "Gamma"]).finalValue).toEqual(["Beta", "Gamma"]);
     const select = document.querySelector("#tags") as HTMLSelectElement;

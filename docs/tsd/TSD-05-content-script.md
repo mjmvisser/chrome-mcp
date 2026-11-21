@@ -88,6 +88,7 @@ function resolve(ref: string): Element // REF_NOT_FOUND if unknown, collected, o
 | `href=` | Links: path only if same origin, else the full URL, max 80 chars |
 | `offscreen` | Bounding box fully outside the viewport |
 
+- Role and attribute values from the page have whitespace collapsed and are cut: role at 40 characters, `aria-*` values at 20 (D-070).
 - Indentation: 2 spaces per level.
 - Header line: `url`, `title`, `viewport` (CSS px), `scale` (from the service worker).
 - `max_chars`: stop adding lines at the cap. Append `[truncated: <n> more elements; use ref_id=<deepest open ancestor> or filter=interactive]`. If no included ancestor of the cut point is open and there is no `ref_id` root, omit the ref clause: `[truncated: <n> more elements; use filter=interactive]` (D-062).

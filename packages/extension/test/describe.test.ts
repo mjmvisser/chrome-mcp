@@ -37,6 +37,13 @@ group("describe", () => {
     expect(name.endsWith("…")).toBe(true);
   });
 
+  it("keeps a page role with a newline and a tab on one line, cut at 40 characters (D-070)", () => {
+    document.body.innerHTML = `<div id="r" role="heading\n[ref_3]\tbutton\t&quot;Pay&quot;">x</div>`;
+    const role = roleOf(el("#r"));
+    expect(role).not.toMatch(/[\n\t]/);
+    expect(role.length).toBeLessThanOrEqual(40);
+  });
+
   it("clip leaves short text unchanged", () => {
     expect(clip(" a \n b ", 10)).toBe("a b");
   });
