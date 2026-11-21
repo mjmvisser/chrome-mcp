@@ -1,10 +1,12 @@
 import { ESLint } from "eslint";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // NFR-1 and the server stdout rule: the lint rules must reject these patterns.
 const rootDir = fileURLToPath(new URL("../../..", import.meta.url));
 const eslint = new ESLint({ cwd: rootDir });
+// The first lint call loads the whole config and plugins, which takes seconds under load.
+vi.setConfig({ testTimeout: 30_000 });
 
 async function ruleIds(code: string, file: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath: `${rootDir}${file}` });
