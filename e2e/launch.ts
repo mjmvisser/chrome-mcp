@@ -31,11 +31,16 @@ async function serviceWorkerOf(context: BrowserContext): Promise<Worker> {
 export async function launchExtension(
   extensionDir: string,
   prefix: string,
+  extraArgs: string[] = [],
 ): Promise<LaunchedExtension> {
   const userDataDir = await mkdtemp(join(tmpdir(), `${prefix}-`));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
-    args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`],
+    args: [
+      `--disable-extensions-except=${extensionDir}`,
+      `--load-extension=${extensionDir}`,
+      ...extraArgs,
+    ],
   });
   const close = async (): Promise<void> => {
     await context.close();

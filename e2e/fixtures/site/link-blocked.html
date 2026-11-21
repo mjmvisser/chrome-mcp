@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Link To Blocked</title>
+  </head>
+  <body>
+    <a id="blocked" href="#">Blocked host</a>
+    <script>
+      document.getElementById("blocked").href =
+        "http://blocked.test:" + location.port + "/index.html";
+    </script>
+  </body>
+</html>

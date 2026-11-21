@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Window Open</title>
+  </head>
+  <body>
+    <button id="open">Open</button>
+    <script>
+      document.getElementById("open").addEventListener("click", function () {
+        window.open("page2.html", "_blank", "popup,width=400,height=300");
+      });
+    </script>
+  </body>
+</html>

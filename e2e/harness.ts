@@ -1,0 +1,201 @@
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { expect, test as base, type BrowserContext, type Worker } from "@playwright/test";
+import { createReadStream } from "node:fs";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createServer as createHttpServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { tmpdir } from "node:os";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { builtExtensionDir, launchExtension } from "./launch.js";
+
+// Assumes `npm run build` ran before the E2E tests.
+const serverFile = fileURLToPath(new URL("../packages/mcp-server/dist/index.js", import.meta.url));
+const siteDir = fileURLToPath(new URL("./fixtures/site/", import.meta.url));
+
+/** Test-only domains: Chromium maps every `*.test` host to the fixture server. */
+export const hostResolverRules = "MAP *.test 127.0.0.1";
+
+const CONNECT_TIMEOUT_MS = 30_000;
+
+const contentTypes: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".png": "image/png",
+};
+
+export interface ToolResult {
+  isError: boolean;
+  /** Text of the first content item, or "". */
+  text: string;
+  content: unknown[];
+}
+
+export interface Harness {
+  context: BrowserContext;
+  worker: Worker;
+  dataDir: string;
+  /** Port of the bridge. */
+  bridgePort: number;
+  /** Port of the fixture HTTP server. */
+  fixturePort: number;
+  /** URL on the fixture server. `host` may be a `*.test` name, for example `blocked.test`. */
+  fixtureUrl(path: string, host?: string): string;
+  callTool(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
+}
+
+export interface HarnessOptions {
+  /** Extra environment variables for the server. */
+  serverEnv: Record<string, string>;
+}
+
+async function freePort(): Promise<number> {
+  const server = createNetServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/** Serve `siteDir` and a `/redirect?to=<url>` route that answers 302. */
+async function startFixtureServer(): Promise<{ server: Server; port: number }> {
+  const server = createHttpServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? "/", "http://fixture.invalid");
+      if (url.pathname === "/redirect") {
+        const to = url.searchParams.get("to");
+        if (!to) {
+          res.writeHead(400).end("missing to");
+          return;
+        }
+        res.writeHead(302, { location: to }).end();
+        return;
+      }
+      const relative = url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname;
+      const file = normalize(join(siteDir, relative));
+      if (!file.startsWith(siteDir.endsWith(sep) ? siteDir : siteDir + sep)) {
+        res.writeHead(403).end();
+        return;
+      }
+      try {
+        if (!(await stat(file)).isFile()) throw new Error("not a file");
+      } catch {
+        res.writeHead(404).end("not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": contentTypes[extname(file)] ?? "text/plain" });
+      createReadStream(file).pipe(res);
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  return { server, port: typeof address === "object" && address ? address.port : 0 };
+}
+
+/** Start the server, the fixture site and Chromium. Wait until the bridge is connected. */
+export async function startHarness(options: Partial<HarnessOptions> = {}): Promise<{
+  harness: Harness;
+  stop(): Promise<void>;
+}> {
+  const cleanups: (() => Promise<void>)[] = [];
+  const stop = async (): Promise<void> => {
+    for (const cleanup of cleanups.reverse()) await cleanup().catch(() => undefined);
+  };
+  try {
+    const dataDir = await mkdtemp(join(tmpdir(), "lbm-e2e-data-"));
+    cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
+    const bridgePort = await freePort();
+    const fixture = await startFixtureServer();
+    cleanups.push(() => {
+      const closed = new Promise<void>((resolve) => fixture.server.close(() => resolve()));
+      fixture.server.closeAllConnections();
+      return closed;
+    });
+
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+    }
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [serverFile],
+      env: {
+        ...env,
+        ...options.serverEnv,
+        LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
+        LOCAL_BROWSER_MCP_PORT: String(bridgePort),
+      },
+      cwd: dataDir,
+      stderr: "ignore",
+    });
+    const client = new Client({ name: "e2e-harness", version: "0.0.0" });
+    cleanups.push(() => client.close());
+    await client.connect(transport);
+    const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
+
+    const launched = await launchExtension(builtExtensionDir, "lbm-e2e-profile", [
+      `--host-resolver-rules=${hostResolverRules}`,
+    ]);
+    cleanups.push(() => launched.close());
+    const { worker, context } = launched;
+    await worker.evaluate(
+      async ({ port, token }) => {
+        const stored = await chrome.storage.local.get("settings");
+        await chrome.storage.local.set({
+          settings: { ...(stored.settings as object | undefined), port, token },
+        });
+      },
+      { port: bridgePort, token },
+    );
+    // The extension mirrors its state to `chrome.storage.session`. This wait needs no
+    // tool call, so it has no side effect (a tool call could create the agent window).
+    await expect
+      .poll(
+        () =>
+          worker.evaluate(async () => {
+            const stored = await chrome.storage.session.get("connection");
+            return (stored["connection"] as { state?: string } | undefined)?.state;
+          }),
+        { timeout: CONNECT_TIMEOUT_MS, message: "the bridge did not connect within 30 s" },
+      )
+      .toBe("connected");
+
+    const harness: Harness = {
+      context,
+      worker,
+      dataDir,
+      bridgePort,
+      fixturePort: fixture.port,
+      fixtureUrl: (path, host = "localhost") =>
+        `http://${host}:${fixture.port}/${path.replace(/^\//, "")}`,
+      callTool: async (name, args = {}) => {
+        const result = await client.callTool({ name, arguments: args });
+        const content = result.content as { text?: string }[];
+        return { isError: result.isError === true, text: content[0]?.text ?? "", content };
+      },
+    };
+    return { harness, stop };
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+}
+
+/** Fixture `harness`: one server, one Chromium and one fixture site for each test. */
+export const test = base.extend<{ harness: Harness; harnessOptions: Partial<HarnessOptions> }>({
+  harnessOptions: [{}, { option: true }],
+  harness: async ({ harnessOptions }, use) => {
+    const { harness, stop } = await startHarness(harnessOptions);
+    try {
+      await use(harness);
+    } finally {
+      await stop();
+    }
+  },
+});
+
+export { expect };
