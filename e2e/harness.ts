@@ -45,6 +45,8 @@ export interface Harness {
   /** URL on the fixture server. `host` may be a `*.test` name, for example `blocked.test`. */
   fixtureUrl(path: string, host?: string): string;
   callTool(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
+  /** Close the MCP client. The server sees the end of stdin and exits. */
+  stopServer(): Promise<void>;
 }
 
 export interface HarnessOptions {
@@ -177,6 +179,7 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
         const content = result.content as { text?: string }[];
         return { isError: result.isError === true, text: content[0]?.text ?? "", content };
       },
+      stopServer: () => client.close(),
     };
     return { harness, stop };
   } catch (err) {

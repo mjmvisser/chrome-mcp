@@ -148,6 +148,22 @@ describe("stub handlers over MCP", () => {
     });
   });
 
+  it("MS-2: NOT_CONNECTED arrives within the grace period plus 200 ms", async () => {
+    const grace = 1500;
+    await withClient({ LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: String(grace) }, async (client) => {
+      // Warm up: the first call binds the bridge port. Time only the wait for the extension.
+      await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      const start = performance.now();
+      const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
+      const elapsed = performance.now() - start;
+      expect(text(result)).toMatch(/^NOT_CONNECTED: /);
+      // Upper bound from TSD-03 section 10. The lower bound (grace - 100 ms) shows that the
+      // server waits for the grace period and does not fail early.
+      expect(elapsed).toBeLessThanOrEqual(grace + 200);
+      expect(elapsed).toBeGreaterThanOrEqual(grace - 100);
+    });
+  }, 20_000);
+
   it("keeps running and returns INTERNAL when the host cannot be bound", async () => {
     await withClient({ LOCAL_BROWSER_MCP_HOST: "203.0.113.1" }, async (client) => {
       const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
