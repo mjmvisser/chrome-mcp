@@ -116,6 +116,22 @@ export const PageReadResultSchema = z.object({
 });
 export type PageReadResult = z.infer<typeof PageReadResultSchema>;
 
+export const PageTextParamsSchema = z.object({
+  tabId: z.number().int(),
+  maxChars: z.number().int().min(1000).max(80000).default(40000),
+});
+export type PageTextParams = z.infer<typeof PageTextParamsSchema>;
+
+/** `text` already ends with the truncation marker when `truncated` is true. */
+export const PageTextResultSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  text: z.string(),
+  source: z.enum(["readability", "fallback"]),
+  truncated: z.boolean(),
+});
+export type PageTextResult = z.infer<typeof PageTextResultSchema>;
+
 /** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
 export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });
 export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;

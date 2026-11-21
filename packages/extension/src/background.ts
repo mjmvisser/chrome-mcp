@@ -1,5 +1,6 @@
 import {
   PageReadParamsSchema,
+  PageTextParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
@@ -19,6 +20,7 @@ import {
   reconnectNow,
   setRequestHandler,
 } from "./connection.js";
+import { sendToContent } from "./contentBridge.js";
 import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
@@ -101,6 +103,11 @@ registerMethod("page.read", {
   gated: true,
   params: PageReadParamsSchema,
   handler: pageRead,
+});
+registerMethod("page.text", {
+  gated: true,
+  params: PageTextParamsSchema,
+  handler: (p) => sendToContent(p.tabId, "page.text", { maxChars: p.maxChars }),
 });
 
 setRequestHandler(route);
