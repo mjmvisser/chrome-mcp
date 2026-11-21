@@ -29,6 +29,7 @@ import { z } from "zod";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { Logger } from "../log.js";
 import { BridgeError } from "./BridgeError.js";
+import { truncateUtf8 } from "../label.js";
 import { NOT_OWNER } from "./ownership.js";
 
 export { BridgeError } from "./BridgeError.js";
@@ -49,6 +50,10 @@ export interface BridgeServerOptions {
   maxPayload?: number;
   /** Clock in milliseconds for the `ts` window and the replay cache. Tests inject it. */
   now?: () => number;
+  /** A control connection that sends nothing is closed after this long. Default 5000. */
+  controlIdleMs?: number;
+  /** Test only: runs at the start of the handshake check, so a test can hold a handshake. */
+  verifyHook?: (req: IncomingMessage) => Promise<void> | void;
 }
 
 export interface RequestOptions {
@@ -86,8 +91,16 @@ interface Waiter {
   timer: NodeJS.Timeout;
 }
 
-/** A control connection that sends nothing is closed after this long. */
-const CONTROL_IDLE_MS = 5000;
+const DEFAULT_CONTROL_IDLE_MS = 5000;
+
+/** A control connection carries one small request (TSD-01 section 5.3). */
+const CONTROL_MAX_MESSAGE_BYTES = 4096;
+
+/** WebSocket close code 1009 (RFC 6455). */
+const CLOSE_MESSAGE_TOO_BIG = 1009;
+
+/** The holder cuts `requesterLabel` to this many bytes (D-043). */
+const REQUESTER_LABEL_MAX_BYTES = 100;
 
 const HelloVersionSchema = z.object({ protocolVersion: z.number().int() });
 
@@ -117,15 +130,18 @@ function roleOf(protocols: Iterable<string>): string | undefined {
 /**
  * The reason of a 4001 close: JSON `{"newOwner":"<label>"}` of at most 123 bytes
  * (TSD-01 section 6). It cuts the label on a code point, so the JSON stays valid.
+ * One pass: it adds the escaped size of each code point until the budget is full.
  */
 export function takeoverReason(label: string): string {
-  const points = Array.from(label);
-  let reason = JSON.stringify({ newOwner: points.join("") });
-  while (Buffer.byteLength(reason) > MAX_CLOSE_REASON_BYTES) {
-    points.pop();
-    reason = JSON.stringify({ newOwner: points.join("") });
+  const budget = MAX_CLOSE_REASON_BYTES - Buffer.byteLength(JSON.stringify({ newOwner: "" }));
+  let bytes = 0;
+  let kept = "";
+  for (const char of label) {
+    bytes += Buffer.byteLength(JSON.stringify(char)) - 2;
+    if (bytes > budget) break;
+    kept += char;
   }
-  return reason;
+  return JSON.stringify({ newOwner: kept });
 }
 
 function rawToString(data: RawData): string {
@@ -140,6 +156,8 @@ export class BridgeServer {
   private wss: WebSocketServer | undefined;
   private extension: Connection | undefined;
   private mismatch = false;
+  /** True after `close()`. A closed server never binds again. */
+  private closed = false;
   /** True after a `bridge.release` until the next `start`. */
   private released = false;
   private readonly waiters = new Set<Waiter>();
@@ -176,6 +194,7 @@ export class BridgeServer {
    * after a release or a failed bind.
    */
   start(options: StartOptions = {}): Promise<StartResult> {
+    if (this.closed) return Promise.resolve({ failed: "shutting down" });
     if (this.wss) return Promise.resolve("listening");
     return new Promise((resolve) => {
       const wss = new WebSocketServer({
@@ -204,9 +223,16 @@ export class BridgeServer {
       wss.once("error", onStartError);
       wss.once("listening", () => {
         wss.removeListener("error", onStartError);
+        if (this.closed) {
+          // `close()` ran while the bind was in progress.
+          wss.close();
+          resolve({ failed: "shutting down" });
+          return;
+        }
         wss.on("error", (error) => this.log.error(`bridge listener error: ${error.message}`));
         this.wss = wss;
         this.released = false;
+        this.mismatch = false;
         this.log.info(`bridge listening on ${this.options.host}:${this.port}`);
         resolve("listening");
       });
@@ -216,6 +242,7 @@ export class BridgeServer {
 
   /** Closes all sockets and the listener. Pending requests reject with NOT_CONNECTED. */
   async close(): Promise<void> {
+    this.closed = true;
     const wss = this.wss;
     this.wss = undefined;
     for (const waiter of [...this.waiters]) {
@@ -254,6 +281,7 @@ export class BridgeServer {
 
   /** Sends a request to the extension. Rejects with a BridgeError. */
   request(method: string, params: unknown, options: RequestOptions): Promise<unknown> {
+    if (this.released) return Promise.reject(this.takenOverError());
     const connection = this.extension;
     if (!connection?.ready || connection.ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new BridgeError("NOT_CONNECTED", "the extension is not connected"));
@@ -300,6 +328,14 @@ export class BridgeServer {
     else waiter.resolve();
   }
 
+  /**
+   * Puts a nonce in the replay cache, as if a handshake had used it. `Ownership` calls it
+   * for the nonce of its own control request, so a recorded copy cannot be replayed here.
+   */
+  markNonceUsed(nonce: string, ts: number): void {
+    this.seenNonces.set(nonce, ts * 1000 + AUTH_REPLAY_SECONDS * 1000);
+  }
+
   private now(): number {
     return this.options.now?.() ?? Date.now();
   }
@@ -315,6 +351,7 @@ export class BridgeServer {
       callback(false, status, reason);
     };
     try {
+      await this.options.verifyHook?.(req);
       const authOffers = protocols.filter((p) => p.startsWith(AUTH_SUBPROTOCOL_PREFIX));
       const auth =
         authOffers.length === 1 ? parseAuthSubprotocol(authOffers[0] as string) : undefined;
@@ -383,7 +420,10 @@ export class BridgeServer {
 
   /** A control connection accepts only `bridge.release`, answers once, and closes. */
   private onControlConnection(ws: WebSocket, nonce: string): void {
-    const idle = setTimeout(() => ws.terminate(), CONTROL_IDLE_MS);
+    const idle = setTimeout(
+      () => ws.terminate(),
+      this.options.controlIdleMs ?? DEFAULT_CONTROL_IDLE_MS,
+    );
     ws.on("close", () => clearTimeout(idle));
     ws.once("message", (data) => {
       void this.onControlMessage(ws, nonce, data).catch((error: unknown) => {
@@ -399,8 +439,15 @@ export class BridgeServer {
     let id: unknown = null;
     let method: unknown;
     let params: unknown;
+    const text = rawToString(data);
+    if (Buffer.byteLength(text) > CONTROL_MAX_MESSAGE_BYTES) {
+      // `ws` has one `maxPayload` for the whole listener, so the check runs here.
+      this.log.warn("control request too large; closing");
+      ws.close(CLOSE_MESSAGE_TOO_BIG);
+      return;
+    }
     try {
-      const parsed: unknown = JSON.parse(rawToString(data));
+      const parsed: unknown = JSON.parse(text);
       if (parsed && typeof parsed === "object") {
         if ("id" in parsed) id = parsed.id;
         if ("method" in parsed) method = parsed.method;
@@ -421,9 +468,10 @@ export class BridgeServer {
     const previousLabel = this.options.sessionLabel();
     const serverProof = await computeServerProof(this.options.token, nonce);
     if (!this.wss) return fail(JSONRPC_ERRORS.APPLICATION, NOT_OWNER);
-    this.log.warn(`takeover: releasing the bridge to "${request.data.requesterLabel}"`);
+    const requester = truncateUtf8(request.data.requesterLabel, REQUESTER_LABEL_MAX_BYTES);
+    this.log.warn(`takeover: releasing the bridge to "${requester}"`);
     // Close the listener first, so the port is free when the requester reads the reply.
-    this.release(request.data.requesterLabel);
+    this.release(requester);
     const result: BridgeReleaseResult = { released: true, previousLabel, serverProof };
     ws.send(JSON.stringify({ jsonrpc: "2.0", id, result }), () => ws.close(CLOSE_CODES.NORMAL));
   }
@@ -433,6 +481,7 @@ export class BridgeServer {
     const wss = this.wss;
     this.wss = undefined;
     this.released = true;
+    this.mismatch = false;
     const connection = this.extension;
     this.extension = undefined;
     if (connection) {
@@ -445,7 +494,6 @@ export class BridgeServer {
       connection.ws.close(CLOSE_CODES.TAKEOVER, takeoverReason(newOwner));
     }
     for (const waiter of [...this.waiters]) this.settleWaiter(waiter, this.takenOverError());
-    this.log.info("ownership: owner -> nonOwner (released)");
     wss?.close();
   }
 

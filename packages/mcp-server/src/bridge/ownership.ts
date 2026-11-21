@@ -15,7 +15,7 @@ import { BridgeError } from "./BridgeError.js";
 export type OwnershipState = "owner" | "nonOwner" | "acquiring";
 
 export interface OwnershipOptions {
-  bridge: Pick<BridgeServer, "start" | "listening">;
+  bridge: Pick<BridgeServer, "start" | "listening" | "markNonceUsed">;
   host: string;
   port: number;
   token: string;
@@ -34,6 +34,9 @@ export interface OwnershipOptions {
 type ReleaseOutcome = "released" | "refused" | "tokenMismatch" | "failed";
 
 const RELEASE_REQUEST_ID = 1;
+
+/** A control connection gets one small reply, so the requester limits the frame size. */
+const CONTROL_MAX_PAYLOAD = 4096;
 
 /** The error message of a control reply from a server that already released the port. */
 export const NOT_OWNER = "not the owner";
@@ -97,6 +100,8 @@ export class Ownership {
       );
     }
     if (this.options.bridge.listening) return Promise.resolve();
+    // Log owner -> nonOwner (a release since the last call) before the state is `acquiring`.
+    this.logState();
     const attempt = this.acquire().finally(() => {
       this.acquiring = undefined;
       this.logState();
@@ -131,7 +136,7 @@ export class Ownership {
       if (outcome === "failed") throw portInUse("it did not release the port");
       const bound = await this.retryBind();
       if (bound === "listening") {
-        this.log.info(`took over the bridge on port ${this.options.port}`);
+        this.log.warn(`took over the bridge on port ${this.options.port}`);
         return;
       }
       if (typeof bound === "object") {
@@ -168,35 +173,45 @@ export class Ownership {
       };
       const timer = setTimeout(() => finish("failed", "timed out"), releaseTimeoutMs);
       const nonce = generateNonce();
-      void buildAuthSubprotocol({
-        token,
-        role: SUBPROTOCOL_CONTROL,
-        ts: Math.floor(Date.now() / 1000),
-        nonce,
-      }).then((auth) => {
+      const ts = Math.floor(Date.now() / 1000);
+      void buildAuthSubprotocol({ token, role: SUBPROTOCOL_CONTROL, ts, nonce }).then((auth) => {
         if (done) return;
+        // After the takeover this server accepts the same proof. A recorded copy must fail.
+        this.options.bridge.markNonceUsed(nonce, ts);
         const url = new URL("ws://localhost/");
         url.hostname = host.includes(":") ? `[${host}]` : host;
         url.port = String(port);
         const socket = new WebSocket(url, [SUBPROTOCOL_CONTROL, auth], {
           perMessageDeflate: false,
+          maxPayload: CONTROL_MAX_PAYLOAD,
           handshakeTimeout: releaseTimeoutMs,
         });
         ws = socket;
         let replied = false;
         socket.on("unexpected-response", (_req, res) => {
           res.resume();
-          if (res.statusCode === 401) finish("tokenMismatch");
-          else finish("failed", `HTTP ${res.statusCode ?? 0}`);
+          const status = res.statusCode ?? 0;
+          if (status === 401) finish("tokenMismatch");
+          // 503 and 426: the holder closed its listener during this handshake (D-043).
+          else if (status === 503 || status === 426) finish("refused");
+          else finish("failed", `HTTP ${status}`);
         });
         socket.on("error", (error: NodeJS.ErrnoException) => {
-          if (error.code === "ECONNREFUSED") finish("refused");
-          else finish("failed", error.message);
+          if (
+            error.code === "ECONNREFUSED" ||
+            error.code === "ECONNRESET" ||
+            error.message === "socket hang up"
+          ) {
+            finish("refused");
+          } else finish("failed", error.message);
         });
         // The owner closes the socket right after the reply, so a close can follow the
         // message before the proof check ends.
-        socket.on("close", () => {
-          if (!replied) finish("failed", "closed before a reply");
+        socket.on("close", (code) => {
+          if (replied) return;
+          // Close 1000 with no reply: the holder released the port during this request.
+          if (code === 1000) finish("refused");
+          else finish("failed", "closed before a reply");
         });
         socket.on("open", () => {
           socket.send(

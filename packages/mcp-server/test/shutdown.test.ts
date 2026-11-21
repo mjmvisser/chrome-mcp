@@ -33,6 +33,8 @@ interface Running {
   child: ChildProcess;
   port: number;
   exit: Promise<{ code: number | null; at: number }>;
+  /** Everything the server wrote to stderr so far. */
+  stderr: () => string;
 }
 
 /** Starts a server with an env token and waits for "bridge listening". */
@@ -57,8 +59,8 @@ async function startListening(): Promise<Running> {
   const exit = new Promise<{ code: number | null; at: number }>((resolve) => {
     child.once("close", (code) => resolve({ code, at: performance.now() }));
   });
+  let stderr = "";
   await new Promise<void>((resolve, reject) => {
-    let stderr = "";
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
       stderr += chunk;
@@ -66,7 +68,25 @@ async function startListening(): Promise<Running> {
     });
     void exit.then(() => reject(new Error(`exited early: ${stderr}`)));
   });
-  return { child, port, exit };
+  return { child, port, exit, stderr: () => stderr };
+}
+
+/** Connects an authenticated fake extension. Resolves when the socket is open. */
+async function connectExtension(port: number): Promise<WebSocket> {
+  const protocol = await buildAuthSubprotocol({
+    token: TOKEN,
+    role: EXT_PROTOCOL,
+    ts: Math.floor(Date.now() / 1000),
+    nonce: randomBytes(16).toString("base64url"),
+  });
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/`, [EXT_PROTOCOL, protocol], {
+    headers: { origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop" },
+  });
+  await new Promise<void>((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("error", reject);
+  });
+  return ws;
 }
 
 async function expectBindable(port: number): Promise<void> {
@@ -80,10 +100,14 @@ async function expectBindable(port: number): Promise<void> {
 
 describe("MS-8 graceful shutdown", () => {
   it("SIGTERM exits 0 within 1 s and frees the port", async () => {
-    const { child, port, exit } = await startListening();
+    const { child, port, exit, stderr } = await startListening();
+    const ws = await connectExtension(port);
+    const closed = new Promise<number>((resolve) => ws.once("close", (code) => resolve(code)));
     const start = performance.now();
     child.kill("SIGTERM");
+    expect(await closed).toBe(1000);
     const result = await exit;
+    expect(stderr()).toContain("shutting down: SIGTERM");
     expect(result.code).toBe(0);
     expect(result.at - start).toBeLessThan(1000);
     await expectBindable(port);
@@ -100,19 +124,7 @@ describe("MS-8 graceful shutdown", () => {
 
   it("stdin end closes the extension socket with 1000 and exits 0 within 1 s", async () => {
     const { child, port, exit } = await startListening();
-    const protocol = await buildAuthSubprotocol({
-      token: TOKEN,
-      role: EXT_PROTOCOL,
-      ts: Math.floor(Date.now() / 1000),
-      nonce: randomBytes(16).toString("base64url"),
-    });
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, [EXT_PROTOCOL, protocol], {
-      headers: { origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop" },
-    });
-    await new Promise<void>((resolve, reject) => {
-      ws.once("open", () => resolve());
-      ws.once("error", reject);
-    });
+    const ws = await connectExtension(port);
     const closed = new Promise<number>((resolve) => ws.once("close", (code) => resolve(code)));
     const start = performance.now();
     child.stdin?.end();

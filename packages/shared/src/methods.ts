@@ -54,7 +54,7 @@ export const TabsCreateResultSchema = z.object({
 export type TabsCreateResult = z.infer<typeof TabsCreateResultSchema>;
 
 /** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
-export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string() });
+export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });
 export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;
 
 export const BridgeReleaseResultSchema = z.object({

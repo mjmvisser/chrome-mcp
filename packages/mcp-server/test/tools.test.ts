@@ -157,15 +157,24 @@ describe("stub handlers over MCP", () => {
   });
 
   it("returns PORT_IN_USE when another process holds the port", async () => {
-    // A plain HTTP server refuses the WebSocket upgrade at once (BP-9).
-    const blocker = createHttpServer();
+    // A holder that answers every request and upgrade with HTTP 404 (BP-9). A bare HTTP
+    // server would never answer an upgrade, and the test would pass only through the
+    // 2 s release timeout.
+    const notFound = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
+    const blocker = createHttpServer((_req, res) => {
+      res.statusCode = 404;
+      res.end();
+    });
+    blocker.on("upgrade", (_req, socket) => socket.end(notFound));
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
     const address = blocker.address();
     const port = typeof address === "object" && address ? address.port : 0;
     try {
       await withClient({ LOCAL_BROWSER_MCP_PORT: String(port) }, async (client) => {
+        const started = Date.now();
         const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
         expect(text(result)).toMatch(/^PORT_IN_USE: /);
+        expect(Date.now() - started).toBeLessThan(1000);
       });
     } finally {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
