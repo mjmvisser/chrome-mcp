@@ -351,5 +351,6 @@ Rules:
   - A server that has already released the port answers `bridge.release` with `not the owner`.
   - The server closes a control connection that sends nothing for 5 s.
   - `requesterLabel` has at most 256 characters. The holder cuts it to 100 bytes before it logs it or builds the 4001 reason.
+  - A control message has at most 4096 bytes in both directions. The holder closes a larger first message with 1009.
 - **Alternatives:** Only `not the owner` and "connect refused" go to the bind retries (D-041); the old owner keeps accepting control upgrades until in-flight handshakes finish.
 - **Reason:** When two servers call tools at the same moment, the second control handshake can still be in progress when the owner closes its listener. The `ws` library then answers HTTP 503, resets the connection, or closes the socket without a reply. All of these mean that the port is being freed. Without this rule, the second server fails with `PORT_IN_USE`, which BP-13 forbids. A holder that is not a local-browser-mcp server ends in `PORT_IN_USE` after at most about 8 s (two rounds of the 2 s release timeout and the 2 s bind window).

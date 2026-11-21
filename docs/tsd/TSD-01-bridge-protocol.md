@@ -152,7 +152,7 @@ Field-level schemas live in `packages/shared/src/methods.ts`. Tool-level semanti
 |---|---|---|
 | `bridge.release` | `{ requesterLabel: string }` | `{ released: true, previousLabel: string, serverProof: string }` |
 
-A control connection accepts only this method. Other methods get -32601. It closes after the response. A control connection that sends nothing for 5 s is closed. A server that has already released the port answers `bridge.release` with the application error `not the owner` (D-043). `requesterLabel` has at most 256 characters; the holder cuts it to 100 bytes before it logs it or puts it in the 4001 reason. `serverProof` is computed as in section 2.3 with the nonce of the control connection. The requester checks it before it treats the port as released.
+A control connection accepts only this method. Other methods get -32601. It closes after the response. A control connection that sends nothing for 5 s is closed. A server that has already released the port answers `bridge.release` with the application error `not the owner` (D-043). A control message has at most 4096 bytes: the requester sets this limit on its socket, and the holder closes a control connection with 1009 when its first message is larger. `requesterLabel` has at most 256 characters; the holder cuts it to 100 bytes before it logs it or puts it in the 4001 reason. `serverProof` is computed as in section 2.3 with the nonce of the control connection. The requester checks it before it treats the port as released.
 
 ## 6. Close codes
 
