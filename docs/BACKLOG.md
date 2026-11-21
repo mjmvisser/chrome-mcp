@@ -56,7 +56,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S) Check result: yes in Chromium 159. Call it at each worker start (D-058).
 - [x] B-041 Ref registry. (S)
 - [x] B-042 Tree builder and tool `read_page`. (L) Refs match `ref_N` (D-056).
-- [ ] B-043 Tool `find`. (M)
+- [x] B-043 Tool `find`. (M)
 - [x] B-044 Tool `get_page_text` (Readability and fallback). (M)
 - [x] B-045 Tool `form_input`. (M)
 - [x] B-046 Fixture pages: login form, React 18 controlled form, Vue 3 form, shadow DOM, article, long list, dialogs, drag-and-drop, file input, drop zone. (M)
