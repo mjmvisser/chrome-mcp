@@ -1,0 +1,8 @@
+# The workspace is a bind mount from macOS. Keep LF endings in the container.
+* text=auto eol=lf
+*.sh text eol=lf
+*.pdf binary
+*.png binary
+# docs/SPEC.md and docs/reference/ are records. Keep them byte for byte.
+/docs/SPEC.md -text
+/docs/reference/** -text

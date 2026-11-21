@@ -32,7 +32,7 @@ The full tool list is in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-
 
 - macOS with Google Chrome 120 or later.
 - VS Code with the Dev Containers extension, and Docker.
-- Claude Code. The Dev Container installs the VS Code extension.
+- Claude Code. The Dev Container installs the VS Code extension and the CLI.
 
 The container image includes Node 22 and Playwright Chromium for the E2E tests.
 
@@ -40,7 +40,12 @@ The container image includes Node 22 and Playwright Chromium for the E2E tests.
 
 ### 1. Open the Dev Container
 
-Open the repository in VS Code and run **Dev Containers: Reopen in Container**. The `postCreateCommand` runs `npm ci`.
+Warning: in the container, Claude Code starts in the `bypassPermissions` mode. It runs tools without a prompt.
+
+1. Optional: set `CLAUDE_CODE_OAUTH_TOKEN` in the host environment before you start VS Code. Claude Code in the container then logs in with it. If you do not set it, run `/login` once. The login stays on a Docker volume after a rebuild.
+2. Open the repository in VS Code and run **Dev Containers: Reopen in Container**.
+
+`.devcontainer/post-create.sh` sets the `bypassPermissions` mode in the Claude Code user settings on the volume and runs `npm ci`. `node_modules` is on a Docker volume, not in the checkout (D-073).
 
 ### 2. Build
 

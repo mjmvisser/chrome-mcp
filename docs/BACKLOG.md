@@ -1,8 +1,19 @@
 # Backlog
 
-Status: `[ ]` to do, `[~]` in progress, `[x]` done. IDs are stable. Do not reuse an ID. A task keeps its ID when it moves to another milestone. Milestones are defined in [PLAN.md](PLAN.md).
+Put each entry under the heading of its milestone. Milestones are defined in [PLAN.md](PLAN.md). Write each entry on one line in this format:
 
-Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
+`- [<status>] B-<number> <task>. (<size>)`
+
+| Status | Meaning |
+| :-- | :-- |
+| `[ ]` | Open |
+| `[~]` | In progress |
+| `[x]` | Done |
+
+- IDs are stable. Give each new entry the next free number. Do not use a number again.
+- A task keeps its ID when it moves to another milestone.
+- Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days, XL more than 3 days. Split an XL entry into smaller entries before you start it.
+- Do not delete entries. To drop an entry, set its status to `[ ]` and put the rest of the line in strikethrough: `- [ ] ~~B-001 <task>. (S)~~`
 
 ## M0: Repository and tooling
 
@@ -15,6 +26,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-007 `devcontainer.json`: replace the 9229 forward and its `portsAttributes` entry with 18765, and add `postCreateCommand: npm ci`. No token variables (D-021). (S)
 - [x] B-008 Confirm the MCP SDK v2 package names, class names, and tool registration API, and the zod v4 version it needs. Pin both. Write the names in TSD-03 section 3.1. (S)
 - [x] B-009 `.mcp.json` for Claude Code (SDD section 8). (S)
+- [x] B-096 Merge the claude-template tooling: hooks, skills, `search` subagent, `.editorconfig`, `.gitattributes`, and the dev container changes on the Debian image (D-071, D-072, D-073). (M)
 
 ## M1: Protocol, first connection, first tool
 

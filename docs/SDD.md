@@ -235,10 +235,10 @@ Claude Code `.mcp.json` (no token; D-021):
 ```jsonc
 "forwardPorts": [18765],
 "portsAttributes": { "18765": { "label": "local-chrome-mcp bridge", "onAutoForward": "silent" } },
-"postCreateCommand": "npm ci"
+"postCreateCommand": ".devcontainer/post-create.sh"
 ```
 
-`npm ci` needs `package-lock.json`. B-001 commits the lockfile before B-007 adds the command.
+`.devcontainer/post-create.sh` runs `npm ci`, which needs `package-lock.json`. B-001 commits the lockfile before B-007 adds the command.
 
 ## 9. Repository layout
 

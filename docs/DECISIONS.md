@@ -77,6 +77,9 @@ Rules:
 | D-068 | 2026-11-21 | `find` matching details | Accepted |
 | D-069 | 2026-11-21 | Store a neutralized copy of the reference extension's session instructions | Accepted |
 | D-070 | 2026-11-21 | Role and ARIA values from the page are cut and collapsed | Accepted |
+| D-071 | 2026-11-21 | Template tooling on the Debian image, without uv | Accepted |
+| D-072 | 2026-11-21 | Claude Code config on a Docker volume | Accepted |
+| D-073 | 2026-11-21 | `node_modules` on a Docker volume | Accepted |
 
 ---
 
@@ -558,3 +561,21 @@ Rules:
 - **Decision:** The content script collapses whitespace in the role and in each printed `aria-*` attribute value, and cuts the role at 40 characters and an `aria-*` value at 20. TSD-05 section 4.3 states the rule.
 - **Alternatives:** Print only known tokens (`true`, `false`, `mixed`, digits) and drop other values.
 - **Reason:** The product owner chose the fix on 2026-11-21, after the M4 code review. `getRole` returns the first token of the `role` attribute after splitting on spaces only, so a role or an `aria-level` value with a newline let a page forge extra `[ref_N]` lines in `read_page`, `find`, and `form_input` output. Names, values, and hrefs already went through the same cut.
+
+## D-071: Template tooling on the Debian image, without uv
+
+- **Decision:** The project takes the claude-template tooling: the writing and co-author hooks, the skills, the `search` subagent, `.editorconfig`, `.gitattributes`, and the dev container changes. The image stays `typescript-node:22-trixie`. It adds `jq`, `bats`, `shellcheck`, and the Claude Code CLI. It does not add uv, the uv volumes, or `.venv`.
+- **Alternatives:** The template Alpine image; keep uv as the template has it.
+- **Reason:** The product owner chose it on 2026-11-21. Playwright and its Chromium build need glibc, and Alpine uses musl. The project has no Python code, so uv adds a binary and 3 volumes for no use. `editorconfig-checker` and `gh` are not added: Debian trixie has no `editorconfig-checker` package, and the project has no hosted remote (B-913).
+
+## D-072: Claude Code config on a Docker volume
+
+- **Decision:** `/home/node/.claude` is the Docker volume `claude-code-config-${devcontainerId}`, not a bind mount of the host `~/.claude`. `.devcontainer/post-create.sh` sets `bypassPermissions` in the user settings on the volume. `containerEnv` still passes `CLAUDE_CODE_OAUTH_TOKEN` from the host.
+- **Alternatives:** Keep the bind mount and remove the bypass step; keep the bind mount and write bypass mode into the host settings.
+- **Reason:** The product owner chose it on 2026-11-21. With the bind mount, the bypass step would change the host user settings for all host projects. Trade-off: the container does not share sessions, plugins, or user settings with the host. The token lets a new volume log in without `/login`.
+
+## D-073: `node_modules` on a Docker volume
+
+- **Decision:** The root `node_modules` is the Docker volume `node-modules-${devcontainerId}`. `.devcontainer/post-create.sh` gives it to the `node` user and runs `npm ci`.
+- **Alternatives:** Keep `node_modules` in the bind mount from macOS.
+- **Reason:** The product owner chose it on 2026-11-21. The packages are Linux builds, and the macOS host does not use them. File access on a volume is faster than on the bind mount. `packages/*/node_modules` hold only tool caches and stay in the bind mount. The build output in `packages/extension/dist` stays in the bind mount, so Chrome on the host can load it.

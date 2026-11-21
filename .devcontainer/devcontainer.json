@@ -1,33 +1,58 @@
-// See https://containers.dev/implementors/json_reference/ for configuration reference
+// Format: https://containers.dev/implementors/json_reference/
 {
-	"name": "local-chrome-mcp",
-	"build": {
-		"dockerfile": "Dockerfile"
-	},
-	"remoteUser": "node",
-	"forwardPorts": [18765],
-	"portsAttributes": {
-		"18765": {
-			"label": "local-chrome-mcp bridge",
-			"onAutoForward": "silent"
-		}
-	},
-	"postCreateCommand": "npm ci",
-	"mounts": [
-		"source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind,consistency=cached"
-	],
-	"containerEnv": {
-		"CLAUDE_CONFIG_DIR": "/home/node/.claude",
-		"CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}"
-	},
-	"customizations": {
-		"vscode": {
-			"extensions": [
-				"anthropic.claude-code",
-				"dbaeumer.vscode-eslint",
-				"esbenp.prettier-vscode",
-				"usernamehw.errorlens"
-			]
-		}
-	}
+  "name": "local-chrome-mcp",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "node",
+  "init": true,
+
+  "forwardPorts": [18765],
+  "portsAttributes": {
+    "18765": {
+      "label": "local-chrome-mcp bridge",
+      "onAutoForward": "silent"
+    }
+  },
+
+  "mounts": [
+    // Keep Claude Code state (login, sessions, plugins) after a rebuild.
+    // A volume, not the host ~/.claude: post-create.sh changes the user
+    // settings in this directory (D-072).
+    "source=claude-code-config-${devcontainerId},target=/home/node/.claude,type=volume",
+    // Keep node_modules (Linux builds) apart from the macOS checkout (D-073).
+    "source=node-modules-${devcontainerId},target=${containerWorkspaceFolder}/node_modules,type=volume"
+  ],
+
+  "containerEnv": {
+    // Claude Code writes .claude.json in this directory, which is on the volume.
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude",
+    // Log in with the token from the host, so a new volume needs no /login.
+    "CLAUDE_CODE_OAUTH_TOKEN": "${localEnv:CLAUDE_CODE_OAUTH_TOKEN}"
+  },
+
+  // Put the Claude Code CLI on PATH.
+  "remoteEnv": {
+    "PATH": "/home/node/.local/bin:${containerEnv:PATH}"
+  },
+
+  "postCreateCommand": ".devcontainer/post-create.sh",
+  // Mark the workspace as a safe git directory. Add it only if it is not there.
+  "postStartCommand": "git config --global --get-all safe.directory | grep -qxF '${containerWorkspaceFolder}' || git config --global --add safe.directory '${containerWorkspaceFolder}'",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "usernamehw.errorlens"
+      ],
+      "settings": {
+        // Bypass mode in the extension needs this toggle. Without it, the
+        // mode from the user settings (post-create.sh) starts as Manual.
+        "claudeCode.allowDangerouslySkipPermissions": true,
+        // Optional: this pins the start mode. The user settings also set it.
+        "claudeCode.initialPermissionMode": "bypassPermissions"
+      }
+    }
+  }
 }

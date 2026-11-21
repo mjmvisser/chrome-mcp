@@ -4,4 +4,17 @@ dist/
 test-results/
 playwright-report/
 *.tsbuildinfo
+
+# Claude Code
+# Keep CLAUDE.md and the shared files in .claude/ in git. Ignore the local files.
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/*.local.*
 .claude/worktrees/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key

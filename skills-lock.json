@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "skills": {
+    "mom-test": {
+      "source": "wondelai/skills",
+      "commit": "c5265583b1a9740f06831e1d3e89b35bba3eb430",
+      "sourceType": "github",
+      "skillPath": "mom-test/SKILL.md",
+      "computedHash": "ab98b37deb30820d9c8486c7f5fc88db64040ccd90e2a567cca29655514a5bb7"
+    },
+    "ste100-writer": {
+      "source": "blagoySimandov/asd-ste100-writer-skill",
+      "commit": "9a9ff1440fcd161514ccde758c7bc0295b6a61c7",
+      "sourceType": "github",
+      "skillPath": "skills/ste100-writer/SKILL.md",
+      "computedHash": "91ec04e95e3b44b2b24780b869cca911ac77a7c634a2b1c484595578df90c5f3"
+    }
+  }
+}
