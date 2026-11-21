@@ -126,8 +126,8 @@ Order of checks for each gated method:
 1. `tabId` exists, else `TAB_NOT_FOUND`.
 2. Tab is an MCP tab, or `allowAnyTab` is true, else `TAB_NOT_IN_GROUP`.
 3. Tab URL is not restricted, else `RESTRICTED_URL`.
-4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank`, `file://` (when file access is on), and the extension's own `blocked.html` always pass.
-5. For `tabs.navigate` and `tabs.create`, step 4 also applies to the target URL before navigation.
+4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), also after the user approves the host.
+5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page (D-047).
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
 7. If the debugger is not attached to the tab, attach it (D-026).
 

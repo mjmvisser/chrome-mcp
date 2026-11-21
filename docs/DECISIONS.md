@@ -53,6 +53,7 @@ Rules:
 | D-044 | 2026-11-21 | `tabs_create_mcp` uses the `navigate` URL rules | Accepted |
 | D-045 | 2026-11-21 | An empty `url` fails schema validation | Accepted |
 | D-046 | 2026-11-21 | MS-13 compares parameter types, enums, and integers | Accepted |
+| D-047 | 2026-11-21 | `navigate` checks only the target URL | Accepted |
 
 ---
 
@@ -375,3 +376,11 @@ Rules:
 - **Decision:** Test MS-13 compares each tool parameter in `shared/tools.ts` with TSD-02: the name, whether it is optional, the type, the enum members, and integer versus number (D-039).
 - **Alternatives:** Compare tool names and parameter names only.
 - **Reason:** CLAUDE.md requires `tools.ts` and TSD-02 to stay the same. A changed enum member or a number that should be an integer is drift that a name check does not find.
+
+## D-047: `navigate` checks only the target URL
+
+- **Decision:**
+  - For `tabs.navigate`, the gate skips steps 3 and 4 (restricted URL, allowlist) on the tab's current URL. It checks the target URL (step 5). Steps 1 and 2 (tab exists, MCP tab) still apply.
+  - Every other gated method on a tab that shows `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host. This also holds after the user approves the host, until the tab loads another page.
+- **Alternatives:** Skip only step 4 for `navigate`, so a restricted page still fails with `RESTRICTED_URL`; let `blocked.html` pass once the user approves the host, and keep `navigate` blocked until then.
+- **Reason:** The gate checked the current URL first, so `navigate` could not leave `blocked.html` or a page whose host the user had removed from the allowlist. The agent then had to open a new tab. Leaving a page cannot reach a new host, because the target URL is checked and the network rules block page loads. `back` and `forward` have no known target before the call, so the network rules (D-032) cover them.
