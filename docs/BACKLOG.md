@@ -42,7 +42,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 - [x] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). `shared/url.ts`: the URL normalizer that `navigate` and `tabs_create_mcp` share (D-044), and `min(1)` on `url` in both schemas (D-045). (M)
 - [x] B-039 `netRules.ts` (`main_frame` only, no rules for an empty tab set), the pattern-to-regex compiler, and the popup first-load fallback with `blocked.html` (D-032). (M)
-- [x] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M)
+- [x] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M) Review notes (M3): the keywords `back`, `forward`, `reload` are case-sensitive, so `Back` is treated as the host `back` and fails with `DOMAIN_NOT_ALLOWED`. Decide whether to match them case-insensitively.
 - [x] B-034 Tool `resize_window`. (S)
 - [x] B-035 Popup permissions section with effective scope and validation messages. (S)
 - [x] B-036 E2E harness: Playwright launches full Chromium with the extension (`launchPersistentContext`), an MCP client spawns the server, the fixture site is served locally, and the token is injected into extension storage. (L)
