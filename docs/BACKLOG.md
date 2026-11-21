@@ -61,7 +61,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [ ] B-046 Fixture pages: login form, React 18 controlled form, Vue 3 form, shadow DOM, article, long list, dialogs, drag-and-drop, file input, drop zone. (M)
 - [ ] B-048 `shared/imageScale.ts` (`scaleFor`, tier constants) and test IN-5. Needed by the boxes in `find` and the `read_page` header. (S)
 - [ ] B-047 Tests CS-1, CS-2, CS-4 to CS-8, CS-11 to CS-13, CS-15, EX-14. (M)
-- [ ] B-049 Rename the identifiers that contain `local-browser` to `local-chrome` (D-054): package scope `@local-chrome-mcp/*`, subprotocols `local-chrome-mcp.v1` and `local-chrome-mcp.control.v1`, token prefix, `LOCAL_CHROME_MCP_TOKEN`, data directory `.local-chrome-mcp/`, MCP server name `local-chrome` and its `bin`, tool permissions in `.claude/settings.json`, and the TSDs, tests, and README. The user pairs the extension again. Do it after M3 merges. (M)
+- [x] B-049 Rename the identifiers that contain `local-browser` to `local-chrome` (D-054): package scope `@local-chrome-mcp/*`, subprotocols `local-chrome-mcp.v1` and `local-chrome-mcp.control.v1`, token prefix, `LOCAL_CHROME_MCP_TOKEN`, data directory `.local-chrome-mcp/`, MCP server name `local-chrome` and its `bin`, tool permissions in `.claude/settings.json`, and the TSDs, tests, and README. The user pairs the extension again. Do it after M3 merges. (M) The short prefix `lbm` became `lcm` (D-057).
 
 ## M5: CDP input, capture, JavaScript, dialogs
 
