@@ -40,7 +40,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 ## M3: Permissions, navigation, E2E harness
 
-- [~] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). `shared/url.ts`: the URL normalizer that `navigate` and `tabs_create_mcp` share (D-044), and `min(1)` on `url` in both schemas (D-045). (M)
+- [x] B-032 `permissions.ts`: MCP tab check (including opener tabs, D-030), restricted URLs, dialog gate hook. `shared/allowlist.ts`: pattern grammar, matcher, validation with the built-in public-suffix list (D-032). `shared/url.ts`: the URL normalizer that `navigate` and `tabs_create_mcp` share (D-044), and `min(1)` on `url` in both schemas (D-045). (M)
 - [ ] B-039 `netRules.ts` (`main_frame` only, no rules for an empty tab set), the pattern-to-regex compiler, and the popup first-load fallback with `blocked.html` (D-032). (M)
 - [ ] B-033 `navigation.ts` and tool `navigate` (`domcontentloaded`, `load`; `networkidle` lands in M6). (M)
 - [ ] B-034 Tool `resize_window`. (S)
