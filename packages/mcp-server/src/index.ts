@@ -6,7 +6,7 @@ import { BridgeServer } from "./bridge/BridgeServer.js";
 import { Ownership } from "./bridge/ownership.js";
 import { loadConfig } from "./config.js";
 import { sessionLabel } from "./label.js";
-import { createLogger } from "./log.js";
+import { createLogger, type Logger } from "./log.js";
 import type { ToolEnv } from "./tools/context.js";
 import { registerTools } from "./tools/register.js";
 
@@ -23,15 +23,36 @@ async function main(): Promise<void> {
   // Subscribe before any await: an early end of stdin must not be missed.
   let stdinEnded = process.stdin.readableEnded;
   let bridge: BridgeServer | undefined;
+  const mcpRef: { server?: McpServer; log?: Logger } = {};
+  let shuttingDown = false;
+  // Runs once. The timer is a hard deadline: TSD-03 requires exit within 1 s.
+  const shutdown = (reason: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    mcpRef.log?.info(`shutting down: ${reason}`);
+    setTimeout(() => process.exit(0), 900).unref();
+    void (async () => {
+      try {
+        await bridge?.close();
+        await mcpRef.server?.close();
+      } catch (error) {
+        mcpRef.log?.error(`shutdown error: ${describeError(error)}`);
+      }
+      process.exit(0);
+    })();
+  };
   process.stdin.on("end", () => {
     stdinEnded = true;
-    void bridge?.close();
+    shutdown("stdin ended");
   });
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
   const config = loadConfig();
   const log = createLogger({
     level: config.logLevel,
     secret: () => (config.token.ok ? config.token.token : undefined),
   });
+  mcpRef.log = log;
   process.on("unhandledRejection", (reason) => {
     log.error(`unhandled rejection: ${describeError(reason)}`);
   });
@@ -47,14 +68,15 @@ async function main(): Promise<void> {
     log.warn(`invalid token: ${config.token.reason}`);
   }
 
-  const server = new McpServer({ name: "local-browser-mcp", version: packageVersion() });
+  const mcp = new McpServer({ name: "local-browser-mcp", version: packageVersion() });
+  mcpRef.server = mcp;
   const toolEnv: ToolEnv = { config, log };
-  registerTools(server, toolEnv);
-  await server.connect(new StdioServerTransport());
+  registerTools(mcp, toolEnv);
+  await mcp.connect(new StdioServerTransport());
   const currentLabel = (): string =>
     sessionLabel(
       config.sessionLabel,
-      server.server.getClientVersion()?.name,
+      mcp.server.getClientVersion()?.name,
       process.cwd(),
       process.pid,
     );
@@ -83,8 +105,8 @@ async function main(): Promise<void> {
     });
     toolEnv.ownership = ownership;
     await ownership.start();
-    // The listener keeps the process alive, so close it when the MCP client closes stdin.
-    if (stdinEnded) await bridge.close();
+    // stdin ended during startup: the listener would keep the process alive.
+    if (stdinEnded) shutdown("stdin ended");
   }
 }
 

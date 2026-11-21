@@ -1,0 +1,124 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildAuthSubprotocol } from "@local-browser-mcp/shared";
+import { WebSocket } from "ws";
+import { afterAll, describe, expect, it } from "vitest";
+
+const serverFile = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
+const EXT_PROTOCOL = "local-browser-mcp.v1";
+const temps: string[] = [];
+const children: ChildProcess[] = [];
+
+afterAll(() => {
+  for (const child of children) child.kill("SIGKILL");
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+interface Running {
+  child: ChildProcess;
+  port: number;
+  exit: Promise<{ code: number | null; at: number }>;
+}
+
+/** Starts a server with an env token and waits for "bridge listening". */
+async function startListening(): Promise<Running> {
+  const port = await freePort();
+  const dataDir = mkdtempSync(join(tmpdir(), "lbm-shutdown-"));
+  temps.push(dataDir);
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+  }
+  const child = spawn(process.execPath, [serverFile], {
+    env: {
+      ...env,
+      LOCAL_BROWSER_MCP_PORT: String(port),
+      LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
+      LOCAL_BROWSER_MCP_TOKEN: TOKEN,
+    },
+    stdio: ["pipe", "ignore", "pipe"],
+  });
+  children.push(child);
+  const exit = new Promise<{ code: number | null; at: number }>((resolve) => {
+    child.once("close", (code) => resolve({ code, at: performance.now() }));
+  });
+  await new Promise<void>((resolve, reject) => {
+    let stderr = "";
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      stderr += chunk;
+      if (stderr.includes("bridge listening")) resolve();
+    });
+    void exit.then(() => reject(new Error(`exited early: ${stderr}`)));
+  });
+  return { child, port, exit };
+}
+
+async function expectBindable(port: number): Promise<void> {
+  const probe = createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(port, "127.0.0.1", resolve);
+  });
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+}
+
+describe("MS-8 graceful shutdown", () => {
+  it("SIGTERM exits 0 within 1 s and frees the port", async () => {
+    const { child, port, exit } = await startListening();
+    const start = performance.now();
+    child.kill("SIGTERM");
+    const result = await exit;
+    expect(result.code).toBe(0);
+    expect(result.at - start).toBeLessThan(1000);
+    await expectBindable(port);
+  });
+
+  it("SIGINT exits 0 within 1 s", async () => {
+    const { child, exit } = await startListening();
+    const start = performance.now();
+    child.kill("SIGINT");
+    const result = await exit;
+    expect(result.code).toBe(0);
+    expect(result.at - start).toBeLessThan(1000);
+  });
+
+  it("stdin end closes the extension socket with 1000 and exits 0 within 1 s", async () => {
+    const { child, port, exit } = await startListening();
+    const protocol = await buildAuthSubprotocol({
+      token: TOKEN,
+      role: EXT_PROTOCOL,
+      ts: Math.floor(Date.now() / 1000),
+      nonce: randomBytes(16).toString("base64url"),
+    });
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, [EXT_PROTOCOL, protocol], {
+      headers: { origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop" },
+    });
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", () => resolve());
+      ws.once("error", reject);
+    });
+    const closed = new Promise<number>((resolve) => ws.once("close", (code) => resolve(code)));
+    const start = performance.now();
+    child.stdin?.end();
+    expect(await closed).toBe(1000);
+    const result = await exit;
+    expect(result.code).toBe(0);
+    expect(result.at - start).toBeLessThan(1000);
+  });
+});
