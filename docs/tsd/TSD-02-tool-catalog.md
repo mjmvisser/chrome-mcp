@@ -237,6 +237,8 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 - The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`.
 - On timeout, the tool returns success with `waited: timeout` and the current URL. Pages that never go idle should not fail the call.
 - Output: `Navigated to <final url> "<title>" (load, 840 ms)`.
+- A network error (for example `net::ERR_CONNECTION_REFUSED`) is not a tool error. The output is `Navigation to <url> failed: <error> (error, <n> ms)` (D-049).
+- `back` and `forward` fall back to the page's `history.back()` and `history.forward()` when Chrome refuses the call (D-048).
 
 ### 3.11 `resize_window`
 

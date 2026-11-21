@@ -54,6 +54,8 @@ Rules:
 | D-045 | 2026-11-21 | An empty `url` fails schema validation | Accepted |
 | D-046 | 2026-11-21 | MS-13 compares parameter types, enums, and integers | Accepted |
 | D-047 | 2026-11-21 | `navigate` checks only the target URL | Accepted |
+| D-048 | 2026-11-21 | `back` and `forward` fall back to the page history | Accepted |
+| D-049 | 2026-11-21 | A failed page load is a successful `navigate` call | Accepted |
 
 ---
 
@@ -384,3 +386,15 @@ Rules:
   - Every other gated method on a tab that shows `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host. This also holds after the user approves the host, until the tab loads another page.
 - **Alternatives:** Skip only step 4 for `navigate`, so a restricted page still fails with `RESTRICTED_URL`; let `blocked.html` pass once the user approves the host, and keep `navigate` blocked until then.
 - **Reason:** The gate checked the current URL first, so `navigate` could not leave `blocked.html` or a page whose host the user had removed from the allowlist. The agent then had to open a new tab. Leaving a page cannot reach a new host, because the target URL is checked and the network rules block page loads. `back` and `forward` have no known target before the call, so the network rules (D-032) cover them.
+
+## D-048: `back` and `forward` fall back to the page history
+
+- **Decision:** `navigate` with `back` or `forward` calls `chrome.tabs.goBack` or `chrome.tabs.goForward`. If Chrome rejects the call, the extension runs a script in the tab: if `navigation.canGoBack` (or `canGoForward`) is true, it calls `history.back()` (or `history.forward()`), and the call waits as usual. Else the call fails with `INVALID_ARGUMENT`.
+- **Alternatives:** CDP `Page.getNavigationHistory` and `Page.navigateToHistoryEntry` in M5; keep `chrome.tabs.goBack` and document the limit.
+- **Reason:** In Playwright Chromium, `chrome.tabs.goBack` rejects with "Cannot find a next page in history" when the earlier entries were made without a user gesture, for example by earlier `navigate` calls. Chrome skips such entries for browser back (history manipulation intervention), and the page's own `history.back()` does not skip them. The `scripting` permission already exists. Limit: the Navigation API lists same-origin entries only, so a cross-origin entry that Chrome refuses still gives `INVALID_ARGUMENT`. Not yet checked on real Chrome on macOS.
+
+## D-049: A failed page load is a successful `navigate` call
+
+- **Decision:** When the main-frame load fails with a network error other than `net::ERR_BLOCKED_BY_CLIENT` (for example `net::ERR_CONNECTION_REFUSED`), `navigate` returns a result without `isError`, with `waited: error` and the text `Navigation to <url> failed: <error> (error, <n> ms)`. `net::ERR_BLOCKED_BY_CLIENT` stays `DOMAIN_NOT_ALLOWED`.
+- **Alternatives:** `isError: true` with a new error code `NAVIGATION_FAILED`.
+- **Reason:** The tool did its work: the tab went to the URL, and the page failed to load. This is the same rule as `waited: timeout`. A stopped dev server is a normal case in local development, and the text names the network error. No new error code is needed.

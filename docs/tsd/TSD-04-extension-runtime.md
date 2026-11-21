@@ -216,7 +216,7 @@ detach(tabId), detachAll()
 | `url` | Chrome call |
 |---|---|
 | URL | `chrome.tabs.update(tabId, { url })` |
-| `back` / `forward` | `chrome.tabs.goBack` / `chrome.tabs.goForward`. A rejection (no history) maps to `INVALID_ARGUMENT`. |
+| `back` / `forward` | `chrome.tabs.goBack` / `chrome.tabs.goForward`. If Chrome rejects the call, run `history.back()` / `history.forward()` in the tab when `navigation.canGoBack` / `canGoForward` is true (D-048). Else `INVALID_ARGUMENT`. |
 | `reload` | `chrome.tabs.reload(tabId)` |
 
 Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
@@ -229,8 +229,8 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 
 - Listeners are registered before the navigation call.
 - Only events after this call's own `webNavigation.onCommitted` count. An `onCompleted` from an earlier load is ignored.
-- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`. `net::ERR_BLOCKED_BY_CLIENT` maps to `DOMAIN_NOT_ALLOWED`.
-- A same-document navigation (hash change) completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`.
+- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT` maps to `DOMAIN_NOT_ALLOWED`. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
+- A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
 - `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.
 - A dialog during navigation (`beforeunload`) resolves the call with `dialog` set (section 8).
 
