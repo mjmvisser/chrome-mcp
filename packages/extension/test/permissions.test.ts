@@ -7,6 +7,12 @@ import {
   type GateError,
 } from "../src/permissions.js";
 
+// `tabsCreate` awaits the network rules. netRules.test.ts covers them.
+vi.mock("../src/netRules.js", () => ({
+  updateNetRules: vi.fn(() => Promise.resolve()),
+  refreshNetRules: vi.fn(),
+}));
+
 interface FakeTab {
   id: number;
   windowId: number;

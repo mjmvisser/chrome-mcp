@@ -7,6 +7,12 @@ import {
   tabsContext,
   tabsCreate,
 } from "../src/agentWindow.js";
+import { updateNetRules } from "../src/netRules.js";
+
+vi.mock("../src/netRules.js", () => ({
+  updateNetRules: vi.fn(() => Promise.resolve()),
+  refreshNetRules: vi.fn(),
+}));
 
 interface FakeTab {
   id: number;
@@ -121,6 +127,7 @@ beforeEach(() => {
   nextId = 100;
   chromeMock = makeChrome();
   vi.stubGlobal("chrome", chromeMock);
+  vi.mocked(updateNetRules).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -213,6 +220,36 @@ describe("tabs methods", () => {
       active: false,
     });
     expect(tabs.find((t) => t.id === result.tab.tabId)?.groupId).toBe(result.groupId);
+  });
+
+  it("tabsCreate returns only after the network rules cover the new tab", async () => {
+    await ensureAgent();
+    let finishRules: () => void = () => undefined;
+    vi.mocked(updateNetRules).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRules = resolve;
+      }),
+    );
+    let done = false;
+    const created = tabsCreate({}).then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(updateNetRules).toHaveBeenCalledTimes(2));
+    expect(done).toBe(false);
+    finishRules();
+    await created;
+    expect(done).toBe(true);
+  });
+
+  it("tabsCreate fails when the network rules update fails", async () => {
+    await ensureAgent();
+    vi.mocked(updateNetRules).mockRejectedValueOnce(new Error("rules failed"));
+    await expect(tabsCreate({})).rejects.toThrow("rules failed");
+  });
+
+  it("a new agent window is returned only after the network rules cover its tab", async () => {
+    vi.mocked(updateNetRules).mockRejectedValueOnce(new Error("rules failed"));
+    await expect(ensureAgent()).rejects.toThrow("rules failed");
   });
 });
 

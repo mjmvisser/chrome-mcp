@@ -1,5 +1,5 @@
 import type { McpTab } from "@local-browser-mcp/shared";
-import { refreshNetRules } from "./netRules.js";
+import { refreshNetRules, updateNetRules } from "./netRules.js";
 
 export const GROUP_TITLE = "MCP Agent";
 
@@ -60,7 +60,8 @@ async function createAgent(): Promise<AgentIds> {
   const groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
   await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: "orange" });
   const ids = await remember({ windowId, groupId });
-  onMcpSetChanged();
+  // Await the rules, so the first tab is covered before the caller gets it (TSD-04 section 6.3).
+  await updateNetRules();
   return ids;
 }
 
@@ -176,6 +177,7 @@ export async function tabsCreate(params: {
     active: params.active ?? true,
   });
   await chrome.tabs.group({ tabIds: [tab.id as number], groupId: ids.groupId });
-  onMcpSetChanged();
+  // Await the rules, so the new tab is covered before the agent can use it.
+  await updateNetRules();
   return { ...ids, tab: toMcpTab(tab) };
 }
