@@ -53,6 +53,31 @@ export const TabsCreateResultSchema = z.object({
 });
 export type TabsCreateResult = z.infer<typeof TabsCreateResultSchema>;
 
+/** `url` is a URL or `back`, `forward`, `reload`. `networkidle` lands in B-062 (M6). */
+export const TabsNavigateParamsSchema = z.object({
+  tabId: z.number().int(),
+  url: z.string().min(1),
+  waitUntil: z.enum(["domcontentloaded", "load", "networkidle"]).default("load"),
+  timeoutMs: z.number().int().min(1000).max(120000).default(30000),
+});
+export type TabsNavigateParams = z.infer<typeof TabsNavigateParamsSchema>;
+
+/**
+ * `tabId` is the new id if Chrome replaced the tab. `error` is set when `waited` is `error`.
+ * `dialog` is for the dialog task (D-026).
+ */
+export const TabsNavigateResultSchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  waited: z.enum(["domcontentloaded", "load", "networkidle", "timeout", "error"]),
+  tabId: z.number().int(),
+  error: z.string().optional(),
+  dialog: z
+    .object({ type: z.string(), message: z.string(), defaultPrompt: z.string().optional() })
+    .optional(),
+});
+export type TabsNavigateResult = z.infer<typeof TabsNavigateResultSchema>;
+
 /** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
 export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });
 export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;

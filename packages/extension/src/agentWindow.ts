@@ -128,10 +128,9 @@ function onMcpSetChanged(): void {
   refreshNetRules();
 }
 
-/** `chrome.tabs.onCreated`: the opener rule of TSD-04 section 5.2. */
-export async function handleTabCreated(tab: chrome.tabs.Tab): Promise<void> {
-  if (tab.id === undefined || tab.openerTabId === undefined) return;
-  if (!(await isMcpTab(tab.openerTabId))) return;
+/** Group the tab in a normal window, or store its id for a popup window (TSD-04 section 5.2). */
+async function addToMcpSet(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) return;
   const { groupId } = await chrome.storage.session.get("groupId");
   const window = await chrome.windows.get(tab.windowId);
   if (window.type === "normal") {
@@ -143,6 +142,18 @@ export async function handleTabCreated(tab: chrome.tabs.Tab): Promise<void> {
     if (!added) return;
   }
   onMcpSetChanged();
+}
+
+/** `chrome.tabs.onCreated`: the opener rule of TSD-04 section 5.2. */
+export async function handleTabCreated(tab: chrome.tabs.Tab): Promise<void> {
+  if (tab.id === undefined || tab.openerTabId === undefined) return;
+  if (!(await isMcpTab(tab.openerTabId))) return;
+  await addToMcpSet(tab);
+}
+
+/** Add a tab that replaced an MCP tab (prerender) to the MCP tab set. */
+export async function addMcpTab(tabId: number): Promise<void> {
+  await addToMcpSet(await chrome.tabs.get(tabId));
 }
 
 /** `chrome.tabs.onRemoved`: drop the id from `popupTabIds`. */

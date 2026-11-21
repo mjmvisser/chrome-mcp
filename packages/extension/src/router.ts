@@ -16,6 +16,8 @@ export class RouterError extends Error {
 
 interface MethodDef {
   gated: boolean;
+  /** The handler checks the target URL, so the gate skips the checks on the current URL (D-047). */
+  checksTargetUrl?: boolean | undefined;
   params: ZodType;
   handler: (params: unknown) => Promise<unknown>;
 }
@@ -29,7 +31,12 @@ const queues = new Map<number, Promise<void>>();
 /** Gated methods with a `tabId` param run in the FIFO queue of that tab (D-034). */
 export function registerMethod<P>(
   name: string,
-  def: { gated: boolean; params: ZodType<P>; handler: (params: P) => Promise<unknown> },
+  def: {
+    gated: boolean;
+    checksTargetUrl?: boolean;
+    params: ZodType<P>;
+    handler: (params: P) => Promise<unknown>;
+  },
 ): void {
   methods.set(name, def as MethodDef);
 }
@@ -41,7 +48,9 @@ function tabIdOf(params: unknown): number | undefined {
 
 async function run(def: MethodDef, params: unknown): Promise<unknown> {
   const tabId = tabIdOf(params);
-  if (def.gated && tabId !== undefined) await gateTab(tabId);
+  if (def.gated && tabId !== undefined) {
+    await (def.checksTargetUrl ? gateTab(tabId, { skipUrlChecks: true }) : gateTab(tabId));
+  }
   return def.handler(params);
 }
 

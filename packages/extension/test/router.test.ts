@@ -144,6 +144,17 @@ describe("router", () => {
     expect(log).toEqual([]);
   });
 
+  it("D-047: a method with checksTargetUrl runs the gate with skipUrlChecks", async () => {
+    registerMethod("n", {
+      gated: true,
+      checksTargetUrl: true,
+      params: callParams,
+      handler: () => Promise.resolve("ok"),
+    });
+    await route("n", { tabId: 5, label: "a" });
+    expect(gateTab).toHaveBeenCalledWith(5, { skipUrlChecks: true });
+  });
+
   it("skips the gate for an ungated method", async () => {
     register("u", false);
     const call = route("u", { tabId: 5, label: "a" });

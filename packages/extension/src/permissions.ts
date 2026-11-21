@@ -68,13 +68,8 @@ async function checkAllowlist(url: string): Promise<void> {
   const lower = url.trim().toLowerCase();
   if (lower === "about:blank" || lower.startsWith("file:")) return;
   const blocked = blockedHost(url);
+  // The block page fails also after the user approves the host (D-047).
   if (blocked !== undefined) {
-    // The user can approve the host after the block. Then the tab can leave the block page.
-    if (
-      blocked !== "" &&
-      matchesAllowlist(allowlist, new URL(`//${blocked}/`, "http://localhost/").href)
-    )
-      return;
     throw new GateError("DOMAIN_NOT_ALLOWED", `The host ${blocked || "(unknown)"} is not allowed.`);
   }
   if (matchesAllowlist(allowlist, url)) return;
@@ -90,8 +85,15 @@ async function checkAllowlist(url: string): Promise<void> {
   );
 }
 
-/** Steps 1-4 of TSD-04 section 6 for a gated method with a `tabId`. */
-export async function gateTab(tabId: number): Promise<void> {
+/**
+ * Steps 1-4 of TSD-04 section 6 for a gated method with a `tabId`.
+ * `skipUrlChecks` skips steps 3 and 4 on the current URL. `tabs.navigate` sets it, so the
+ * agent can leave a blocked or restricted page (D-047). It checks the target URL instead.
+ */
+export async function gateTab(
+  tabId: number,
+  options: { skipUrlChecks?: boolean } = {},
+): Promise<void> {
   let tab: chrome.tabs.Tab;
   try {
     tab = await chrome.tabs.get(tabId);
@@ -102,6 +104,7 @@ export async function gateTab(tabId: number): Promise<void> {
   if (!allowAnyTab && !(await isMcpTab(tabId))) {
     throw new GateError("TAB_NOT_IN_GROUP", `Tab ${tabId} is not in the MCP group.`);
   }
+  if (options.skipUrlChecks) return;
   const url = tab.url || tab.pendingUrl || "";
   // The block page is a chrome-extension:// URL: check it before the restricted list.
   if (blockedHost(url) === undefined) await checkRestricted(url);
@@ -110,7 +113,7 @@ export async function gateTab(tabId: number): Promise<void> {
 }
 
 /**
- * Step 5 of TSD-04 section 6 for a target URL (`tabs.create`, and `navigate` in B-033).
+ * Step 5 of TSD-04 section 6 for a target URL (`tabs.create` and `tabs.navigate`).
  * Returns the normalized URL.
  */
 export async function checkTargetUrl(url: string): Promise<string> {

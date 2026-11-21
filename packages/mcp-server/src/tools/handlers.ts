@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
+import { navigate } from "./navigate.js";
 import { tabsContextMcp } from "./tabsContext.js";
 import { tabsCreateMcp } from "./tabsCreate.js";
 
@@ -20,7 +21,7 @@ export const handlers: ToolHandlers = {
   computer: notImplemented,
   form_input: notImplemented,
   upload_image: notImplemented,
-  navigate: notImplemented,
+  navigate,
   resize_window: notImplemented,
   read_console_messages: notImplemented,
   read_network_requests: notImplemented,

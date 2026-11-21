@@ -1,4 +1,8 @@
-import { TabsContextParamsSchema, TabsCreateParamsSchema } from "@local-browser-mcp/shared";
+import {
+  TabsContextParamsSchema,
+  TabsCreateParamsSchema,
+  TabsNavigateParamsSchema,
+} from "@local-browser-mcp/shared";
 import { handleTabCreated, handleTabRemoved, tabsContext } from "./agentWindow.js";
 import {
   connectUnlessReplaced,
@@ -8,6 +12,7 @@ import {
   reconnectNow,
   setRequestHandler,
 } from "./connection.js";
+import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
   handleRulesSettingsChange,
@@ -60,6 +65,13 @@ registerMethod("tabs.create", {
   gated: false,
   params: TabsCreateParamsSchema,
   handler: (p) => tabsCreateChecked(p),
+});
+// `tabs.navigate` checks the target URL itself, so the gate skips the current URL (D-047).
+registerMethod("tabs.navigate", {
+  gated: true,
+  checksTargetUrl: true,
+  params: TabsNavigateParamsSchema,
+  handler: tabsNavigate,
 });
 
 setRequestHandler(route);

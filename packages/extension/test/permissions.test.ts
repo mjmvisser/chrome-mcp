@@ -243,10 +243,24 @@ describe("gate order (TSD-04 section 6)", () => {
     expect(result.message).toContain("evil.example");
   });
 
-  it("blocked.html passes after the user approves the host", async () => {
+  it("blocked.html still fails after the user approves the host (D-047)", async () => {
     addTab(1, `${EXT}blocked.html?host=evil.example`);
     settings({ allowlist: ["evil.example"] });
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    const result = await codeOf(gateTab(1));
+    expect(result.code).toBe("DOMAIN_NOT_ALLOWED");
+    expect(result.message).toContain("evil.example");
+  });
+
+  it("D-047: skipUrlChecks skips steps 3 and 4 on the current URL, not steps 1 and 2", async () => {
+    addTab(1, `${EXT}blocked.html?host=evil.example`);
+    addTab(2, "chrome://settings");
+    addTab(3, "https://example.com/");
+    addTab(4, "https://example.com/", -1);
+    for (const id of [1, 2, 3]) {
+      await expect(gateTab(id, { skipUrlChecks: true }), String(id)).resolves.toBeUndefined();
+    }
+    expect((await codeOf(gateTab(4, { skipUrlChecks: true }))).code).toBe("TAB_NOT_IN_GROUP");
+    expect((await codeOf(gateTab(99, { skipUrlChecks: true }))).code).toBe("TAB_NOT_FOUND");
   });
 
   it("another extension page is still RESTRICTED_URL", async () => {
