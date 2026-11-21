@@ -16,11 +16,11 @@ import {
   SuccessSchema,
   type ErrorCode,
   type HelloParams,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import { updateBadge, type ConnectionStateName } from "./badge.js";
 import { getSettings, type Settings } from "./settings.js";
 
-export const KEEPALIVE_ALARM = "lbm-keepalive";
+export const KEEPALIVE_ALARM = "lcm-keepalive";
 
 // TSD-01 section 7.
 export const BACKOFF_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 16000, 30000];

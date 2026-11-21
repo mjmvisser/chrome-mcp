@@ -16,7 +16,7 @@ export const HelloResultSchema = z.object({
   serverVersion: z.string(),
   sessionLabel: z.string(),
   imageTier: ImageTierSchema,
-  /** HMAC over `lbm-server|<nonce>` (D-040, TSD-01 section 2.3). The extension checks it. */
+  /** HMAC over `lcm-server|<nonce>` (D-040, TSD-01 section 2.3). The extension checks it. */
   serverProof: z.string(),
 });
 export type HelloResult = z.infer<typeof HelloResultSchema>;
@@ -102,7 +102,7 @@ export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;
 export const BridgeReleaseResultSchema = z.object({
   released: z.literal(true),
   previousLabel: z.string(),
-  /** HMAC over `lbm-server|<nonce>` of the control connection. The requester checks it. */
+  /** HMAC over `lcm-server|<nonce>` of the control connection. The requester checks it. */
   serverProof: z.string(),
 });
 export type BridgeReleaseResult = z.infer<typeof BridgeReleaseResultSchema>;

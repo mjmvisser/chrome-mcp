@@ -24,7 +24,7 @@ import {
   type BridgeReleaseResult,
   type HelloResult,
   type ImageTier,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import { z } from "zod";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { Logger } from "../log.js";

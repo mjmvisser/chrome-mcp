@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "local-browser": {
+    "local-chrome": {
       "type": "stdio",
       "command": "node",
       "args": ["packages/mcp-server/dist/index.js"]

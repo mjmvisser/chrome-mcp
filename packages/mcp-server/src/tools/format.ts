@@ -1,4 +1,4 @@
-import { defaultHint, type ErrorCode } from "@local-browser-mcp/shared";
+import { defaultHint, type ErrorCode } from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 
 export type TruncationUnit = "characters" | "elements" | "entries";

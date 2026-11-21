@@ -9,7 +9,7 @@ const script = fileURLToPath(new URL("../dist/token.js", import.meta.url));
 let dataDir: string;
 
 beforeEach(() => {
-  dataDir = mkdtempSync(join(tmpdir(), "lbm-token-"));
+  dataDir = mkdtempSync(join(tmpdir(), "lcm-token-"));
 });
 afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true });
@@ -18,10 +18,10 @@ afterEach(() => {
 function run(extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = {
     ...process.env,
-    LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
+    LOCAL_CHROME_MCP_DATA_DIR: dataDir,
     ...extra,
   };
-  if (!("LOCAL_BROWSER_MCP_TOKEN" in extra)) delete env.LOCAL_BROWSER_MCP_TOKEN;
+  if (!("LOCAL_CHROME_MCP_TOKEN" in extra)) delete env.LOCAL_CHROME_MCP_TOKEN;
   const r = spawnSync(process.execPath, [script], { env, encoding: "utf8" });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
@@ -49,15 +49,15 @@ describe("npm run token", () => {
 
   it("prints a valid token from the environment", () => {
     const token = "a".repeat(43);
-    const r = run({ LOCAL_BROWSER_MCP_TOKEN: token });
+    const r = run({ LOCAL_CHROME_MCP_TOKEN: token });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(`${token}\n`);
   });
 
   it("fails on an invalid environment token", () => {
-    const r = run({ LOCAL_BROWSER_MCP_TOKEN: "${LOCAL_BROWSER_MCP_TOKEN}" });
+    const r = run({ LOCAL_CHROME_MCP_TOKEN: "${LOCAL_CHROME_MCP_TOKEN}" });
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toContain("LOCAL_BROWSER_MCP_TOKEN is not 43 base64url");
+    expect(r.stderr).toContain("LOCAL_CHROME_MCP_TOKEN is not 43 base64url");
   });
 });

@@ -1,4 +1,4 @@
-import type { WindowResizeParams, WindowResizeResult } from "@local-browser-mcp/shared";
+import type { WindowResizeParams, WindowResizeResult } from "@local-chrome-mcp/shared";
 import { findAgent } from "./agentWindow.js";
 import { GateError } from "./permissions.js";
 import { getSettings } from "./settings.js";

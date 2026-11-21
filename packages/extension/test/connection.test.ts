@@ -52,7 +52,7 @@ class FakeWebSocket {
   }
   /** The nonce in the offered auth subprotocol. */
   get nonce(): string {
-    return this.protocols.find((p) => p.startsWith("lbm-auth."))!.split(".")[2]!;
+    return this.protocols.find((p) => p.startsWith("lcm-auth."))!.split(".")[2]!;
   }
   /** A hello result with the proof of a server that knows the token. */
   receiveHello(label?: string): void {
@@ -123,7 +123,7 @@ function setSettings(patch: Record<string, unknown>): void {
 
 /** Computed with node:crypto, independent of the WebCrypto code under test. */
 const proofFor = (nonce: string): string =>
-  createHmac("sha256", token).update(`lbm-server|${nonce}`).digest("base64url");
+  createHmac("sha256", token).update(`lcm-server|${nonce}`).digest("base64url");
 
 const helloResult = (serverProof: string | undefined, label = "claude-code chrome-mcp#1") => ({
   jsonrpc: "2.0",
@@ -201,20 +201,20 @@ afterEach(() => {
 });
 
 describe("connection", () => {
-  it("BP-11: offers the role first, then lbm-auth with a valid mac and no raw token", async () => {
+  it("BP-11: offers the role first, then lcm-auth with a valid mac and no raw token", async () => {
     setSettings({ port: 19000 });
     await connectNow();
     const ws = FakeWebSocket.instances[0]!;
     expect(ws.url).toBe("ws://127.0.0.1:19000/");
     expect(ws.protocols).toHaveLength(2);
-    expect(ws.protocols[0]).toBe("local-browser-mcp.v1");
+    expect(ws.protocols[0]).toBe("local-chrome-mcp.v1");
     const [prefix, ts, nonce, mac] = ws.protocols[1]!.split(".");
-    expect(prefix).toBe("lbm-auth");
+    expect(prefix).toBe("lcm-auth");
     expect(Math.abs(Number(ts) - Date.now() / 1000)).toBeLessThan(5);
     expect(nonce).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(mac).toBe(
       createHmac("sha256", token)
-        .update(`lbm-client|local-browser-mcp.v1|${ts}|${nonce}`)
+        .update(`lcm-client|local-chrome-mcp.v1|${ts}|${nonce}`)
         .digest("base64url"),
     );
     expect(ws.protocols.join(",")).not.toContain(token);

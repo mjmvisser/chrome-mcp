@@ -68,7 +68,7 @@ async function main(): Promise<void> {
     log.warn(`invalid token: ${config.token.reason}`);
   }
 
-  const mcp = new McpServer({ name: "local-browser-mcp", version: packageVersion() });
+  const mcp = new McpServer({ name: "local-chrome-mcp", version: packageVersion() });
   mcpRef.server = mcp;
   const toolEnv: ToolEnv = { config, log };
   registerTools(mcp, toolEnv);

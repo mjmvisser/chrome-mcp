@@ -57,9 +57,9 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | ID | Requirement | Priority |
 |---|---|---|
 | FR-C1 | Claude Code spawns the MCP server over `stdio` from `.mcp.json`. | P0 |
-| FR-C2 | The server hosts a WebSocket bridge on `${LOCAL_BROWSER_MCP_HOST:-127.0.0.1}:${LOCAL_BROWSER_MCP_PORT:-18765}`. It binds at startup if the port is free, else on the first browser tool call (D-018). | P0 |
+| FR-C2 | The server hosts a WebSocket bridge on `${LOCAL_CHROME_MCP_HOST:-127.0.0.1}:${LOCAL_CHROME_MCP_PORT:-18765}`. It binds at startup if the port is free, else on the first browser tool call (D-018). | P0 |
 | FR-C3 | The extension connects to `ws://127.0.0.1:<port>` and reconnects with exponential backoff (with jitter, capped at 30 s). It reconnects immediately when the service worker wakes or when a takeover is announced. | P0 |
-| FR-C4 | The handshake proves knowledge of the shared token in both directions with HMAC proofs. The raw token is never sent (D-040). Unauthenticated connections are rejected before the upgrade completes. The extension runs no request until the server has proved that it knows the token. The server reads the token from `LOCAL_BROWSER_MCP_TOKEN`, else from a gitignored token file that it creates on first start (D-021). | P0 |
+| FR-C4 | The handshake proves knowledge of the shared token in both directions with HMAC proofs. The raw token is never sent (D-040). Unauthenticated connections are rejected before the upgrade completes. The extension runs no request until the server has proved that it knows the token. The server reads the token from `LOCAL_CHROME_MCP_TOKEN`, else from a gitignored token file that it creates on first start (D-021). | P0 |
 | FR-C5 | The toolbar badge shows `ON` (green) when connected and authenticated, and `OFF` (red) otherwise. | P0 |
 | FR-C6 | If the extension is not connected, tool calls return a clear, actionable MCP error within the connect grace period (default 5 s). They do not hang. | P0 |
 | FR-C7 | A keep-alive (WebSocket heartbeat plus `chrome.alarms`) keeps the connection healthy and recovers from service-worker termination. | P0 |
@@ -120,7 +120,7 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 | NFR-3 | Latency | Bridge round-trip overhead under 20 ms p50. Screenshot under 500 ms p50 on a Retina MacBook. Takeover under 1.5 s end to end. Measured by benchmark task B-064. |
 | NFR-4 | Output size | Text output stays within Claude Code's MCP output budget (default about 25k tokens; the user can raise it with `MAX_MCP_OUTPUT_TOKENS`). Text caps are at most 80000 characters. Larger results are truncated with an explicit marker and a hint for continuing. |
 | NFR-5 | Resilience | Recovers without user action from: service-worker termination, container restart, MCP server restart, session switch, debugger detach, and tab close. |
-| NFR-6 | Logging | The server never writes non-protocol bytes to stdout. Logs go to stderr, with level set by `LOCAL_BROWSER_MCP_LOG`. |
+| NFR-6 | Logging | The server never writes non-protocol bytes to stdout. Logs go to stderr, with level set by `LOCAL_CHROME_MCP_LOG`. |
 | NFR-7 | Compatibility | Chrome ≥ 120 (MV3, 30 s `chrome.alarms`, WebSocket activity extends service-worker lifetime). Node ≥ 22 in the container (D-029). |
 | NFR-8 | Quality | TypeScript strict. Zod validation on both ends of the bridge. Unit tests plus a Playwright end-to-end suite running in the container with Chromium. |
 
@@ -142,7 +142,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 | Token via subprotocol or header | HMAC proof of the token in the subprotocol, in both directions. The raw token is never sent. | D-003, D-040 |
 | `upload_image` via `DOM.setFileInputFiles` | In-page `DataTransfer` from bytes | D-004 |
 | Shortcuts: list and execute only | Added `shortcuts_save` (18 tools) | D-005 |
-| Token via `LOCAL_BROWSER_MCP_TOKEN` | Env var, else a gitignored token file | D-021 |
+| Token via `LOCAL_CHROME_MCP_TOKEN` | Env var, else a gitignored token file | D-021 |
 | `@modelcontextprotocol/sdk` | SDK v2 packages with zod v4 | D-022 |
 | (unspecified) dialogs | Reported to the agent, `handle_dialog` action | D-026 |
 | Debugger attaches for CDP tools only | Attaches on the first gated call to a tab | D-026 |

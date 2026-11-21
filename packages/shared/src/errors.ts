@@ -28,7 +28,7 @@ export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 
 export const defaultHint: Record<ErrorCode, string> = {
   NOT_CONNECTED: "Ask the user to open Chrome and check the extension badge and port.",
-  PORT_IN_USE: "Ask the user to free the port or change `LOCAL_BROWSER_MCP_PORT`.",
+  PORT_IN_USE: "Ask the user to free the port or change `LOCAL_CHROME_MCP_PORT`.",
   TOKEN_MISMATCH: "Ask the user to use one token file, or to stop the other server.",
   BRIDGE_TAKEN_OVER: "Retry. The call takes the bridge back.",
   PROTOCOL_MISMATCH: "Ask the user to rebuild and reload the extension.",

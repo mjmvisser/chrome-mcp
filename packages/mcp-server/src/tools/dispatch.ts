@@ -1,4 +1,4 @@
-import { checkToolArgs, needsBridgeFor, type ToolName } from "@local-browser-mcp/shared";
+import { checkToolArgs, needsBridgeFor, type ToolName } from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { BridgeError } from "../bridge/BridgeError.js";
 import type { DispatchContext, ToolHandler, ToolHandlers } from "./context.js";

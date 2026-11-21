@@ -16,7 +16,7 @@ const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 const temps: string[] = [];
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "lbm-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "lcm-test-"));
   temps.push(dir);
   return dir;
 }
@@ -57,7 +57,7 @@ async function runServer(
   nodeArgs: string[] = [],
 ): Promise<{ stderr: string; exited: boolean }> {
   const child = spawn(process.execPath, [...nodeArgs, serverFile], {
-    env: cleanEnv({ LOCAL_BROWSER_MCP_PORT: String(await freePort()), ...env }),
+    env: cleanEnv({ LOCAL_CHROME_MCP_PORT: String(await freePort()), ...env }),
     cwd,
     stdio: ["pipe", "ignore", "pipe"],
   });
@@ -85,7 +85,7 @@ async function runServer(
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+    if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
   }
   return { ...env, ...extra };
 }
@@ -98,7 +98,7 @@ async function withClient<T>(
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [serverFile],
-    env: cleanEnv({ LOCAL_BROWSER_MCP_PORT: String(await freePort()), ...env }),
+    env: cleanEnv({ LOCAL_CHROME_MCP_PORT: String(await freePort()), ...env }),
     cwd,
     stderr: "ignore",
   });
@@ -115,30 +115,30 @@ async function withClient<T>(
 describe("MS-7 token loading", () => {
   it("creates the token file with mode 0600 when no env and no file exist", () => {
     const dir = join(tempDir(), "data");
-    const config = loadConfig({ LOCAL_BROWSER_MCP_DATA_DIR: dir });
+    const config = loadConfig({ LOCAL_CHROME_MCP_DATA_DIR: dir });
     expect(config.token.ok).toBe(true);
     if (!config.token.ok) return;
     expect(config.token.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(config.token.createdAt).toBe(join(dir, "token"));
     expect(statSync(join(dir, "token")).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(dir, "token"), "utf8").trim()).toBe(config.token.token);
-    const again = loadConfig({ LOCAL_BROWSER_MCP_DATA_DIR: dir });
+    const again = loadConfig({ LOCAL_CHROME_MCP_DATA_DIR: dir });
     expect(again.token).toEqual({ ok: true, token: config.token.token });
   });
 
-  it("rejects the literal ${LOCAL_BROWSER_MCP_TOKEN}", () => {
+  it("rejects the literal ${LOCAL_CHROME_MCP_TOKEN}", () => {
     const config = loadConfig({
-      LOCAL_BROWSER_MCP_DATA_DIR: join(tempDir(), "data"),
-      LOCAL_BROWSER_MCP_TOKEN: "${LOCAL_BROWSER_MCP_TOKEN}",
+      LOCAL_CHROME_MCP_DATA_DIR: join(tempDir(), "data"),
+      LOCAL_CHROME_MCP_TOKEN: "${LOCAL_CHROME_MCP_TOKEN}",
     });
     expect(config.token.ok).toBe(false);
   });
 
-  it("returns CONFIG_INVALID_TOKEN when the env value is the literal ${LOCAL_BROWSER_MCP_TOKEN}", async () => {
+  it("returns CONFIG_INVALID_TOKEN when the env value is the literal ${LOCAL_CHROME_MCP_TOKEN}", async () => {
     const base = tempDir();
     const env = {
-      LOCAL_BROWSER_MCP_DATA_DIR: join(base, "data"),
-      LOCAL_BROWSER_MCP_TOKEN: "${LOCAL_BROWSER_MCP_TOKEN}",
+      LOCAL_CHROME_MCP_DATA_DIR: join(base, "data"),
+      LOCAL_CHROME_MCP_TOKEN: "${LOCAL_CHROME_MCP_TOKEN}",
     };
     await withClient(env, base, async (client) => {
       const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
@@ -150,7 +150,7 @@ describe("MS-7 token loading", () => {
 
   it("accepts a valid env token without touching the data directory", () => {
     const dir = join(tempDir(), "data");
-    const config = loadConfig({ LOCAL_BROWSER_MCP_DATA_DIR: dir, LOCAL_BROWSER_MCP_TOKEN: TOKEN });
+    const config = loadConfig({ LOCAL_CHROME_MCP_DATA_DIR: dir, LOCAL_CHROME_MCP_TOKEN: TOKEN });
     expect(config.token).toEqual({ ok: true, token: TOKEN });
     expect(() => statSync(dir)).toThrow();
   });
@@ -158,7 +158,7 @@ describe("MS-7 token loading", () => {
   it("returns a reason for a malformed token file", () => {
     const dir = tempDir();
     writeFileSync(join(dir, "token"), "short\n");
-    const config = loadConfig({ LOCAL_BROWSER_MCP_DATA_DIR: dir });
+    const config = loadConfig({ LOCAL_CHROME_MCP_DATA_DIR: dir });
     expect(config.token.ok).toBe(false);
   });
 
@@ -166,7 +166,7 @@ describe("MS-7 token loading", () => {
     // A path below a regular file fails with ENOTDIR, also for root.
     const base = tempDir();
     writeFileSync(join(base, "file"), "x");
-    const env = { LOCAL_BROWSER_MCP_DATA_DIR: join(base, "file", "data") };
+    const env = { LOCAL_CHROME_MCP_DATA_DIR: join(base, "file", "data") };
     expect(loadConfig(env).token.ok).toBe(false);
     await withClient(env, base, async (client) => {
       const result = await client.listTools();
@@ -177,7 +177,7 @@ describe("MS-7 token loading", () => {
   it("returns CONFIG_INVALID_TOKEN from a tool call that needs the bridge", async () => {
     const base = tempDir();
     writeFileSync(join(base, "file"), "x");
-    const env = { LOCAL_BROWSER_MCP_DATA_DIR: join(base, "file", "data") };
+    const env = { LOCAL_CHROME_MCP_DATA_DIR: join(base, "file", "data") };
     await withClient(env, base, async (client) => {
       const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
       expect(result.isError).toBe(true);
@@ -190,7 +190,7 @@ describe("MS-7 token loading", () => {
 
 describe("config", () => {
   it("applies the SDD section 8 defaults", () => {
-    const config = loadConfig({ LOCAL_BROWSER_MCP_TOKEN: TOKEN });
+    const config = loadConfig({ LOCAL_CHROME_MCP_TOKEN: TOKEN });
     expect(config).toMatchObject({
       port: 18765,
       host: "127.0.0.1",
@@ -205,14 +205,14 @@ describe("config", () => {
 
   it("reads every variable", () => {
     const config = loadConfig({
-      LOCAL_BROWSER_MCP_TOKEN: TOKEN,
-      LOCAL_BROWSER_MCP_PORT: "20000",
-      LOCAL_BROWSER_MCP_HOST: "::1",
-      LOCAL_BROWSER_MCP_EXTENSION_ID: "abc",
-      LOCAL_BROWSER_MCP_IMAGE_TIER: "high",
-      LOCAL_BROWSER_MCP_SESSION_LABEL: "me",
-      LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: "10",
-      LOCAL_BROWSER_MCP_LOG: "debug",
+      LOCAL_CHROME_MCP_TOKEN: TOKEN,
+      LOCAL_CHROME_MCP_PORT: "20000",
+      LOCAL_CHROME_MCP_HOST: "::1",
+      LOCAL_CHROME_MCP_EXTENSION_ID: "abc",
+      LOCAL_CHROME_MCP_IMAGE_TIER: "high",
+      LOCAL_CHROME_MCP_SESSION_LABEL: "me",
+      LOCAL_CHROME_MCP_CONNECT_GRACE_MS: "10",
+      LOCAL_CHROME_MCP_LOG: "debug",
     });
     expect(config).toMatchObject({
       port: 20000,
@@ -229,12 +229,12 @@ describe("config", () => {
   it("warns about a host that is not loopback and names D-002", () => {
     for (const host of ["127.0.0.1", "::1", "localhost"]) {
       expect(
-        loadConfig({ LOCAL_BROWSER_MCP_TOKEN: TOKEN, LOCAL_BROWSER_MCP_HOST: host }).warnings,
+        loadConfig({ LOCAL_CHROME_MCP_TOKEN: TOKEN, LOCAL_CHROME_MCP_HOST: host }).warnings,
       ).toEqual([]);
     }
     const config = loadConfig({
-      LOCAL_BROWSER_MCP_TOKEN: TOKEN,
-      LOCAL_BROWSER_MCP_HOST: "0.0.0.0",
+      LOCAL_CHROME_MCP_TOKEN: TOKEN,
+      LOCAL_CHROME_MCP_HOST: "0.0.0.0",
     });
     expect(config.warnings).toHaveLength(1);
     expect(config.warnings[0]).toContain("0.0.0.0");
@@ -243,11 +243,11 @@ describe("config", () => {
 
   it("falls back to the default and warns on invalid values", () => {
     const config = loadConfig({
-      LOCAL_BROWSER_MCP_TOKEN: TOKEN,
-      LOCAL_BROWSER_MCP_PORT: "70000",
-      LOCAL_BROWSER_MCP_IMAGE_TIER: "huge",
-      LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: "-1",
-      LOCAL_BROWSER_MCP_LOG: "loud",
+      LOCAL_CHROME_MCP_TOKEN: TOKEN,
+      LOCAL_CHROME_MCP_PORT: "70000",
+      LOCAL_CHROME_MCP_IMAGE_TIER: "huge",
+      LOCAL_CHROME_MCP_CONNECT_GRACE_MS: "-1",
+      LOCAL_CHROME_MCP_LOG: "loud",
     });
     expect(config).toMatchObject({
       port: 18765,
@@ -262,7 +262,7 @@ describe("config", () => {
 describe("MS-11 data directory", () => {
   it("computes the default from the module path, three levels below the root", () => {
     const url = "file:///repo/packages/mcp-server/dist/index.js";
-    expect(defaultDataDir(url)).toBe("/repo/.local-browser-mcp");
+    expect(defaultDataDir(url)).toBe("/repo/.local-chrome-mcp");
   });
 
   it("resolves the same data directory from two working directories", async () => {
@@ -271,7 +271,7 @@ describe("MS-11 data directory", () => {
     for (const cwd of [tempDir(), tempDir()]) {
       // A valid env token keeps the server away from the real token file.
       const { stderr, exited } = await runServer(
-        { LOCAL_BROWSER_MCP_TOKEN: TOKEN, LOCAL_BROWSER_MCP_LOG: "debug" },
+        { LOCAL_CHROME_MCP_TOKEN: TOKEN, LOCAL_CHROME_MCP_LOG: "debug" },
         cwd,
         "after-start",
       );
@@ -279,7 +279,7 @@ describe("MS-11 data directory", () => {
       const match = /^\S+ debug data directory (.+)$/m.exec(stderr);
       expect(match?.[1]).toBeDefined();
       resolved.push(match?.[1] as string);
-      expect(() => statSync(join(cwd, ".local-browser-mcp"))).toThrow();
+      expect(() => statSync(join(cwd, ".local-chrome-mcp"))).toThrow();
     }
     expect(resolved).toEqual([expected, expected]);
   });
@@ -290,7 +290,7 @@ describe("MS-11 data directory", () => {
       "import net from 'node:net';const l=net.Server.prototype.listen;" +
       "net.Server.prototype.listen=function(...a){setTimeout(()=>l.apply(this,a),500);return this};";
     const { stderr, exited } = await runServer(
-      { LOCAL_BROWSER_MCP_TOKEN: TOKEN },
+      { LOCAL_CHROME_MCP_TOKEN: TOKEN },
       tempDir(),
       "at-once",
       ["--import", `data:text/javascript,${encodeURIComponent(preload)}`],
@@ -303,19 +303,17 @@ describe("logger", () => {
   it("redacts the subprotocol, Bearer values, and the bare token at debug level", () => {
     const lines: string[] = [];
     const log = createLogger({ level: "debug", secret: () => TOKEN, write: (l) => lines.push(l) });
-    log.debug(`protocols lbm-token.${TOKEN}, local-browser-mcp.v1`);
+    log.debug(`protocols lcm-token.${TOKEN}, local-chrome-mcp.v1`);
     log.debug(`Authorization: Bearer ${TOKEN}`);
     log.debug(`bare ${TOKEN} twice ${TOKEN}`);
-    log.error(`lbm-token.${TOKEN.slice(0, 10)} partial`);
-    log.debug(
-      "protocols local-browser-mcp.v1, lbm-auth.1700000000.AAAAAAAAAAAAAAAAAAAAAA.macvalue",
-    );
+    log.error(`lcm-token.${TOKEN.slice(0, 10)} partial`);
+    log.debug("protocols local-chrome-mcp.v1, lcm-auth.1700000000.AAAAAAAAAAAAAAAAAAAAAA.macvalue");
     const text = lines.join("");
     expect(lines).toHaveLength(5);
     expect(text).not.toContain("macvalue");
     expect(text).not.toContain(TOKEN);
     expect(text).not.toContain(TOKEN.slice(0, 10));
-    expect(text).toContain("local-browser-mcp.v1");
+    expect(text).toContain("local-chrome-mcp.v1");
   });
 
   it("filters by level", () => {
@@ -357,9 +355,9 @@ describe("stdout", () => {
     const dataDir = join(tempDir(), "data");
     const child = spawn(process.execPath, [serverFile], {
       env: cleanEnv({
-        LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
-        LOCAL_BROWSER_MCP_LOG: "debug",
-        LOCAL_BROWSER_MCP_PORT: String(await freePort()),
+        LOCAL_CHROME_MCP_DATA_DIR: dataDir,
+        LOCAL_CHROME_MCP_LOG: "debug",
+        LOCAL_CHROME_MCP_PORT: String(await freePort()),
       }),
       stdio: ["pipe", "pipe", "pipe"],
     });

@@ -6,7 +6,7 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: /^@local-browser-mcp\/shared$/,
+        find: /^@local-chrome-mcp\/shared$/,
         replacement: fileURLToPath(new URL("packages/shared/src/index.ts", import.meta.url)),
       },
     ],

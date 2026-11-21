@@ -6,7 +6,7 @@ import { launchExtension } from "./launch.js";
 const extensionDir = fileURLToPath(new URL("fixtures/smoke-extension", import.meta.url));
 
 test("loads an unpacked extension and reads its service worker URL", async () => {
-  const { worker, close } = await launchExtension(extensionDir, "lbm-smoke");
+  const { worker, close } = await launchExtension(extensionDir, "lcm-smoke");
   try {
     expect(worker.url()).toMatch(/^chrome-extension:\/\/[a-p]{32}\/sw\.js$/);
   } finally {

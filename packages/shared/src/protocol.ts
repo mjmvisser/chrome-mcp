@@ -2,8 +2,8 @@ import { z } from "zod";
 
 export const PROTOCOL_VERSION = 1;
 
-export const SUBPROTOCOL_EXTENSION = "local-browser-mcp.v1";
-export const SUBPROTOCOL_CONTROL = "local-browser-mcp.control.v1";
+export const SUBPROTOCOL_EXTENSION = "local-chrome-mcp.v1";
+export const SUBPROTOCOL_CONTROL = "local-chrome-mcp.control.v1";
 export const TOKEN_REGEX = /^[A-Za-z0-9_-]{43}$/;
 
 export const DEFAULT_PORT = 18765;

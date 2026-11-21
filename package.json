@@ -1,5 +1,5 @@
 {
-  "name": "local-browser-mcp",
+  "name": "local-chrome-mcp",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,9 +16,9 @@
     "lint": "eslint . && prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "bench": "npm run bench -w @local-browser-mcp/mcp-server",
-    "dev:extension": "npm run dev -w @local-browser-mcp/extension",
-    "token": "npm run token -w @local-browser-mcp/mcp-server"
+    "bench": "npm run bench -w @local-chrome-mcp/mcp-server",
+    "dev:extension": "npm run dev -w @local-chrome-mcp/extension",
+    "token": "npm run token -w @local-chrome-mcp/mcp-server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

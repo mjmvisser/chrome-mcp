@@ -1,4 +1,4 @@
-import { methodTimeoutMs } from "@local-browser-mcp/shared";
+import { methodTimeoutMs } from "@local-chrome-mcp/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
 import { navigate } from "../src/tools/navigate.js";

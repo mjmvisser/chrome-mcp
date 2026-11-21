@@ -5,13 +5,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildAuthSubprotocol } from "@local-browser-mcp/shared";
+import { buildAuthSubprotocol } from "@local-chrome-mcp/shared";
 import { WebSocket } from "ws";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 const serverFile = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
-const EXT_PROTOCOL = "local-browser-mcp.v1";
+const EXT_PROTOCOL = "local-chrome-mcp.v1";
 const temps: string[] = [];
 const parentFile = fileURLToPath(new URL("./helpers/orphan-parent.mjs", import.meta.url));
 /** Every spawned process. A test that times out cannot leave one behind. */
@@ -57,18 +57,18 @@ interface Running {
 /** Starts a server with an env token and waits for "bridge listening". */
 async function startListening(): Promise<Running> {
   const port = await freePort();
-  const dataDir = mkdtempSync(join(tmpdir(), "lbm-shutdown-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "lcm-shutdown-"));
   temps.push(dataDir);
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+    if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
   }
   const child = spawn(process.execPath, [serverFile], {
     env: {
       ...env,
-      LOCAL_BROWSER_MCP_PORT: String(port),
-      LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
-      LOCAL_BROWSER_MCP_TOKEN: TOKEN,
+      LOCAL_CHROME_MCP_PORT: String(port),
+      LOCAL_CHROME_MCP_DATA_DIR: dataDir,
+      LOCAL_CHROME_MCP_TOKEN: TOKEN,
     },
     stdio: ["pipe", "ignore", "pipe"],
   });
@@ -195,18 +195,18 @@ describe("B-026 the server exits when its parent process dies", () => {
 
   for (const { mode, stage, preload, name } of cases) {
     it(`SIGKILL of the parent ends the server within 2 s: ${name}`, async () => {
-      const dataDir = mkdtempSync(join(tmpdir(), "lbm-shutdown-"));
+      const dataDir = mkdtempSync(join(tmpdir(), "lcm-shutdown-"));
       temps.push(dataDir);
       const env: Record<string, string> = {};
       for (const [key, value] of Object.entries(process.env)) {
-        if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+        if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
       }
       const parent = spawn(process.execPath, [parentFile, serverFile, mode, stage, preload], {
         env: {
           ...env,
-          LOCAL_BROWSER_MCP_PORT: String(await freePort()),
-          LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
-          LOCAL_BROWSER_MCP_TOKEN: TOKEN,
+          LOCAL_CHROME_MCP_PORT: String(await freePort()),
+          LOCAL_CHROME_MCP_DATA_DIR: dataDir,
+          LOCAL_CHROME_MCP_TOKEN: TOKEN,
         },
         stdio: ["ignore", "pipe", "inherit"],
       });

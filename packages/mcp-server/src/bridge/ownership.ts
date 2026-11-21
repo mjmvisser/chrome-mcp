@@ -6,7 +6,7 @@ import {
   generateNonce,
   JSONRPC_ERRORS,
   SUBPROTOCOL_CONTROL,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import { WebSocket } from "ws";
 import type { Logger } from "../log.js";
 import type { BridgeServer, StartResult } from "./BridgeServer.js";
@@ -228,7 +228,7 @@ export class Ownership {
           void this.checkReply(String(data), nonce).then((outcome) =>
             finish(
               outcome,
-              outcome === "failed" ? "the holder is not a local-browser-mcp server" : undefined,
+              outcome === "failed" ? "the holder is not a local-chrome-mcp server" : undefined,
             ),
           );
         });

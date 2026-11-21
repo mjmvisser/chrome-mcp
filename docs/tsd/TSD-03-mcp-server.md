@@ -12,26 +12,26 @@ Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, 
 | `ws` | Bridge server and control client |
 | `gifenc` | GIF palette quantization and encoding |
 | `jpeg-js`, `pngjs` | Decode frames to RGBA for GIF export and resize |
-| `@local-browser-mcp/shared` | Workspace package |
+| `@local-chrome-mcp/shared` | Workspace package |
 
 Section 3.1 gives the SDK class and method names. This document uses the names "MCP server", "stdio transport", and "register tool" for them. The server package does not depend on an HTTP framework, so stdio-only use needs no other packages.
 
-Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `tsc` to `dist/`. The entry file has a `#!/usr/bin/env node` line and is listed in `bin` as `local-browser-mcp`.
+Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `tsc` to `dist/`. The entry file has a `#!/usr/bin/env node` line and is listed in `bin` as `local-chrome-mcp`.
 
 ## 2. Process lifecycle
 
 1. Parse config (SDD section 8).
 2. Load the token (D-021):
-   1. If `LOCAL_BROWSER_MCP_TOKEN` is set: it must match `^[A-Za-z0-9_-]{43}$`. Else the token is invalid. A value such as the literal text `${LOCAL_BROWSER_MCP_TOKEN}` is invalid.
+   1. If `LOCAL_CHROME_MCP_TOKEN` is set: it must match `^[A-Za-z0-9_-]{43}$`. Else the token is invalid. A value such as the literal text `${LOCAL_CHROME_MCP_TOKEN}` is invalid.
    2. Else read `<data dir>/token` and trim whitespace. Same format check.
    3. If the file does not exist: create the data directory, generate 32 random bytes, write them as base64url with mode 0600, and log `token created at <path>; run "npm run token" and paste it in the extension popup` to stderr.
    4. On any failure, the process still starts. Each tool that needs the bridge returns `CONFIG_INVALID_TOKEN` with the reason, so Claude can tell the user.
-3. Create the MCP server (`name: "local-browser-mcp"`, `version`). Register the 18 tools.
+3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 18 tools.
 4. Connect the stdio transport.
 5. Start `Ownership` (TSD-01 section 8). Try to bind.
 6. Shut down on stdin `end`, `SIGINT`, or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
 
-The data directory default is computed from the location of `dist/index.js` (three levels up to the repository root, then `.local-browser-mcp`). It does not depend on the working directory, because Claude Code can start the server from any directory.
+The data directory default is computed from the location of `dist/index.js` (three levels up to the repository root, then `.local-chrome-mcp`). It does not depend on the working directory, because Claude Code can start the server from any directory.
 
 Rules:
 
@@ -157,7 +157,7 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 | MS-4 | Shortcut with a `{{tabId}}` number placeholder passes a number, not a string. |
 | MS-5 | Shortcut step 2 fails: step 3 does not run, and the output names step 2. |
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |
-| MS-7 | Token cases: no env and no file → file created with mode 0600 and a valid token; env set to the literal `${LOCAL_BROWSER_MCP_TOKEN}` → `CONFIG_INVALID_TOKEN`; unreadable data directory → server starts, `listTools` works, tool calls return `CONFIG_INVALID_TOKEN`. |
+| MS-7 | Token cases: no env and no file → file created with mode 0600 and a valid token; env set to the literal `${LOCAL_CHROME_MCP_TOKEN}` → `CONFIG_INVALID_TOKEN`; unreadable data directory → server starts, `listTools` works, tool calls return `CONFIG_INVALID_TOKEN`. |
 | MS-8 | `SIGTERM` closes the port within 1 s, so a second server can bind it. |
 | MS-9 | E2E over the MCP client: `computer` `wait` works with no token and no extension. |
 | MS-10 | `computer` with `action: "left_click"` and neither `coordinate` nor `ref` returns `INVALID_ARGUMENT`. `upload_image` with two sources returns `INVALID_ARGUMENT`. |

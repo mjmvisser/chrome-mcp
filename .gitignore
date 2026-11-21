@@ -1,6 +1,6 @@
 node_modules/
 dist/
-.local-browser-mcp/
+.local-chrome-mcp/
 test-results/
 playwright-report/
 *.tsbuildinfo

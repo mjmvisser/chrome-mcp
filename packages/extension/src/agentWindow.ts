@@ -1,4 +1,4 @@
-import type { McpTab } from "@local-browser-mcp/shared";
+import type { McpTab } from "@local-chrome-mcp/shared";
 import { redirectIfBlocked, refreshNetRules, updateNetRules } from "./netRules.js";
 
 export const GROUP_TITLE = "MCP Agent";

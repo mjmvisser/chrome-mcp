@@ -1,4 +1,4 @@
-import type { TabsNavigateParams, TabsNavigateResult } from "@local-browser-mcp/shared";
+import type { TabsNavigateParams, TabsNavigateResult } from "@local-chrome-mcp/shared";
 import { addMcpTab, isMcpTab } from "./agentWindow.js";
 import { blockedHost, blockedPageUrl, checkTargetUrl, checkUrl, GateError } from "./permissions.js";
 import type { CallContext } from "./router.js";

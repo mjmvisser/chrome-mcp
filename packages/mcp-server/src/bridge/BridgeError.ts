@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@local-browser-mcp/shared";
+import type { ErrorCode } from "@local-chrome-mcp/shared";
 
 /** An error with an `ErrorCode` from the SDD error model. */
 export class BridgeError extends Error {

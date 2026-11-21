@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { builtExtensionDir, launchExtension } from "./launch.js";
 
 test("loads the built extension and opens the popup without console errors", async () => {
-  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lbm-build");
+  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lcm-build");
   try {
     expect(worker.url()).toMatch(/^chrome-extension:\/\/[a-p]{32}\/background\.js$/);
 
@@ -21,12 +21,12 @@ test("loads the built extension and opens the popup without console errors", asy
 });
 
 test("creates the keep-alive alarm", async () => {
-  const { worker, close } = await launchExtension(builtExtensionDir, "lbm-alarm");
+  const { worker, close } = await launchExtension(builtExtensionDir, "lcm-alarm");
   try {
     // An unpacked load fires onInstalled, so the alarm exists after load.
     await expect
-      .poll(() => worker.evaluate(() => chrome.alarms.get("lbm-keepalive")), { timeout: 15_000 })
-      .toMatchObject({ name: "lbm-keepalive", periodInMinutes: 0.5 });
+      .poll(() => worker.evaluate(() => chrome.alarms.get("lcm-keepalive")), { timeout: 15_000 })
+      .toMatchObject({ name: "lcm-keepalive", periodInMinutes: 0.5 });
   } finally {
     await close();
   }

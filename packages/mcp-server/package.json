@@ -1,5 +1,5 @@
 {
-  "name": "@local-browser-mcp/mcp-server",
+  "name": "@local-chrome-mcp/mcp-server",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,14 +7,14 @@
     "node": ">=22"
   },
   "bin": {
-    "local-browser-mcp": "dist/index.js"
+    "local-chrome-mcp": "dist/index.js"
   },
   "scripts": {
     "build": "tsc -b",
     "token": "node dist/token.js"
   },
   "dependencies": {
-    "@local-browser-mcp/shared": "*",
+    "@local-chrome-mcp/shared": "*",
     "@modelcontextprotocol/server": "2.4.0",
     "ws": "^8.23.0",
     "zod": "4.6.7"

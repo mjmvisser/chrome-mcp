@@ -22,7 +22,7 @@ macOS host                                     Linux Dev Container
 │ │   ├─ chrome.scripting ─┐       │ │  │      │   │  127.0.0.1:18765                  │
 │ │   ├─ declarativeNetRequest     │ │  │      │   ├─ screenshot store, GIF encoder    │
 │ │   └─ tabs / tabGroups  │       │ │  │      │   ├─ shortcut runner, plan state      │
-│ │ content script (per page) ◄────┘ │  │      │   └─ token file (.local-browser-mcp/) │
+│ │ content script (per page) ◄────┘ │  │      │   └─ token file (.local-chrome-mcp/) │
 │ │ popup / options                │ │  │      └──────────────▲────────────────────────┘
 │ └────────────────────────────────┘ │  │                     │
 │ Agent window: "MCP Agent" group    │  │  VS Code port forward│
@@ -85,11 +85,11 @@ Build: esbuild bundles each entry. `background.js` is ESM. `content.js` is an II
 ### 4.1 Startup and connection
 
 1. Claude Code spawns `node packages/mcp-server/dist/index.js`.
-2. The server loads the token: `LOCAL_BROWSER_MCP_TOKEN` if set, else the token file. It creates the file on first start (D-021).
+2. The server loads the token: `LOCAL_CHROME_MCP_TOKEN` if set, else the token file. It creates the file on first start (D-021).
 3. The server connects MCP over stdio. It then tries to bind `127.0.0.1:18765`.
    - Free port: it becomes the owner.
    - Busy port: it stays a non-owner and does not take over yet (D-018).
-4. The service worker connects to `ws://127.0.0.1:18765` with subprotocols `["local-browser-mcp.v1", "lbm-auth.<ts>.<nonce>.<mac>"]`. The `mac` proves the token without sending it (D-040).
+4. The service worker connects to `ws://127.0.0.1:18765` with subprotocols `["local-chrome-mcp.v1", "lcm-auth.<ts>.<nonce>.<mac>"]`. The `mac` proves the token without sending it (D-040).
 5. The server checks the proof and Origin during the upgrade. On failure it returns HTTP 401 or 403.
 6. The extension sends `hello`. The server replies with its version, its session label, and `serverProof`. The extension checks the proof. The badge changes to `ON`.
 
@@ -144,7 +144,7 @@ Session B server                 Session A server (owner)           Extension
 
 | State | Owner | Storage | Survives |
 |---|---|---|---|
-| Token (server side) | Server | `<repo>/.local-browser-mcp/token`, mode 0600, gitignored | Container rebuild (bind mount) |
+| Token (server side) | Server | `<repo>/.local-chrome-mcp/token`, mode 0600, gitignored | Container rebuild (bind mount) |
 | Settings (port, token, allowlist, flags) | Extension | `chrome.storage.local` | Browser restart |
 | Shortcuts | Extension | `chrome.storage.local` | Browser restart |
 | Agent window id, group id, popup-window MCP tab ids, current plan, connection state, attached tab ids, open dialogs | Extension | `chrome.storage.session` | Worker restart, not browser restart |
@@ -160,14 +160,14 @@ Session B server                 Session A server (owner)           Extension
 | Threat | Control | Remaining risk |
 |---|---|---|
 | Another local process or container drives the browser | HMAC proof of the 256-bit token (time window, replay cache, constant-time compare) checked at upgrade (D-040). Loopback bind (D-002). Token file mode 0600. | Processes in the same container as the same user can read the token file. |
-| A web page connects to the bridge from the browser | Origin must start with `chrome-extension://`. A page cannot get the token. Optional pin with `LOCAL_BROWSER_MCP_EXTENSION_ID`. | None known. |
+| A web page connects to the bridge from the browser | Origin must start with `chrome-extension://`. A page cannot get the token. Optional pin with `LOCAL_CHROME_MCP_EXTENSION_ID`. | None known. |
 | A second extension connection replaces the first silently | Only one extension socket. A newer connection closes the old one with 4003, and the server logs it. | None known. |
 | Agent acts on the user's private tabs | MCP tabs only (D-006, D-030). Dedicated agent window (D-024). | "Allow any tab" removes this when the user turns it on. |
 | **Prompt injection:** page text tells the agent to do something the user did not ask for | Page loads enforced at the network layer, default `localhost` only, over-broad patterns rejected (D-031, D-032). MCP tabs only. | The agent can still act inside allowed sites with the user's sign-ins. `javascript_tool` and subresource requests (`fetch`, images) can send data to any host. The user must not allow sites where that is unacceptable. |
 | Agent goes to unexpected sites | Network rules block page loads of hosts that are not allowed in MCP tabs, including clicks, redirects, and script navigation. A new popup tab that loads a blocked host first is replaced with `blocked.html`. | Iframes and subresources are not blocked. A blocked popup page can run briefly before it is replaced. Public suffixes missing from the built-in list pass validation. |
 | Data leaves the machine through this software | No remote URLs in code. A lint rule flags `fetch`, `XMLHttpRequest`, and URL literals outside localhost. No remote resources in extension pages. | Pages the agent opens make their own requests. This is user-directed. |
 | A process on the macOS host binds the bridge port while the VS Code forward is down, and poses as the server | The extension never sends the raw token, only a one-time HMAC proof (D-040). It runs no request until the server proves that it knows the token. | The process can make connection attempts fail, so the badge stays `OFF`. |
-| Token leak through logs | The raw token never crosses the bridge. The logger never prints the subprotocol or `Authorization` header and redacts the token value and any `lbm-token.` or `Bearer` string. | None known. |
+| Token leak through logs | The raw token never crosses the bridge. The logger never prints the subprotocol or `Authorization` header and redacts the token value and any `lcm-token.` or `Bearer` string. | None known. |
 
 The extension stores the token in `chrome.storage.local`. The server stores it in the token file, or reads it from the environment.
 
@@ -178,7 +178,7 @@ Tool execution errors return an MCP result with `isError: true` and the text `<C
 | Code | Meaning | Hint to the agent |
 |---|---|---|
 | `NOT_CONNECTED` | No extension connection after the grace period | Ask the user to open Chrome and check the extension badge and port. |
-| `PORT_IN_USE` | Port held by a process that is not a local-browser-mcp server | Ask the user to free the port or change `LOCAL_BROWSER_MCP_PORT`. |
+| `PORT_IN_USE` | Port held by a process that is not a local-chrome-mcp server | Ask the user to free the port or change `LOCAL_CHROME_MCP_PORT`. |
 | `TOKEN_MISMATCH` | The server that holds the port uses a different token | Ask the user to use one token file, or to stop the other server. |
 | `BRIDGE_TAKEN_OVER` | Another session took the bridge during this call | Retry. The call takes the bridge back. |
 | `PROTOCOL_MISMATCH` | Extension and server protocol versions differ (close 4002) | Ask the user to rebuild and reload the extension. |
@@ -204,15 +204,15 @@ Server (environment variables, all optional):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `LOCAL_BROWSER_MCP_TOKEN` | (unset) | Token override. If set, it must be 43 base64url characters. |
-| `LOCAL_BROWSER_MCP_DATA_DIR` | `<repository root>/.local-browser-mcp` | Holds `token` and `recordings/`. The default comes from the server file's own path, not from the working directory. Gitignored. |
-| `LOCAL_BROWSER_MCP_PORT` | `18765` | Bridge port. |
-| `LOCAL_BROWSER_MCP_HOST` | `127.0.0.1` | Bind address. |
-| `LOCAL_BROWSER_MCP_EXTENSION_ID` | (unset) | If set, the Origin must be `chrome-extension://<id>`. |
-| `LOCAL_BROWSER_MCP_IMAGE_TIER` | `standard` | `standard` or `high` (D-025). |
-| `LOCAL_BROWSER_MCP_SESSION_LABEL` | `<clientInfo.name> <cwd basename>#<pid>` | Shown in the popup as the owner. Max 100 bytes. `clientInfo.name` comes from the MCP `initialize` request, so the CLI and the VS Code panel get different labels. Before `initialize`, the label is `<cwd basename>#<pid>`. |
-| `LOCAL_BROWSER_MCP_CONNECT_GRACE_MS` | `5000` | How long a tool waits for the extension. |
-| `LOCAL_BROWSER_MCP_LOG` | `info` | `error`, `warn`, `info`, `debug`. |
+| `LOCAL_CHROME_MCP_TOKEN` | (unset) | Token override. If set, it must be 43 base64url characters. |
+| `LOCAL_CHROME_MCP_DATA_DIR` | `<repository root>/.local-chrome-mcp` | Holds `token` and `recordings/`. The default comes from the server file's own path, not from the working directory. Gitignored. |
+| `LOCAL_CHROME_MCP_PORT` | `18765` | Bridge port. |
+| `LOCAL_CHROME_MCP_HOST` | `127.0.0.1` | Bind address. |
+| `LOCAL_CHROME_MCP_EXTENSION_ID` | (unset) | If set, the Origin must be `chrome-extension://<id>`. |
+| `LOCAL_CHROME_MCP_IMAGE_TIER` | `standard` | `standard` or `high` (D-025). |
+| `LOCAL_CHROME_MCP_SESSION_LABEL` | `<clientInfo.name> <cwd basename>#<pid>` | Shown in the popup as the owner. Max 100 bytes. `clientInfo.name` comes from the MCP `initialize` request, so the CLI and the VS Code panel get different labels. Before `initialize`, the label is `<cwd basename>#<pid>`. |
+| `LOCAL_CHROME_MCP_CONNECT_GRACE_MS` | `5000` | How long a tool waits for the extension. |
+| `LOCAL_CHROME_MCP_LOG` | `info` | `error`, `warn`, `info`, `debug`. |
 
 Extension (popup): port, token, allowlist mode and domains, "Allow any tab".
 
@@ -221,7 +221,7 @@ Claude Code `.mcp.json` (no token; D-021):
 ```json
 {
   "mcpServers": {
-    "local-browser": {
+    "local-chrome": {
       "type": "stdio",
       "command": "node",
       "args": ["packages/mcp-server/dist/index.js"]
@@ -250,7 +250,7 @@ Claude Code `.mcp.json` (no token; D-021):
 ├── tsconfig.base.json
 ├── eslint.config.js
 ├── .mcp.json
-├── .local-browser-mcp/           gitignored: token, recordings/
+├── .local-chrome-mcp/           gitignored: token, recordings/
 ├── .devcontainer/
 ├── docs/                         SPEC, PRD, SDD, DECISIONS, BACKLOG, PLAN, tsd/
 ├── packages/

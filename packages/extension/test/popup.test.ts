@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TOKEN_REGEX } from "@local-browser-mcp/shared";
-import { MAX_ALLOWLIST_PATTERNS, validatePattern } from "@local-browser-mcp/shared";
+import { TOKEN_REGEX } from "@local-chrome-mcp/shared";
+import { MAX_ALLOWLIST_PATTERNS, validatePattern } from "@local-chrome-mcp/shared";
 import { DEFAULT_SETTINGS, type Settings } from "../src/settings.js";
 import {
   addPattern,
@@ -95,7 +95,7 @@ describe("tokenCommand", () => {
     const token = "a".repeat(43);
     const cmd = tokenCommand(token);
     expect(cmd).toContain(token);
-    expect(cmd).toContain(".local-browser-mcp/token");
+    expect(cmd).toContain(".local-chrome-mcp/token");
     expect(cmd).toContain("umask 077");
     expect(cmd).toContain("chmod 600");
   });

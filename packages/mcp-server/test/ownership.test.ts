@@ -6,7 +6,7 @@ import {
   parseAuthSubprotocol,
   PROTOCOL_VERSION,
   computeServerProof,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import { WebSocket, WebSocketServer } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -23,8 +23,8 @@ import type { ToolHandlers } from "../src/tools/context.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 const OTHER_TOKEN = "ZbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
-const EXT_PROTOCOL = "local-browser-mcp.v1";
-const CONTROL_PROTOCOL = "local-browser-mcp.control.v1";
+const EXT_PROTOCOL = "local-chrome-mcp.v1";
+const CONTROL_PROTOCOL = "local-chrome-mcp.control.v1";
 const ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 const HELLO = {
   protocolVersion: PROTOCOL_VERSION,
@@ -91,9 +91,9 @@ function authProtocol(role: string, token = TOKEN): { protocol: string; nonce: s
   const ts = Math.floor(Date.now() / 1000);
   const nonce = randomBytes(16).toString("base64url");
   const mac = createHmac("sha256", token)
-    .update(`lbm-client|${role}|${ts}|${nonce}`)
+    .update(`lcm-client|${role}|${ts}|${nonce}`)
     .digest("base64url");
-  return { protocol: `lbm-auth.${ts}.${nonce}.${mac}`, nonce };
+  return { protocol: `lcm-auth.${ts}.${nonce}.${mac}`, nonce };
 }
 
 interface FakeExtension {
@@ -773,7 +773,7 @@ describe("control connections", () => {
     const b = await startNonOwner(port, "label-b");
     await b.ownership.ensure();
     expect(a.bridge.listening).toBe(false);
-    expect(recorded).toMatch(/lbm-auth\./);
+    expect(recorded).toMatch(/lcm-auth\./);
     const status = await new Promise<number>((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/`, recorded.split(/,\s*/));
       cleanups.push(() => ws.terminate());

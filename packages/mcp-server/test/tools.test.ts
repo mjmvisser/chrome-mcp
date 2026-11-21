@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOL_NAMES } from "@local-browser-mcp/shared";
+import { TOOL_NAMES } from "@local-chrome-mcp/shared";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +25,7 @@ const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 const temps: string[] = [];
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "lbm-tools-"));
+  const dir = mkdtempSync(join(tmpdir(), "lcm-tools-"));
   temps.push(dir);
   return dir;
 }
@@ -58,7 +58,7 @@ async function withClient<T>(
 ): Promise<T> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+    if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
   }
   const dataDir = tempDir();
   const transport = new StdioClientTransport({
@@ -66,9 +66,9 @@ async function withClient<T>(
     args: [serverFile],
     env: {
       ...env,
-      LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
-      LOCAL_BROWSER_MCP_PORT: String(await freePort()),
-      LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: "100",
+      LOCAL_CHROME_MCP_DATA_DIR: dataDir,
+      LOCAL_CHROME_MCP_PORT: String(await freePort()),
+      LOCAL_CHROME_MCP_CONNECT_GRACE_MS: "100",
       ...extra,
     },
     cwd: dataDir,
@@ -142,7 +142,7 @@ describe("MS-10 cross-field checks over MCP", () => {
 
 describe("stub handlers over MCP", () => {
   it("computer wait needs no token and no extension, and reaches the stub", async () => {
-    await withClient({ LOCAL_BROWSER_MCP_TOKEN: "bad" }, async (client) => {
+    await withClient({ LOCAL_CHROME_MCP_TOKEN: "bad" }, async (client) => {
       const result = await client.callTool({
         name: "computer",
         arguments: { action: "wait", duration: 0 },
@@ -160,7 +160,7 @@ describe("stub handlers over MCP", () => {
 
   it("MS-2: NOT_CONNECTED arrives within the grace period plus 200 ms", async () => {
     const grace = 1500;
-    await withClient({ LOCAL_BROWSER_MCP_CONNECT_GRACE_MS: String(grace) }, async (client) => {
+    await withClient({ LOCAL_CHROME_MCP_CONNECT_GRACE_MS: String(grace) }, async (client) => {
       // The first call binds the bridge port and then waits for the grace period. Time it.
       const start = performance.now();
       const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
@@ -174,7 +174,7 @@ describe("stub handlers over MCP", () => {
   }, 20_000);
 
   it("keeps running and returns INTERNAL when the host cannot be bound", async () => {
-    await withClient({ LOCAL_BROWSER_MCP_HOST: "203.0.113.1" }, async (client) => {
+    await withClient({ LOCAL_CHROME_MCP_HOST: "203.0.113.1" }, async (client) => {
       const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
       expect(result.isError).toBe(true);
       expect(text(result)).toMatch(/^INTERNAL: .*failed to bind.*EADDRNOTAVAIL/);
@@ -195,7 +195,7 @@ describe("stub handlers over MCP", () => {
     const address = blocker.address();
     const port = typeof address === "object" && address ? address.port : 0;
     try {
-      await withClient({ LOCAL_BROWSER_MCP_PORT: String(port) }, async (client) => {
+      await withClient({ LOCAL_CHROME_MCP_PORT: String(port) }, async (client) => {
         const started = Date.now();
         const result = await client.callTool({ name: "tabs_context_mcp", arguments: {} });
         expect(text(result)).toMatch(/^PORT_IN_USE: /);

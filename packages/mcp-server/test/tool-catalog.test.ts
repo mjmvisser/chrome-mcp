@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { TOOL_NAMES, toolDefinitions, tools } from "@local-browser-mcp/shared";
+import { TOOL_NAMES, toolDefinitions, tools } from "@local-chrome-mcp/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 

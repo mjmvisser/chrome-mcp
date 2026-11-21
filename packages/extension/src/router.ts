@@ -3,7 +3,7 @@ import {
   JSONRPC_ERRORS,
   methodTimeoutMs,
   type ErrorCode,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import type { ZodType } from "zod";
 import { gateTab } from "./permissions.js";
 

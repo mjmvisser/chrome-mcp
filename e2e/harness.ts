@@ -108,7 +108,7 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
     for (const cleanup of cleanups.reverse()) await cleanup().catch(() => undefined);
   };
   try {
-    const dataDir = await mkdtemp(join(tmpdir(), "lbm-e2e-data-"));
+    const dataDir = await mkdtemp(join(tmpdir(), "lcm-e2e-data-"));
     cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
     const bridgePort = await freePort();
     const fixture = await startFixtureServer();
@@ -120,7 +120,7 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
 
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined && !key.startsWith("LOCAL_BROWSER_MCP_")) env[key] = value;
+      if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
     }
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -128,8 +128,8 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
       env: {
         ...env,
         ...options.serverEnv,
-        LOCAL_BROWSER_MCP_DATA_DIR: dataDir,
-        LOCAL_BROWSER_MCP_PORT: String(bridgePort),
+        LOCAL_CHROME_MCP_DATA_DIR: dataDir,
+        LOCAL_CHROME_MCP_PORT: String(bridgePort),
       },
       cwd: dataDir,
       stderr: "ignore",
@@ -139,7 +139,7 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
     await client.connect(transport);
     const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
 
-    const launched = await launchExtension(builtExtensionDir, "lbm-e2e-profile", [
+    const launched = await launchExtension(builtExtensionDir, "lcm-e2e-profile", [
       `--host-resolver-rules=${hostResolverRules}`,
     ]);
     cleanups.push(() => launched.close());

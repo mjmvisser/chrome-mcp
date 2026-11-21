@@ -26,7 +26,7 @@ function scaleFor(cssW: number, cssH: number, tier: Tier): number {
 }
 ```
 
-- The server sends the tier (`LOCAL_BROWSER_MCP_IMAGE_TIER`) in the `hello` result. The extension stores it in `chrome.storage.session` and uses it for screenshots, coordinate conversion, and the boxes in `find` and `read_page`, also before the first screenshot.
+- The server sends the tier (`LOCAL_CHROME_MCP_IMAGE_TIER`) in the `hello` result. The extension stores it in `chrome.storage.session` and uses it for screenshots, coordinate conversion, and the boxes in `find` and `read_page`, also before the first screenshot.
 - `s` is a pure function of the viewport and the tier, so no per-tab state is stored. If the viewport changes between a screenshot and a click, the click uses the new scale, which matches what a new screenshot would show.
 - Agent to CSS: `(x × s, y × s)`. CSS to agent (boxes in `find`, `read_page` header): divide by `s` and round.
 - Effective device ratio `r = bitmap.width / innerWidth`. This includes page zoom and the Retina factor.
@@ -179,8 +179,8 @@ Notes:
 `upload_image` with `path` uses bridge method `upload.path`:
 
 1. `DOM.getDocument { depth: 0 }`.
-2. Mark the target: the content script sets `data-lbm-target="<nonce>"` on the ref's element.
-3. `DOM.querySelector { nodeId: root, selector: "[data-lbm-target='<nonce>']" }`.
+2. Mark the target: the content script sets `data-lcm-target="<nonce>"` on the ref's element.
+3. `DOM.querySelector { nodeId: root, selector: "[data-lcm-target='<nonce>']" }`.
 4. `DOM.setFileInputFiles { files: [path], nodeId }`. A "Not allowed" error maps to `FILE_ACCESS_REQUIRED`. Chrome needs "Allow access to file URLs" on the extension for host paths.
 5. The content script removes the attribute.
 

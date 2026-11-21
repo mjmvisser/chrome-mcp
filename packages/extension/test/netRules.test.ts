@@ -6,7 +6,7 @@ import {
   handleTabGroupChanged,
   updateNetRules,
 } from "../src/netRules.js";
-import { MAX_ALLOWLIST_PATTERNS } from "@local-browser-mcp/shared";
+import { MAX_ALLOWLIST_PATTERNS } from "@local-chrome-mcp/shared";
 import { DEFAULT_SETTINGS, type Settings } from "../src/settings.js";
 
 type Rule = {

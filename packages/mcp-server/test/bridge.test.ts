@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { PROTOCOL_VERSION } from "@local-browser-mcp/shared";
+import { PROTOCOL_VERSION } from "@local-chrome-mcp/shared";
 import { WebSocket } from "ws";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BridgeError, BridgeServer, type BridgeServerOptions } from "../src/bridge/BridgeServer.js";
@@ -9,8 +9,8 @@ import { createLogger, type Logger } from "../src/log.js";
 import { dispatch } from "../src/tools/dispatch.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
-const EXT_PROTOCOL = "local-browser-mcp.v1";
-const CONTROL_PROTOCOL = "local-browser-mcp.control.v1";
+const EXT_PROTOCOL = "local-chrome-mcp.v1";
+const CONTROL_PROTOCOL = "local-chrome-mcp.control.v1";
 const EXT_ID = "abcdefghijklmnopabcdefghijklmnop";
 const OTHER_ID = "ponmlkjihgfedcbaponmlkjihgfedcba";
 const ORIGIN = `chrome-extension://${EXT_ID}`;
@@ -123,14 +123,14 @@ function auth(role: string, options: AuthOptions = {}): { protocol: string; nonc
   const ts = options.ts ?? Math.floor(Date.now() / 1000);
   const nonce = options.nonce ?? randomBytes(16).toString("base64url");
   const mac = createHmac("sha256", options.token ?? TOKEN)
-    .update(`lbm-client|${role}|${ts}|${nonce}`)
+    .update(`lcm-client|${role}|${ts}|${nonce}`)
     .digest("base64url");
-  return { protocol: `lbm-auth.${ts}.${nonce}.${mac}`, nonce };
+  return { protocol: `lcm-auth.${ts}.${nonce}.${mac}`, nonce };
 }
 
 /** The server proof an honest server returns for this nonce. */
 function serverProof(nonce: string): string {
-  return createHmac("sha256", TOKEN).update(`lbm-server|${nonce}`).digest("base64url");
+  return createHmac("sha256", TOKEN).update(`lcm-server|${nonce}`).digest("base64url");
 }
 
 /** Fresh protocols with a new nonce: the server accepts each nonce once. */
@@ -194,7 +194,7 @@ describe("BridgeServer authentication", () => {
     const [role, authProtocol] = extProtocols() as [string, string];
     const ws = await connect(port, [authProtocol, role], { Origin: ORIGIN });
     expect(ws.protocol).toBe(EXT_PROTOCOL);
-    expect(ws.protocol).not.toContain("lbm-auth");
+    expect(ws.protocol).not.toContain("lcm-auth");
     expect(authProtocol).toMatch(/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
   });
 
@@ -281,15 +281,15 @@ describe("BridgeServer authentication", () => {
       expect(await attempt(port, other, { Origin: ORIGIN })).toEqual({ status: 401 });
     });
 
-    it("rejects a raw lbm-token subprotocol and a Bearer header", async () => {
+    it("rejects a raw lcm-token subprotocol and a Bearer header", async () => {
       const { port } = await startBridge();
-      const raw = [EXT_PROTOCOL, `lbm-token.${TOKEN}`];
+      const raw = [EXT_PROTOCOL, `lcm-token.${TOKEN}`];
       expect(await attempt(port, raw, { Origin: ORIGIN })).toEqual({ status: 401 });
       const bearer = await attempt(port, [CONTROL_PROTOCOL], {
         Authorization: `Bearer ${TOKEN}`,
       });
       expect(bearer).toEqual({ status: 401 });
-      const both = await attempt(port, [EXT_PROTOCOL, `lbm-token.${TOKEN}`], {
+      const both = await attempt(port, [EXT_PROTOCOL, `lcm-token.${TOKEN}`], {
         Origin: ORIGIN,
         Authorization: `Bearer ${TOKEN}`,
       });
@@ -674,7 +674,7 @@ describe("BridgeServer logging", () => {
   it("BP-10: never writes the token to a log line at debug level", async () => {
     // A logger with no redaction: any token in a bridge log message shows in `lines`.
     const { port, bridge, lines } = await startBridge({}, true);
-    await attempt(port, [EXT_PROTOCOL, `lbm-token.${TOKEN}`], { Origin: ORIGIN });
+    await attempt(port, [EXT_PROTOCOL, `lcm-token.${TOKEN}`], { Origin: ORIGIN });
     await attempt(port, [CONTROL_PROTOCOL], { Authorization: `Bearer ${TOKEN}` });
     const wrong = auth(EXT_PROTOCOL, { token: "w".repeat(43) });
     await attempt(port, [EXT_PROTOCOL, wrong.protocol], { Origin: ORIGIN });
@@ -695,7 +695,7 @@ describe("BridgeServer logging", () => {
       expect(line).not.toContain(TOKEN);
       expect(line).not.toContain(mac);
       expect(line).not.toContain(wrong.protocol.split(".")[3] as string);
-      expect(line).not.toContain("lbm-auth");
+      expect(line).not.toContain("lcm-auth");
       expect(line).not.toContain("page content");
     }
     expect(lines.some((line) => line.includes(" warn rejected connection"))).toBe(true);

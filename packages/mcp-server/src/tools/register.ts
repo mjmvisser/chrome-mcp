@@ -1,4 +1,4 @@
-import { tools } from "@local-browser-mcp/shared";
+import { tools } from "@local-chrome-mcp/shared";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { ToolEnv } from "./context.js";
 import { dispatch } from "./dispatch.js";

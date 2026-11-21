@@ -3,7 +3,7 @@ import {
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
   WindowResizeParamsSchema,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import {
   handleTabCreated,
   handleTabRemoved,

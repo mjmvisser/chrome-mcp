@@ -22,7 +22,7 @@ interface WebCrypto {
 }
 const webCrypto = (): WebCrypto => (globalThis as unknown as { crypto: WebCrypto }).crypto;
 
-export const AUTH_SUBPROTOCOL_PREFIX = "lbm-auth.";
+export const AUTH_SUBPROTOCOL_PREFIX = "lcm-auth.";
 /** Largest accepted difference between the client `ts` and the server clock, in seconds. */
 export const AUTH_WINDOW_SECONDS = 120;
 /** How long the server remembers a nonce, in seconds. */
@@ -52,12 +52,12 @@ export function generateNonce(): string {
 
 /** The HMAC message of the client proof. `role` is the role subprotocol. */
 export function clientProofMessage(role: string, ts: number | string, nonce: string): string {
-  return `lbm-client|${role}|${ts}|${nonce}`;
+  return `lcm-client|${role}|${ts}|${nonce}`;
 }
 
 /** The HMAC message of the server proof. */
 export function serverProofMessage(nonce: string): string {
-  return `lbm-server|${nonce}`;
+  return `lcm-server|${nonce}`;
 }
 
 async function hmac(token: string, message: string): Promise<string> {
@@ -88,7 +88,7 @@ export function computeServerProof(token: string, nonce: string): Promise<string
   return hmac(token, serverProofMessage(nonce));
 }
 
-/** Builds `lbm-auth.<ts>.<nonce>.<mac>`. */
+/** Builds `lcm-auth.<ts>.<nonce>.<mac>`. */
 export async function buildAuthSubprotocol(input: {
   token: string;
   role: string;

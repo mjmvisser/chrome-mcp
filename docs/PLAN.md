@@ -68,7 +68,7 @@ Steps:
 Checks:
 
 - [ ] All tests listed in B-016 and B-024 pass.
-- [ ] `claude mcp list` shows the `local-browser` server as connected.
+- [ ] `claude mcp list` shows the `local-chrome` server as connected.
 - [ ] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
 - [ ] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
 
@@ -141,7 +141,7 @@ Tasks: B-070 to B-072.
 Checks:
 
 - [ ] CS-9, CS-10, DL-5, MS-6, GF-1 pass.
-- [ ] **Manual (user):** a GIF from a 10-action session opens in macOS Preview from the bind-mounted `.local-browser-mcp/recordings/`.
+- [ ] **Manual (user):** a GIF from a 10-action session opens in macOS Preview from the bind-mounted `.local-chrome-mcp/recordings/`.
 
 ### M8: Shortcuts and plan
 

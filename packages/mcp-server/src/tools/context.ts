@@ -1,4 +1,4 @@
-import type { ToolArgs, ToolName } from "@local-browser-mcp/shared";
+import type { ToolArgs, ToolName } from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { BridgeServer } from "../bridge/BridgeServer.js";
 import type { Ownership } from "../bridge/ownership.js";

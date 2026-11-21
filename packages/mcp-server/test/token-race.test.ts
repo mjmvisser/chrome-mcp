@@ -24,7 +24,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("token file creation race", () => {
   it("reads the existing file on EEXIST and leaves no temp file", () => {
-    dir = mkdtempSync(join(tmpdir(), "lbm-race-"));
+    dir = mkdtempSync(join(tmpdir(), "lcm-race-"));
     const result = loadToken({}, dir);
     expect(result).toEqual({ ok: true, token: WINNER });
     expect(readFileSync(join(dir, "token"), "utf8").trim()).toBe(WINNER);
@@ -32,7 +32,7 @@ describe("token file creation race", () => {
   });
 
   it("never exposes a partial token file: the target appears by link only", () => {
-    dir = mkdtempSync(join(tmpdir(), "lbm-race-"));
+    dir = mkdtempSync(join(tmpdir(), "lcm-race-"));
     writeFileSync(join(dir, "token"), `${WINNER}\n`);
     expect(loadToken({}, dir)).toEqual({ ok: true, token: WINNER });
   });

@@ -2,7 +2,7 @@ import {
   compilePatternRegex,
   matchesAllowlist,
   MAX_ALLOWLIST_PATTERNS,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import { getSettings, type SettingsChange } from "./settings.js";
 
 const BLOCK_RULE_ID = 1;

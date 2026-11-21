@@ -72,7 +72,7 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 
 ### 3.1 Keep-alive
 
-- `chrome.alarms.create("lbm-keepalive", { periodInMinutes: 0.5 })` at install and startup.
+- `chrome.alarms.create("lcm-keepalive", { periodInMinutes: 0.5 })` at install and startup.
 - Alarm handler: if disconnected, connect now, unless the last close was a 4003 from a verified socket (TSD-01 section 6, D-042). After 4002 the alarm retries, so a rebuilt server or extension reconnects without user action. If connected, do nothing.
 - The stop code (4002 or 4003) is stored in `chrome.storage.session`, so the rules hold after a worker restart. An accepted `hello`, a settings change, and the popup "Save and reconnect" button clear it.
 
@@ -209,7 +209,7 @@ detach(tabId), detachAll()
 
 ## 9. Content script bridge
 
-- `ensureContent(tabId)`: `chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] })`. The script compares `globalThis.__lbmContent` with its own build id. If equal, it returns early. If different (an older build after an extension reload), it replaces the old instance.
+- `ensureContent(tabId)`: `chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["content.js"] })`. The script compares `globalThis.__lcmContent` with its own build id. If equal, it returns early. If different (an older build after an extension reload), it replaces the old instance.
 - Messages: `chrome.tabs.sendMessage(tabId, { op, params }, { frameId: 0 })`. The content script returns `{ ok: true, result } | { ok: false, code, message }`.
 - If `sendMessage` fails with "Receiving end does not exist" (new document), inject and retry once.
 
@@ -248,7 +248,7 @@ Plain TypeScript and CSS. No framework, no remote resources. Width 360 px.
 |---|---|
 | Status | Colored dot, state text, port, owner session label, server version, last error |
 | Connection | Port input; token input (password field) with Show; Save and reconnect button. The user pastes the token with the keyboard (D-038). |
-| Token help | "Run `npm run token` in the Dev Container and paste the result." A Generate button makes a token and shows the command that writes it to `.local-browser-mcp/token`, for users who prefer to start from the browser. |
+| Token help | "Run `npm run token` in the Dev Container and paste the result." A Generate button makes a token and shows the command that writes it to `.local-chrome-mcp/token`, for users who prefer to start from the browser. |
 | Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons and the effective scope of each pattern ("example.com and all subdomains"); add-domain input with validation messages; "Allow any tab" toggle |
 | Plan | Plan title and step checklist (read only); blocked domains with their effective scope and "Approve" (adds them to the allowlist). Domains that fail validation are shown as rejected, with no Approve button. |
 | Footer | Link to the options page (shortcuts) |

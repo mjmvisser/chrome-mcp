@@ -19,8 +19,8 @@ Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040
 
 | Role | `Sec-WebSocket-Protocol` offered | Server selects |
 |---|---|---|
-| Extension | `local-browser-mcp.v1, lbm-auth.<ts>.<nonce>.<mac>` | `local-browser-mcp.v1` |
-| Control (another server) | `local-browser-mcp.control.v1, lbm-auth.<ts>.<nonce>.<mac>` | `local-browser-mcp.control.v1` |
+| Extension | `local-chrome-mcp.v1, lcm-auth.<ts>.<nonce>.<mac>` | `local-chrome-mcp.v1` |
+| Control (another server) | `local-chrome-mcp.control.v1, lcm-auth.<ts>.<nonce>.<mac>` | `local-chrome-mcp.control.v1` |
 
 The auth subprotocol proves that the client knows the token, without sending the token (D-040):
 
@@ -28,7 +28,7 @@ The auth subprotocol proves that the client knows the token, without sending the
 |---|---|
 | `ts` | Unix time in seconds, decimal |
 | `nonce` | 16 random bytes, base64url, no padding (22 characters). A new nonce for each connection attempt. |
-| `mac` | HMAC-SHA256, base64url, no padding (43 characters). Key: the UTF-8 bytes of the 43-character token. Message: `lbm-client\|<role subprotocol>\|<ts>\|<nonce>`. |
+| `mac` | HMAC-SHA256, base64url, no padding (43 characters). Key: the UTF-8 bytes of the 43-character token. Message: `lcm-client\|<role subprotocol>\|<ts>\|<nonce>`. |
 
 - All parts use only RFC 7230 `tchar` characters (check in BP-11).
 - The server must never echo the auth subprotocol back. `ws` selects the first offered subprotocol by default, so the server passes an explicit `handleProtocols` that returns only the role subprotocol. If no role subprotocol is offered, the upgrade fails (Chrome also fails a connection when the server selects none).
@@ -38,17 +38,17 @@ The auth subprotocol proves that the client knows the token, without sending the
 
 | Check | Failure response |
 |---|---|
-| Exactly one well-formed `lbm-auth.` subprotocol | HTTP 401 |
+| Exactly one well-formed `lcm-auth.` subprotocol | HTTP 401 |
 | Exactly one known role subprotocol | HTTP 400 |
 | `ts` within 120 s of the server clock | HTTP 401 |
 | `nonce` not used in an accepted handshake in the last 300 s (replay cache) | HTTP 401 |
 | `mac` equal to the expected value, compared with `crypto.timingSafeEqual` | HTTP 401 |
-| Extension role: `Origin` starts with `chrome-extension://`. If `LOCAL_BROWSER_MCP_EXTENSION_ID` is set, the Origin must equal `chrome-extension://<id>`. | HTTP 403 |
+| Extension role: `Origin` starts with `chrome-extension://`. If `LOCAL_CHROME_MCP_EXTENSION_ID` is set, the Origin must equal `chrome-extension://<id>`. | HTTP 403 |
 | Control role: no `Origin` header (Node clients send none) | HTTP 403 |
 
 - The server adds a nonce to the replay cache only after the `mac` check passes, so failed attempts cannot fill the cache. Entries expire after 300 s.
 - The server keeps the nonce of each accepted connection for the `serverProof` (section 2.3).
-- `lbm-token.<token>` and `Authorization: Bearer` are not accepted (D-040).
+- `lcm-token.<token>` and `Authorization: Bearer` are not accepted (D-040).
 
 The logger never prints the `Sec-WebSocket-Protocol` or `Authorization` header values.
 
@@ -56,7 +56,7 @@ The logger never prints the `Sec-WebSocket-Protocol` or `Authorization` header v
 
 After the socket opens, the extension sends `hello`. The extension stores `imageTier` from the result in `chrome.storage.session` and uses it for all coordinate conversion (TSD-06 section 1). The server ignores all other extension messages until `hello` succeeds.
 
-The server proves that it knows the token (D-040). The `hello` result carries `serverProof`: HMAC-SHA256 with the token as the key over `lbm-server|<nonce>`, base64url without padding, where `<nonce>` is the nonce from the auth subprotocol of this connection.
+The server proves that it knows the token (D-040). The `hello` result carries `serverProof`: HMAC-SHA256 with the token as the key over `lcm-server|<nonce>`, base64url without padding, where `<nonce>` is the nonce from the auth subprotocol of this connection.
 
 - The extension computes the expected value with WebCrypto and compares it.
 - Until the proof checks out, the extension runs no server request. It answers each one with -32600 and does not show `ON`.
@@ -194,11 +194,11 @@ owner ── receives bridge.release ──► close listener, close extension s
                                      reply ──► nonOwner
 ```
 
-- After it becomes `owner`, the tool call waits up to `LOCAL_BROWSER_MCP_CONNECT_GRACE_MS` for the extension `hello`.
+- After it becomes `owner`, the tool call waits up to `LOCAL_CHROME_MCP_CONNECT_GRACE_MS` for the extension `hello`.
 - Concurrent tool calls in one server share one `acquiring` promise.
 - The owner closes the listener before it replies, so the port is free when the requester reads the reply.
-- A `not the owner` reply, HTTP 503 or 426, ECONNRESET during the upgrade, or a close 1000 with no reply mean that the holder released the port a moment ago, or is releasing it. The requester goes to the bind retries (D-043). Two servers that call tools at the same moment then do not get `PORT_IN_USE` (BP-13). A holder that is not a local-browser-mcp server ends in `PORT_IN_USE` after at most about 8 s (two rounds of release timeout plus bind window).
-- A release result with a wrong `serverProof` means the holder is not a local-browser-mcp server with this token: `PORT_IN_USE`.
+- A `not the owner` reply, HTTP 503 or 426, ECONNRESET during the upgrade, or a close 1000 with no reply mean that the holder released the port a moment ago, or is releasing it. The requester goes to the bind retries (D-043). Two servers that call tools at the same moment then do not get `PORT_IN_USE` (BP-13). A holder that is not a local-chrome-mcp server ends in `PORT_IN_USE` after at most about 8 s (two rounds of release timeout plus bind window).
+- A release result with a wrong `serverProof` means the holder is not a local-chrome-mcp server with this token: `PORT_IN_USE`.
 - An `owner` does not release the port on its own while it runs. It releases on `bridge.release`, on stdin close, or on `SIGTERM`/`SIGINT`.
 
 ## 9. Request handling (server)
@@ -214,7 +214,7 @@ owner ── receives bridge.release ──► close listener, close extension s
 
 | ID | Case | Expected |
 |---|---|---|
-| BP-1 | Correct token in subprotocol | Open. Selected protocol is `local-browser-mcp.v1`. |
+| BP-1 | Correct token in subprotocol | Open. Selected protocol is `local-chrome-mcp.v1`. |
 | BP-2 | Wrong or missing token | HTTP 401. No `connection` event on the server. |
 | BP-3 | Origin `https://evil.example` with a correct token | HTTP 403 |
 | BP-4 | Extension id pin set, other extension id | HTTP 403 |
@@ -224,10 +224,10 @@ owner ── receives bridge.release ──► close listener, close extension s
 | BP-8 | Two server processes, B calls a tool | A releases, B owns, fake extension reconnects to B within 1.5 s |
 | BP-9 | Port held by a plain HTTP server | B fails with `PORT_IN_USE` |
 | BP-10 | Token string appears in any log line at `debug` level | Never |
-| BP-11 | Client offers the subprotocols in either order: role first (as the extension does) and `lbm-auth.` first. Token, nonce, and mac contain `-` and `_`. | Open. Selected protocol is `local-browser-mcp.v1`, never the auth subprotocol. |
+| BP-11 | Client offers the subprotocols in either order: role first (as the extension does) and `lcm-auth.` first. Token, nonce, and mac contain `-` and `_`. | Open. Selected protocol is `local-chrome-mcp.v1`, never the auth subprotocol. |
 | BP-12 | Session label of 300 bytes, takeover | Close reason is at most 123 bytes. Extension parses it. |
 | BP-13 | Three servers, two call tools at the same moment | Both calls finish. One may get `BRIDGE_TAKEN_OVER`. Neither gets `PORT_IN_USE`. |
 | BP-14 | Server B with a different token calls a tool while A holds the port | B's call fails with `TOKEN_MISMATCH`. A keeps the extension. |
 | BP-15 | Fake extension sends `hello` with `protocolVersion: 2` | Socket closes with 4002. A tool call returns `PROTOCOL_MISMATCH`. |
-| BP-16 | Auth proofs: the same auth subprotocol twice; `ts` 121 s old; a `mac` made with another token; a raw `lbm-token.<token>`; an `Authorization: Bearer <token>` header | Each gets HTTP 401. The first use of a valid proof opens. The `hello` result has a `serverProof` that matches section 2.3. |
+| BP-16 | Auth proofs: the same auth subprotocol twice; `ts` 121 s old; a `mac` made with another token; a raw `lcm-token.<token>`; an `Authorization: Bearer <token>` header | Each gets HTTP 401. The first use of a valid proof opens. The `hello` result has a `serverProof` that matches section 2.3. |
 | BP-17 | Extension against a fake server that does not know the token: the `hello` result has a wrong or missing `serverProof`, and the fake server sends a request | The extension runs no handler, closes with 1008, does not show `ON`, and sets the last error. Unit test with a fake socket. |

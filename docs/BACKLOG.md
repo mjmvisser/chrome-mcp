@@ -10,7 +10,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-002 `tsconfig.base.json` (strict, ES2022, `moduleResolution: bundler` for the extension, `node16` for the server) and project references. (S)
 - [x] B-003 ESLint flat config: `import/no-extraneous-dependencies`, `no-console` in `mcp-server`, `no-restricted-syntax` for `fetch`/`XMLHttpRequest` and non-localhost URL literals. Prettier. (M)
 - [x] B-004 Vitest workspace config. (S)
-- [x] B-005 `.gitignore`: `node_modules`, `dist`, `.local-browser-mcp/`, `test-results`, `playwright-report`. (S)
+- [x] B-005 `.gitignore`: `node_modules`, `dist`, `.local-chrome-mcp/`, `test-results`, `playwright-report`. (S)
 - [x] B-006 Dockerfile: install Playwright's full Chromium build (not the headless shell) and its system libraries at image build, with the same exact version as `@playwright/test` in `package.json`. Set `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`. (S)
 - [x] B-007 `devcontainer.json`: replace the 9229 forward and its `portsAttributes` entry with 18765, and add `postCreateCommand: npm ci`. No token variables (D-021). (S)
 - [x] B-008 Confirm the MCP SDK v2 package names, class names, and tool registration API, and the zod v4 version it needs. Pin both. Write the names in TSD-03 section 3.1. (S)
@@ -29,7 +29,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-030 `shared/tools.ts` with the schemas, descriptions, and cross-field rules of all 18 tools; registration with `INTERNAL: not implemented` stubs; dispatch pipeline with `needsBridge`; formatter helpers. (D-028, D-033) (M)
 - [x] B-031 `agentWindow.ts` (agent window, group, MCP tab set) and tools `tabs_context_mcp`, `tabs_create_mcp`. (D-028) (M)
 - [x] B-016 Tests BP-1 to BP-7, BP-10, BP-11, BP-15, MS-7, MS-11, EX-16. (M)
-- [x] B-024 Mutual HMAC authentication (D-040): `lbm-auth` subprotocol with time window and replay cache in the server, `serverProof` in the `hello` result, the extension runs no request before the proof checks out. Tests BP-16, BP-17, and BP-1, BP-2, BP-10, BP-11 updated. (M)
+- [x] B-024 Mutual HMAC authentication (D-040): `lcm-auth` subprotocol with time window and replay cache in the server, `serverProof` in the `hello` result, the extension runs no request before the proof checks out. Tests BP-16, BP-17, and BP-1, BP-2, BP-10, BP-11 updated. (M)
 
 ## M2: Session takeover
 

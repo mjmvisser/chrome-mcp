@@ -1,4 +1,4 @@
-import { matchesAllowlist, normalizeUrl, type ErrorCode } from "@local-browser-mcp/shared";
+import { matchesAllowlist, normalizeUrl, type ErrorCode } from "@local-chrome-mcp/shared";
 import { isMcpTab, tabsCreate } from "./agentWindow.js";
 import { getSettings } from "./settings.js";
 

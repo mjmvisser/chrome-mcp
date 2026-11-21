@@ -3,7 +3,7 @@ import { test as harnessTest } from "./harness.js";
 import { builtExtensionDir, launchExtension } from "./launch.js";
 
 test("popup validates, generates, saves, and shows the status", async () => {
-  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lbm-popup");
+  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lcm-popup");
   try {
     const page = await context.newPage();
     const errors: string[] = [];
@@ -26,7 +26,7 @@ test("popup validates, generates, saves, and shows the status", async () => {
     const token = await page.inputValue("#token");
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     await expect(page.locator("#command")).toContainText(token);
-    await expect(page.locator("#command")).toContainText(".local-browser-mcp/token");
+    await expect(page.locator("#command")).toContainText(".local-chrome-mcp/token");
     await expect(page.locator("#token-error")).toBeHidden();
 
     // Show toggle.
@@ -66,7 +66,7 @@ test("popup validates, generates, saves, and shows the status", async () => {
 });
 
 test("EX-12: popup permissions section shows defaults and saves changes", async () => {
-  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lbm-popup-perm");
+  const { context, worker, id, close } = await launchExtension(builtExtensionDir, "lcm-popup-perm");
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);

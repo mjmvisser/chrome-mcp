@@ -1,4 +1,4 @@
-import { methodTimeoutMs, TabsContextResultSchema } from "@local-browser-mcp/shared";
+import { methodTimeoutMs, TabsContextResultSchema } from "@local-chrome-mcp/shared";
 import type { ToolHandler } from "./context.js";
 import { textResult } from "./format.js";
 

@@ -1,4 +1,4 @@
-import { methodTimeoutMs, WindowResizeResultSchema } from "@local-browser-mcp/shared";
+import { methodTimeoutMs, WindowResizeResultSchema } from "@local-chrome-mcp/shared";
 import type { ToolHandler } from "./context.js";
 import { textResult } from "./format.js";
 

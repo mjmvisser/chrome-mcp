@@ -1,4 +1,4 @@
-import { DEFAULT_PORT } from "@local-browser-mcp/shared";
+import { DEFAULT_PORT } from "@local-chrome-mcp/shared";
 
 export interface Settings {
   port: number;

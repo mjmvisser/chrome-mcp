@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_PORT, TOKEN_REGEX } from "@local-browser-mcp/shared";
+import { DEFAULT_PORT, TOKEN_REGEX } from "@local-chrome-mcp/shared";
 
 export const LOG_LEVELS = ["error", "warn", "info", "debug"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -31,7 +31,7 @@ type Env = Record<string, string | undefined>;
 /** The module is in `<root>/packages/mcp-server/{src,dist}`, three levels below the root. */
 export function defaultDataDir(moduleUrl: string = import.meta.url): string {
   const moduleDir = dirname(fileURLToPath(moduleUrl));
-  return join(resolve(moduleDir, "..", "..", ".."), ".local-browser-mcp");
+  return join(resolve(moduleDir, "..", "..", ".."), ".local-chrome-mcp");
 }
 
 function describe(error: unknown): string {
@@ -44,14 +44,14 @@ function describe(error: unknown): string {
 
 /** Never throws. Returns the token, or the reason it is not usable (TSD-03 section 2). */
 export function loadToken(env: Env, dataDir: string): TokenResult {
-  const fromEnv = env.LOCAL_BROWSER_MCP_TOKEN;
+  const fromEnv = env.LOCAL_CHROME_MCP_TOKEN;
   if (fromEnv !== undefined) {
     return TOKEN_REGEX.test(fromEnv)
       ? { ok: true, token: fromEnv }
       : {
           ok: false,
           reason:
-            "LOCAL_BROWSER_MCP_TOKEN is not 43 base64url characters (A-Z, a-z, 0-9, _, -). " +
+            "LOCAL_CHROME_MCP_TOKEN is not 43 base64url characters (A-Z, a-z, 0-9, _, -). " +
             "Unset it to use the token file.",
         };
   }
@@ -124,36 +124,36 @@ function parseChoice<T extends string>(
 
 export function loadConfig(env: Env = process.env, moduleUrl: string = import.meta.url): Config {
   const warnings: string[] = [];
-  const dataDir = resolve(env.LOCAL_BROWSER_MCP_DATA_DIR || defaultDataDir(moduleUrl));
+  const dataDir = resolve(env.LOCAL_CHROME_MCP_DATA_DIR || defaultDataDir(moduleUrl));
   const nonEmpty = (name: string): string | undefined => env[name] || undefined;
-  const host = nonEmpty("LOCAL_BROWSER_MCP_HOST") ?? "127.0.0.1";
+  const host = nonEmpty("LOCAL_CHROME_MCP_HOST") ?? "127.0.0.1";
   if (!LOOPBACK_HOSTS.includes(host.toLowerCase())) {
     warnings.push(
-      `LOCAL_BROWSER_MCP_HOST="${host}" is not a loopback address. The bridge is reachable from other machines and the token is the only protection (D-002).`,
+      `LOCAL_CHROME_MCP_HOST="${host}" is not a loopback address. The bridge is reachable from other machines and the token is the only protection (D-002).`,
     );
   }
   return {
     dataDir,
-    port: parseInteger(env, "LOCAL_BROWSER_MCP_PORT", DEFAULT_PORT, 1, 65535, warnings),
+    port: parseInteger(env, "LOCAL_CHROME_MCP_PORT", DEFAULT_PORT, 1, 65535, warnings),
     host,
-    extensionId: nonEmpty("LOCAL_BROWSER_MCP_EXTENSION_ID"),
+    extensionId: nonEmpty("LOCAL_CHROME_MCP_EXTENSION_ID"),
     imageTier: parseChoice(
       env,
-      "LOCAL_BROWSER_MCP_IMAGE_TIER",
+      "LOCAL_CHROME_MCP_IMAGE_TIER",
       ["standard", "high"],
       "standard",
       warnings,
     ),
-    sessionLabel: nonEmpty("LOCAL_BROWSER_MCP_SESSION_LABEL"),
+    sessionLabel: nonEmpty("LOCAL_CHROME_MCP_SESSION_LABEL"),
     connectGraceMs: parseInteger(
       env,
-      "LOCAL_BROWSER_MCP_CONNECT_GRACE_MS",
+      "LOCAL_CHROME_MCP_CONNECT_GRACE_MS",
       5000,
       0,
       600_000,
       warnings,
     ),
-    logLevel: parseChoice(env, "LOCAL_BROWSER_MCP_LOG", LOG_LEVELS, "info", warnings),
+    logLevel: parseChoice(env, "LOCAL_CHROME_MCP_LOG", LOG_LEVELS, "info", warnings),
     token: loadToken(env, dataDir),
     warnings,
   };

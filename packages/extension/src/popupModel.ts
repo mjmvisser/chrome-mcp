@@ -3,7 +3,7 @@ import {
   MAX_ALLOWLIST_PATTERNS,
   TOKEN_REGEX,
   validatePattern,
-} from "@local-browser-mcp/shared";
+} from "@local-chrome-mcp/shared";
 import type { ConnectionStateName } from "./badge.js";
 import type { Settings } from "./settings.js";
 
@@ -114,9 +114,9 @@ export function generateToken(
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Shell command that writes the token to `.local-browser-mcp/token` with mode 0600. */
+/** Shell command that writes the token to `.local-chrome-mcp/token` with mode 0600. */
 export function tokenCommand(token: string): string {
-  return `mkdir -p .local-browser-mcp && (umask 077; printf '%s' '${token}' > .local-browser-mcp/token) && chmod 600 .local-browser-mcp/token`;
+  return `mkdir -p .local-chrome-mcp && (umask 077; printf '%s' '${token}' > .local-chrome-mcp/token) && chmod 600 .local-chrome-mcp/token`;
 }
 
 export const DUPLICATE_PATTERN_TEXT = "This pattern is already in the list.";
