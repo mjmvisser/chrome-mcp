@@ -32,6 +32,9 @@ import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 import { windowResize } from "./window.js";
 
+// D-058: close `storage.local` to content scripts before any other storage call.
+void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+
 // MV3 rule: register every listener synchronously at top level.
 function createKeepAlive(): void {
   void chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });

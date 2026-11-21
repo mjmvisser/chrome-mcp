@@ -7,11 +7,20 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = `${root}dist`;
 const watch = process.argv.includes("--watch");
 
-// Add content.ts (iife) and options.ts here when they exist.
+// The content script compares this id with the one in the page, so a reloaded
+// extension replaces an older content script (TSD-04 section 9).
+const buildId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+// Add options.ts here when it exists.
 const entries = [
   { entry: "src/background.ts", format: "esm" },
   { entry: "src/popup.ts", format: "esm" },
   { entry: "src/blocked.ts", format: "esm" },
+  {
+    entry: { in: "src/content/index.ts", out: "content" },
+    format: "iife",
+    define: { __LCM_BUILD_ID__: JSON.stringify(buildId) },
+  },
 ];
 
 const common = {
@@ -74,7 +83,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 await copyStatic();
 
-const configs = entries.map(({ entry, format }) => ({ ...common, entryPoints: [entry], format }));
+const configs = entries.map(({ entry, ...rest }) => ({ ...common, entryPoints: [entry], ...rest }));
 if (watch) {
   const contexts = await Promise.all(configs.map((c) => context(c)));
   await Promise.all(contexts.map((c) => c.watch()));
