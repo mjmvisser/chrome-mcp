@@ -32,7 +32,7 @@ function scaleFor(cssW: number, cssH: number, tier: Tier): number {
 - Effective device ratio `r = bitmap.width / innerWidth`. This includes page zoom and the Retina factor.
 - Re-check the limit values against the Claude vision documentation at M5 (B-055).
 
-Examples (standard tier, approximate until the unit test fixes them):
+Examples (standard tier, values checked by test IN-5):
 
 | Viewport (CSS px) | Tokens at s = 1 | Result |
 |---|---|---|
