@@ -1,4 +1,4 @@
-# SDD: local-browser-mcp
+# SDD: local-chrome-mcp
 
 Inputs: [SPEC](SPEC.md), [PRD](PRD.md), [DECISIONS](DECISIONS.md)
 
@@ -15,7 +15,7 @@ macOS host                                     Linux Dev Container
 ┌────────────────────────────────────┐         ┌───────────────────────────────────────┐
 │ Google Chrome                      │         │ Claude Code (CLI or VS Code panel)    │
 │ ┌────────────────────────────────┐ │         │   │ stdio (MCP JSON-RPC)              │
-│ │ local-browser-mcp extension    │ │         │   ▼                                   │
+│ │ Agent Bridge extension         │ │         │   ▼                                   │
 │ │  service worker ── WebSocket ──┼─┼──┐      │ mcp-server (Node 22)                  │
 │ │   │  client                    │ │  │      │   ├─ MCP tool layer (18 tools)        │
 │ │   ├─ chrome.debugger (CDP)     │ │  │      │   ├─ bridge: ws server                │
@@ -234,7 +234,7 @@ Claude Code `.mcp.json` (no token; D-021):
 
 ```jsonc
 "forwardPorts": [18765],
-"portsAttributes": { "18765": { "label": "local-browser-mcp bridge", "onAutoForward": "silent" } },
+"portsAttributes": { "18765": { "label": "local-chrome-mcp bridge", "onAutoForward": "silent" } },
 "postCreateCommand": "npm ci"
 ```
 

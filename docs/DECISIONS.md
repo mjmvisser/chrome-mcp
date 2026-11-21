@@ -60,6 +60,7 @@ Rules:
 | D-051 | 2026-11-21 | Queued gated calls have a deadline | Accepted |
 | D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted |
 | D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Accepted |
+| D-054 | 2026-11-21 | Project name `local-chrome-mcp`, extension name "Agent Bridge" | Accepted |
 
 ---
 
@@ -434,3 +435,14 @@ Rules:
 - **Decision:** `capture.screenshot` uses `chrome.tabs.captureVisibleTab` for the agent window in all cases (TSD-06 section 5.1). The CDP fallback `Page.captureScreenshot` is not built.
 - **Alternatives:** CDP `Page.captureScreenshot { fromSurface: true }` for the agent window.
 - **Reason:** Spike B-038, run by the product owner on 2026-11-21 on Chrome 158.0.8127.37 (arm64) and macOS 26.4.1 (25E253). The agent window showed a clock with seconds. `captureVisibleTab` gave a current image while VS Code covered the window completely, and while the window was on another Space. No call returned an error. A minimized window was not tested: TSD-06 step 3 returns `WINDOW_MINIMIZED` for it.
+
+## D-054: Project name `local-chrome-mcp`, extension name "Agent Bridge"
+
+- **Decision:** The project is named `local-chrome-mcp`. The extension display name (manifest `name`, action title, page titles) is "Agent Bridge". The identifiers that contain `local-browser` (package scope, subprotocols, token prefix, environment variable, data directory, MCP server name, `bin`) keep their names until B-049 renames them.
+- **Alternatives:**
+  - `local-browser-mcp` (the SPEC name): the tool works only with Chrome, and the name does not say so.
+  - "Chrome MCP": in `chrome://extensions` every entry is a Chrome extension, so "Chrome" tells the user nothing.
+  - "Claude MCP": any MCP client can use the server, and the clean-room rule bans Anthropic names.
+  - "Remote Agent": "remote" suggests network access, the extension is not the agent, and Firefox uses the name for its CDP and WebDriver BiDi implementation.
+  - "Local Chrome MCP" and "MCP Access" for the extension.
+- **Reason:** The product owner chose the names on 2026-11-21. The project name says the tool is local, for Chrome, and an MCP server. The extension name says what the extension does: it connects an agent to the browser. The identifier rename waits for B-049 so that the M3 branch does not change the protocol or the token location. The extension is private and is not published to the Chrome Web Store.

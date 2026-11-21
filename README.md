@@ -1,6 +1,6 @@
-# local-browser-mcp
+# local-chrome-mcp
 
-`local-browser-mcp` lets Claude Code drive your own Google Chrome. Claude Code runs in a VS Code Dev Container. Chrome runs on the macOS host. The project has two parts:
+`local-chrome-mcp` lets Claude Code drive your own Google Chrome. Claude Code runs in a VS Code Dev Container. Chrome runs on the macOS host. The project has two parts:
 
 - **extension**: a Chrome Manifest V3 extension on the host.
 - **server**: a local MCP server in the container. Claude Code starts it over `stdio`.
@@ -93,7 +93,7 @@ The agent works only in tabs in that group. Your other tabs stay out of its reac
 | Symptom | Cause | Fix |
 |---|---|---|
 | Badge `OFF`, popup error says the connection failed | No VS Code window is attached to the container, so the port forward is down. | Open the Dev Container in VS Code. The extension retries every 30 s. |
-| Badge `OFF` and the forward is up | VS Code mapped the container port to a different host port, because 18765 was busy on the Mac. | Open the **Ports** panel in VS Code. Find the "local-browser-mcp bridge" row. Enter its local port in the popup and save. |
+| Badge `OFF` and the forward is up | VS Code mapped the container port to a different host port, because 18765 was busy on the Mac. | Open the **Ports** panel in VS Code. Find the "local-chrome-mcp bridge" row. Enter its local port in the popup and save. |
 | Popup error about the token, or the server log shows 401 | The token in the popup differs from `.local-browser-mcp/token`. | Run `npm run token` again and paste the result. |
 | Tool fails with `NOT_CONNECTED` | The extension did not connect within 5 s. | Check the badge and the port. Open Chrome if it is closed. |
 | Tool fails with `PROTOCOL_MISMATCH` | The extension and the server come from different builds. | Run `npm run build` and reload the extension. |

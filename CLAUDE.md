@@ -4,7 +4,7 @@ Instructions for Claude Code in this repository.
 
 ## Project
 
-`local-browser-mcp` is a Chrome Manifest V3 extension and a local MCP server. Claude Code runs in a VS Code Dev Container. Chrome runs on the macOS host. The two parts talk over a WebSocket that VS Code forwards from the container to the host.
+`local-chrome-mcp` is a Chrome Manifest V3 extension ("Agent Bridge") and a local MCP server. Claude Code runs in a VS Code Dev Container. Chrome runs on the macOS host. The two parts talk over a WebSocket that VS Code forwards from the container to the host.
 
 Read `README.md` first (when it exists). Then read the documents in `docs/`:
 

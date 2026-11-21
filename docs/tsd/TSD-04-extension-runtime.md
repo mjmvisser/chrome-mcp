@@ -7,12 +7,12 @@ Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D
 ```json
 {
   "manifest_version": 3,
-  "name": "local-browser-mcp",
+  "name": "Agent Bridge",
   "version": "0.1.0",
   "description": "Local bridge between Chrome and a local MCP server.",
   "minimum_chrome_version": "120",
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_popup": "popup.html", "default_title": "local-browser-mcp" },
+  "action": { "default_popup": "popup.html", "default_title": "Agent Bridge" },
   "options_page": "options.html",
   "permissions": ["tabs", "tabGroups", "scripting", "debugger", "storage", "alarms", "webNavigation", "declarativeNetRequest"],
   "host_permissions": ["<all_urls>"],

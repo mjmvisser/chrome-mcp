@@ -1,6 +1,6 @@
 // See https://containers.dev/implementors/json_reference/ for configuration reference
 {
-	"name": "local-browser-mcp",
+	"name": "local-chrome-mcp",
 	"build": {
 		"dockerfile": "Dockerfile"
 	},
@@ -8,7 +8,7 @@
 	"forwardPorts": [18765],
 	"portsAttributes": {
 		"18765": {
-			"label": "local-browser-mcp bridge",
+			"label": "local-chrome-mcp bridge",
 			"onAutoForward": "silent"
 		}
 	},

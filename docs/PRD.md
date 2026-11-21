@@ -1,10 +1,10 @@
-# PRD: local-browser-mcp
+# PRD: local-chrome-mcp
 
 Related: [SPEC](SPEC.md) · [SDD](SDD.md) · [TSDs](tsd/) · [DECISIONS](DECISIONS.md) · [BACKLOG](BACKLOG.md) · [PLAN](PLAN.md)
 
 ## 1. Summary
 
-`local-browser-mcp` lets Claude Code inspect, automate, and debug the user's real Google Chrome. Claude Code runs inside a VS Code Dev Container, and Chrome runs on the macOS host. The project has two parts: a Chrome Manifest V3 extension on the host, and a Model Context Protocol (MCP) server inside the container. They connect over a WebSocket on localhost that VS Code forwards from the container. All functionality is exposed as standard MCP tools over `stdio`. No traffic leaves the machine.
+`local-chrome-mcp` lets Claude Code inspect, automate, and debug the user's real Google Chrome. Claude Code runs inside a VS Code Dev Container, and Chrome runs on the macOS host. The project has two parts: a Chrome Manifest V3 extension named "Agent Bridge" on the host, and a Model Context Protocol (MCP) server inside the container. They connect over a WebSocket on localhost that VS Code forwards from the container. All functionality is exposed as standard MCP tools over `stdio`. No traffic leaves the machine.
 
 ## 2. Problem
 
@@ -126,7 +126,7 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 
 ## 8. Constraints
 
-- Clean-room: no proprietary Anthropic extension code, names, IDs, or endpoints. The project name is `local-browser-mcp`, and the tab group is titled `"MCP Agent"`.
+- Clean-room: no proprietary Anthropic extension code, names, IDs, or endpoints. The project name is `local-chrome-mcp`, the extension name is "Agent Bridge", and the tab group is titled `"MCP Agent"`.
 - MCP only. There are no slash commands.
 - Topology: the server is in the Linux container and Chrome is on macOS. They connect only through VS Code's port forward.
 - The monorepo uses npm workspaces with `packages/shared`, `packages/mcp-server`, and `packages/extension`.
