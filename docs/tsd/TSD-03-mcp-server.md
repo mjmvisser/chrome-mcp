@@ -87,7 +87,7 @@ dispatch(name, args, ctx)
 ```
 
 - Bridge errors map to `isError: true` results. Exceptions from code bugs map to `INTERNAL`, and the stack is logged.
-- A result that contains `dialog` is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`.
+- A bridge result that matches `InterruptionSchema` replaces the tool output. `dispatch` gives each handler a bridge that checks every result. A `dialog` result is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`, and does not set `isError` (D-074). The message is a JSON string. A `fileChooser` result is formatted as its note, and does not set `isError`.
 - `ctx` carries `depth` (shortcut nesting guard) and `signal` (cancel on MCP request cancel).
 
 ### 3.4 Output formatting

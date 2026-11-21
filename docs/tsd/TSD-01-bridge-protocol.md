@@ -113,13 +113,13 @@ App-level messages are necessary. WebSocket control frames (ping/pong) do not re
 
 ### 5.2 Server → extension
 
-All requests carry `tabId` where they act on a tab. The extension applies the permission gate (TSD-04 section 6) before it runs any method marked "gated". Any gated method can return `dialog: { type, message, defaultPrompt }` in its result if a dialog opened during the call (D-026).
+All requests carry `tabId` where they act on a tab. The extension applies the permission gate (TSD-04 section 6) before it runs any method marked "gated". If a dialog opened during a gated call, the result is `{ dialog: { type, message, defaultPrompt? } }` and has no other fields (D-026). If a file chooser opened, the result is `{ fileChooser: { note } }`. `InterruptionSchema` in `packages/shared/src/methods.ts` defines both shapes (TSD-04 section 8).
 
 | Method | Gated | Params (summary) | Result (summary) | Default timeout |
 |---|---|---|---|---|
 | `tabs.context` | no | `createIfEmpty` | `groupId`, `windowId` (both null if no group exists), `tabs[]` (`tabId`, `title`, `url`, `active`) | 10 s |
 | `tabs.create` | allowlist on `url` | `url?`, `active?` | `groupId`, `windowId`, `tab` | 10 s |
-| `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `error?` (D-049), `dialog?` | `timeoutMs` + 2 s |
+| `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `error?` (D-049) | `timeoutMs` + 2 s |
 | `window.resize` | yes | `tabId`, `width`, `height` | `windowId`, `width`, `height`, `viewportWidth?`, `viewportHeight?` | 5 s |
 | `page.read` | yes | `tabId`, `filter`, `depth`, `refId?`, `maxChars` | `text`, `refCount`, `truncated` | 15 s |
 | `page.find` | yes | `tabId`, `query`, `limit` | `matches[]` | 15 s |

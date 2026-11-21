@@ -1,9 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { attach, attachIfPossible } from "../src/debugger.js";
+import {
+  FILE_CHOOSER_NOTE,
+  handleDialogClosed,
+  handleDialogOpening,
+  handleFileChooserOpened,
+  resetDialogsForTests,
+} from "../src/dialogs.js";
 import { gateTab } from "../src/permissions.js";
 import { registerMethod, resetRouterForTests, route, RouterError } from "../src/router.js";
 
-vi.mock("../src/permissions.js", () => ({ gateTab: vi.fn(() => Promise.resolve()) }));
+vi.mock("../src/permissions.js", async (importOriginal) => ({
+  GateError: (await importOriginal<typeof import("../src/permissions.js")>()).GateError,
+  gateTab: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("../src/debugger.js", () => ({
+  attach: vi.fn(() => Promise.resolve()),
+  attachIfPossible: vi.fn(() => Promise.resolve()),
+  on: vi.fn(),
+  onDetached: vi.fn(),
+  send: vi.fn(() => Promise.resolve({})),
+}));
+
+// `dialogs.ts` mirrors its state to `chrome.storage.session`.
+beforeEach(() => {
+  resetDialogsForTests();
+  vi.mocked(attach).mockClear();
+  vi.mocked(attachIfPossible).mockClear();
+  vi.stubGlobal("chrome", {
+    storage: {
+      session: { get: vi.fn(() => Promise.resolve({})), set: vi.fn(() => Promise.resolve()) },
+    },
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const tabParams = z.object({ tabId: z.number() });
 const callParams = z.object({ tabId: z.number(), label: z.string() });
@@ -162,6 +195,147 @@ describe("router", () => {
     gates.get("a")?.resolve();
     await call;
     expect(gateTab).not.toHaveBeenCalled();
+  });
+});
+
+describe("gate steps 6 and 7", () => {
+  beforeEach(() => {
+    vi.mocked(gateTab).mockClear();
+    resetRouterForTests();
+    for (const name of ["g", "dialog.handle", "capture.screenshot"]) {
+      registerMethod(name, {
+        gated: true,
+        params: tabParams,
+        handler: () => Promise.resolve(name),
+      });
+    }
+  });
+
+  it("step 6: an open dialog fails gated calls with DIALOG_OPEN, except dialog.handle and capture.screenshot", async () => {
+    await handleDialogOpening(1, { type: "confirm", message: "Sure?" });
+    await expect(route("g", { tabId: 1 })).rejects.toMatchObject({ code: "DIALOG_OPEN" });
+    await expect(route("g", { tabId: 2 })).resolves.toBe("g");
+    await expect(route("dialog.handle", { tabId: 1 })).resolves.toBe("dialog.handle");
+    await expect(route("capture.screenshot", { tabId: 1 })).resolves.toBe("capture.screenshot");
+    await handleDialogClosed(1);
+    await expect(route("g", { tabId: 1 })).resolves.toBe("g");
+  });
+
+  it("step 7: a gated call attaches the debugger before the handler", async () => {
+    vi.mocked(attach).mockRejectedValueOnce(new Error("attach failed"));
+    const handler = vi.fn(() => Promise.resolve("x"));
+    registerMethod("h", { gated: true, params: tabParams, handler });
+    await expect(route("h", { tabId: 3 })).rejects.toThrow("attach failed");
+    expect(attach).toHaveBeenCalledWith(3);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("D-082: a method with checksTargetUrl uses attachIfPossible", async () => {
+    registerMethod("n", {
+      gated: true,
+      checksTargetUrl: true,
+      params: tabParams,
+      handler: () => Promise.resolve("ok"),
+    });
+    await route("n", { tabId: 4 });
+    expect(attachIfPossible).toHaveBeenCalledWith(4);
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it("does not attach for an ungated method", async () => {
+    registerMethod("u", { gated: false, params: tabParams, handler: () => Promise.resolve("u") });
+    await route("u", { tabId: 4 });
+    expect(attach).not.toHaveBeenCalled();
+    expect(attachIfPossible).not.toHaveBeenCalled();
+  });
+});
+
+describe("TSD-04 section 8: interruptions", () => {
+  let started: string[];
+  let pending: Map<string, (value: unknown) => void>;
+
+  beforeEach(() => {
+    vi.mocked(gateTab).mockClear();
+    resetRouterForTests();
+    started = [];
+    pending = new Map();
+    registerMethod("g", {
+      gated: true,
+      params: callParams,
+      handler: (p) => {
+        started.push(p.label);
+        return new Promise((resolve) => pending.set(p.label, resolve));
+      },
+    });
+  });
+
+  it("a dialog resolves the running call and the queued call; the queued call never runs", async () => {
+    const a = route("g", { tabId: 1, label: "a" });
+    const b = route("g", { tabId: 1, label: "b" });
+    const other = route("g", { tabId: 2, label: "c" });
+    await tick();
+    expect(started).toEqual(["a", "c"]);
+    await handleDialogOpening(1, { type: "prompt", message: "Name?", defaultPrompt: "x" });
+    const dialog = { dialog: { type: "prompt", message: "Name?", defaultPrompt: "x" } };
+    await expect(a).resolves.toEqual(dialog);
+    await expect(b).resolves.toEqual(dialog);
+    await tick();
+    expect(started).toEqual(["a", "c"]);
+    // A late result of the abandoned call is dropped, and the queue is free.
+    pending.get("a")?.("late");
+    await handleDialogClosed(1);
+    const d = route("g", { tabId: 1, label: "d" });
+    await tick();
+    expect(started).toEqual(["a", "c", "d"]);
+    pending.get("d")?.("done");
+    await expect(d).resolves.toBe("done");
+    pending.get("c")?.("other");
+    await expect(other).resolves.toBe("other");
+  });
+
+  it("the queue does not wait for an abandoned call", async () => {
+    const a = route("g", { tabId: 1, label: "a" });
+    await tick();
+    await handleDialogOpening(1, { type: "alert", message: "Hi" });
+    await expect(a).resolves.toEqual({ dialog: { type: "alert", message: "Hi" } });
+    await handleDialogClosed(1);
+    const b = route("g", { tabId: 1, label: "b" });
+    await tick();
+    expect(started).toEqual(["a", "b"]);
+    pending.get("b")?.("done");
+    await expect(b).resolves.toBe("done");
+  });
+
+  it("a dialog before the call does not resolve it: the gate fails it", async () => {
+    await handleDialogOpening(1, { type: "alert", message: "Hi" });
+    await expect(route("g", { tabId: 1, label: "a" })).rejects.toMatchObject({
+      code: "DIALOG_OPEN",
+    });
+    expect(started).toEqual([]);
+  });
+
+  it("a file chooser resolves the running call with the note", async () => {
+    const a = route("g", { tabId: 1, label: "a" });
+    await tick();
+    handleFileChooserOpened(1);
+    await expect(a).resolves.toEqual({ fileChooser: { note: FILE_CHOOSER_NOTE } });
+    // A file chooser leaves no state: the next call runs.
+    const b = route("g", { tabId: 1, label: "b" });
+    await tick();
+    expect(started).toEqual(["a", "b"]);
+    pending.get("b")?.("done");
+    await b;
+  });
+
+  it("dialog.handle is not interrupted", async () => {
+    registerMethod("dialog.handle", {
+      gated: true,
+      params: tabParams,
+      handler: () => new Promise((resolve) => setTimeout(() => resolve("handled"), 5)),
+    });
+    const call = route("dialog.handle", { tabId: 1 });
+    await handleDialogOpening(1, { type: "alert", message: "Next" });
+    await expect(call).resolves.toBe("handled");
   });
 });
 

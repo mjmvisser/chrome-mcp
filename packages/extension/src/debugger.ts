@@ -1,0 +1,272 @@
+import { GateError } from "./permissions.js";
+
+/** CDP protocol version for `chrome.debugger.attach` (TSD-04 section 7). */
+const PROTOCOL_VERSION = "1.3";
+
+/** `detachAll()` runs after this time with no bridge connection (TSD-04 section 7). */
+export const BRIDGE_IDLE_DETACH_MS = 60_000;
+
+/** Commands that run after each attach and after a re-adoption. All are idempotent. */
+const ENABLE_COMMANDS: [string, Record<string, unknown>?][] = [
+  ["Runtime.enable"],
+  ["Log.enable"],
+  ["Network.enable"],
+  ["Page.enable"],
+  ["Page.setInterceptFileChooserDialog", { enabled: true }],
+];
+
+/** Receives the `params` of one CDP event and the id of the tab that sent it. */
+export type CdpEventHandler = (tabId: number, params: unknown) => void;
+
+/** Receives the id of a tab whose debugger session ended, and the reason. */
+export type DetachHandler = (tabId: number, reason: string) => void;
+
+const attached = new Set<number>();
+const attaching = new Map<number, Promise<void>>();
+/** Tabs whose session the user ended. The next gated call gets `DEBUGGER_DETACHED` once. */
+const declined = new Set<number>();
+const eventHandlers = new Map<string, Set<CdpEventHandler>>();
+const detachHandlers = new Set<DetachHandler>();
+let restored: Promise<void> | undefined;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isNotAttached(err: unknown): boolean {
+  return /not attached/i.test(messageOf(err));
+}
+
+async function persist(): Promise<void> {
+  await chrome.storage.session.set({ attachedTabIds: [...attached] });
+}
+
+function enableDomains(tabId: number): Promise<unknown[]> {
+  return Promise.all(
+    ENABLE_COMMANDS.map(([method, params]) =>
+      chrome.debugger.sendCommand({ tabId }, method, params),
+    ),
+  );
+}
+
+/** Asks the tab's session for `1`. Rejects with "not attached" when this extension has no session. */
+function probe(tabId: number): Promise<unknown> {
+  return chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", { expression: "1" });
+}
+
+function drop(tabId: number): void {
+  attached.delete(tabId);
+  void persist();
+}
+
+/** Probe one tab from an earlier worker. Keep it if the session answers, drop it if not. */
+async function readopt(tabId: number): Promise<void> {
+  try {
+    await probe(tabId);
+    await enableDomains(tabId);
+  } catch (err) {
+    if (isNotAttached(err)) drop(tabId);
+  }
+}
+
+/**
+ * Re-adoption on wake (TSD-04 section 7). The stored tabs count as attached at once. Each probe
+ * runs in the background: a probe on a tab with an open dialog gets no answer until the dialog
+ * closes, so no call waits for it. `send` handles a session that ended while the worker slept.
+ */
+export function restoreAttached(): Promise<void> {
+  restored ??= (async () => {
+    const stored = await chrome.storage.session.get("attachedTabIds");
+    const ids = (stored["attachedTabIds"] as number[] | undefined) ?? [];
+    for (const id of ids) attached.add(id);
+    for (const id of ids) void readopt(id);
+  })();
+  return restored;
+}
+
+function attachError(message: string): GateError {
+  if (/cannot access/i.test(message)) {
+    return new GateError("RESTRICTED_URL", `The debugger cannot attach: ${message}`);
+  }
+  return new GateError("DEBUGGER_ATTACH_FAILED", `The debugger cannot attach: ${message}`);
+}
+
+async function attachNow(tabId: number): Promise<void> {
+  try {
+    await chrome.debugger.attach({ tabId }, PROTOCOL_VERSION);
+  } catch (err) {
+    const message = messageOf(err);
+    // The session can be this extension's own, from a worker that lost its state.
+    const ours =
+      /already attached/i.test(message) &&
+      (await probe(tabId).then(
+        () => true,
+        () => false,
+      ));
+    if (!ours) throw attachError(message);
+  }
+  try {
+    await enableDomains(tabId);
+  } catch (err) {
+    await chrome.debugger.detach({ tabId }).catch(() => undefined);
+    throw new GateError("DEBUGGER_ATTACH_FAILED", `The debugger cannot attach: ${messageOf(err)}`);
+  }
+  attached.add(tabId);
+  await persist();
+}
+
+/**
+ * Gate step 7 (TSD-04 section 6). Idempotent: concurrent calls share one attach per tab.
+ * After the user ended the session, the first call fails with `DEBUGGER_DETACHED`.
+ */
+export async function attach(tabId: number): Promise<void> {
+  await restoreAttached();
+  if (declined.delete(tabId)) {
+    throw new GateError(
+      "DEBUGGER_DETACHED",
+      `The debugger on tab ${tabId} was detached by the user or by DevTools.`,
+    );
+  }
+  if (attached.has(tabId)) return;
+  let pending = attaching.get(tabId);
+  if (!pending) {
+    pending = attachNow(tabId).finally(() => attaching.delete(tabId));
+    attaching.set(tabId, pending);
+  }
+  await pending;
+}
+
+/**
+ * Gate step 7 for `tabs.navigate` (D-082). An attach failure does not fail the call, so the
+ * agent can leave a page that refuses a debugger. A declined tab stays declined.
+ */
+export async function attachIfPossible(tabId: number): Promise<void> {
+  await restoreAttached();
+  if (declined.has(tabId)) return;
+  await attach(tabId).catch(() => undefined);
+}
+
+export function isAttached(tabId: number): boolean {
+  return attached.has(tabId);
+}
+
+/**
+ * Send a CDP command to the tab. Attaches first if needed. If Chrome says that the session is
+ * gone (it ended while the worker slept), attach again and send once more: Chrome did not run
+ * the first command.
+ */
+export async function send<T = unknown>(
+  tabId: number,
+  method: string,
+  params?: Record<string, unknown>,
+): Promise<T> {
+  await attach(tabId);
+  try {
+    return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
+  } catch (err) {
+    if (!isNotAttached(err)) throw err;
+    drop(tabId);
+    await attach(tabId);
+    return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
+  }
+}
+
+/** Subscribe to a CDP event by method name. Returns the function that unsubscribes. */
+export function on(method: string, handler: CdpEventHandler): () => void {
+  let set = eventHandlers.get(method);
+  if (!set) {
+    set = new Set();
+    eventHandlers.set(method, set);
+  }
+  set.add(handler);
+  return () => {
+    set.delete(handler);
+  };
+}
+
+/** Subscribe to the end of a session, from Chrome or from `detach`. Returns the unsubscribe. */
+export function onDetached(handler: DetachHandler): () => void {
+  detachHandlers.add(handler);
+  return () => {
+    detachHandlers.delete(handler);
+  };
+}
+
+function notifyDetached(tabId: number, reason: string): void {
+  for (const handler of [...detachHandlers]) {
+    try {
+      handler(tabId, reason);
+    } catch (err) {
+      console.error("debugger: detach handler failed", err);
+    }
+  }
+}
+
+/** `chrome.debugger.onEvent` listener. `background.ts` registers it. */
+export function handleDebuggerEvent(
+  source: chrome.debugger.Debuggee,
+  method: string,
+  params?: object,
+): void {
+  const tabId = source.tabId;
+  if (tabId === undefined) return;
+  for (const handler of [...(eventHandlers.get(method) ?? [])]) {
+    try {
+      handler(tabId, params);
+    } catch (err) {
+      console.error(`debugger: handler for ${method} failed`, err);
+    }
+  }
+}
+
+/**
+ * `chrome.debugger.onDetach` listener. `target_closed` drops the tab. Any other reason
+ * (`canceled_by_user`, DevTools) also marks it declined.
+ */
+export function handleDebuggerDetach(source: chrome.debugger.Debuggee, reason: string): void {
+  const tabId = source.tabId;
+  if (tabId === undefined) return;
+  drop(tabId);
+  if (reason !== "target_closed") declined.add(tabId);
+  notifyDetached(tabId, reason);
+}
+
+/** Detach from one tab. Chrome fires no `onDetach` for this, so the handlers run here. */
+export async function detach(tabId: number): Promise<void> {
+  await restoreAttached();
+  if (!attached.has(tabId)) return;
+  drop(tabId);
+  await chrome.debugger.detach({ tabId }).catch(() => undefined);
+  notifyDetached(tabId, "detached");
+}
+
+export async function detachAll(): Promise<void> {
+  await restoreAttached();
+  await Promise.all([...attached].map((tabId) => detach(tabId)));
+}
+
+/** Start the 60 s timer for `detachAll` when the bridge goes down; stop it when it comes back. */
+export function bridgeConnectionChanged(connected: boolean): void {
+  if (connected) {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    return;
+  }
+  idleTimer ??= setTimeout(() => {
+    idleTimer = undefined;
+    void detachAll();
+  }, BRIDGE_IDLE_DETACH_MS);
+}
+
+/** Forget all module state. Tests call it between cases. */
+export function resetDebuggerForTests(): void {
+  attached.clear();
+  attaching.clear();
+  declined.clear();
+  eventHandlers.clear();
+  detachHandlers.clear();
+  restored = undefined;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+}

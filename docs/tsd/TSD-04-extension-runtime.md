@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083
 
 ## 1. Manifest
 
@@ -40,7 +40,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 |---|---|
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
 | `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). |
-| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). Apply the permission gate. |
+| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
 | `badge.ts` | Badge text and color. |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
@@ -133,7 +133,7 @@ Order of checks for each gated method:
 4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), in both modes, also after the user approves the host (D-050).
 5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
-7. If the debugger is not attached to the tab, attach it (D-026).
+7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger.
 
 ### 6.1 Restricted URLs
 
@@ -182,32 +182,46 @@ In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session r
 ## 7. Debugger manager
 
 ```ts
-attach(tabId): Promise<void>                 // idempotent; shares one in-flight promise per tab
-send<T>(tabId, method, params): Promise<T>   // attaches first if needed
-on(method, handler)                          // event routing by CDP method
-detach(tabId), detachAll()
+attach(tabId): Promise<void>               // idempotent; shares one in-flight promise per tab
+attachIfPossible(tabId): Promise<void>     // gate step 7 for tabs.navigate (D-082); never rejects
+send<T>(tabId, method, params?): Promise<T> // attaches first if needed
+on(method, handler: (tabId, params) => void): () => void      // returns the unsubscribe function
+onDetached(handler: (tabId, reason) => void): () => void      // Chrome detach and detach(tabId)
+isAttached(tabId): boolean
+detach(tabId), detachAll(): Promise<void>
 ```
 
+- `input.ts`, `capture.ts`, `observe.ts`, and `js.evaluate` use `send` for commands and `on` for events. Event handlers run synchronously. An error in one handler does not stop the others.
 - Protocol version `"1.3"`.
-- After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`, `Page.setInterceptFileChooserDialog { enabled: true }`. TSD-07 owns the console and network handlers. Section 8 owns the dialog handlers.
+- After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`, `Page.setInterceptFileChooserDialog { enabled: true }`. If one of these fails, the extension detaches and returns `DEBUGGER_ATTACH_FAILED`. TSD-07 owns the console and network handlers. Section 8 owns the dialog handlers.
 - The ids of attached tabs are stored in `attachedTabIds`.
 - `onDetach(source, reason)`:
   - `target_closed`: drop the tab state.
-  - `canceled_by_user`: drop the tab state and mark it `declined`. The next gated call on that tab returns `DEBUGGER_DETACHED` once, so the agent asks the user. The call after that may attach again.
-  - `onDetach` also fires when DevTools opens on the tab. Treat it like `canceled_by_user`.
-- On wake: for each id in `attachedTabIds`, send `Runtime.evaluate { expression: "1" }`. If it fails with a "not attached" error, drop the tab state. Else enable the domains again (enable calls are idempotent). `chrome.debugger.getTargets()` is not used for this, because its `attached` flag is true for any debugger client.
-- `detachAll()` runs after 60 s with no bridge connection.
-- Attach failures map to `DEBUGGER_ATTACH_FAILED` (another client, or a page type that refuses) or `RESTRICTED_URL`.
+  - `canceled_by_user`: drop the tab state and mark it `declined`. The next gated call on that tab returns `DEBUGGER_DETACHED` once, so the agent asks the user. The call after that may attach again. The `declined` mark is in memory only.
+  - `onDetach` also fires when DevTools opens on the tab. Any reason other than `target_closed` is treated like `canceled_by_user`.
+- `detach(tabId)` runs the `onDetached` handlers itself, because Chrome fires no `onDetach` for a detach by the extension.
+- On wake: the ids in `attachedTabIds` count as attached at once. For each id, send `Runtime.evaluate { expression: "1" }` in the background. If it fails with a "not attached" error, drop the tab state. Else enable the domains again (enable calls are idempotent). `chrome.debugger.getTargets()` is not used for this, because its `attached` flag is true for any debugger client.
+- No call waits for the probe. While a dialog is open, `Runtime.evaluate` gets no answer, and `dialog.handle` must still work.
+- If `send` gets a "not attached" error, the session ended while the worker was stopped. Chrome did not run the command. `send` drops the tab state, attaches again, and sends the command one more time.
+- If `chrome.debugger.attach` fails with "already attached", the session can be this extension's own, from a worker that lost its state. The probe above decides: an answer means the session is adopted.
+- `detachAll()` runs after 60 s with no bridge connection. The connection state listener starts the timer when the state leaves `connected` and stops it on `connected`.
+- Attach failures map to `DEBUGGER_ATTACH_FAILED` (another client, or a page type that refuses) or `RESTRICTED_URL` (the Chrome error text starts with "Cannot access").
 
 ## 8. Dialogs and file chooser (D-026)
 
 | CDP event | Action |
 |---|---|
-| `Page.javascriptDialogOpening` | Store `{ type, message, defaultPrompt, url }` in `dialogs[tabId]`. Resolve every pending request on that tab with `dialog` set. Abandon the underlying calls; drop their late results. |
+| `Page.javascriptDialogOpening` | Store `{ type, message, defaultPrompt, url }` in `dialogs[tabId]`. Resolve every pending request on that tab with `{ dialog: { type, message, defaultPrompt? } }`. `defaultPrompt` is set for a `prompt` only. Abandon the underlying calls; drop their late results. |
 | `Page.javascriptDialogClosed` | Delete `dialogs[tabId]`. |
-| `Page.fileChooserOpened` | The pending request on that tab resolves with a note: `File chooser intercepted. Use upload_image with the ref of the file input (read_page shows hidden file inputs).` |
+| `Page.fileChooserOpened` | The pending request on that tab resolves with `{ fileChooser: { note } }`. The note is `File chooser intercepted. Use upload_image with the ref of the file input (read_page shows hidden file inputs).` No state is stored. |
 
-`dialog.handle` calls `Page.handleJavaScriptDialog { accept, promptText }`. If no dialog is open, it returns `INVALID_ARGUMENT`.
+- A pending request is a gated call in the tab queue, also one that did not start. A call that did not start when the dialog opened does not run (D-083). The queue does not wait for an abandoned call.
+- `dialog.handle` and `capture.screenshot` are not resolved by these events.
+- A dialog that is open before a call arrives does not resolve the call. Gate step 6 fails it with `DIALOG_OPEN`.
+- `dialogs` is also in memory. The worker reads `storage.session` once after a start, so gate step 6 holds after a worker restart.
+- At the end of a debugger session, `dialogs[tabId]` is deleted, because no `javascriptDialogClosed` can arrive.
+
+`dialog.handle` calls `Page.handleJavaScriptDialog { accept, promptText }`. It sends `promptText` only when `text` is set. The result is `{ type, message }` of the dialog. If no dialog is open, it returns `INVALID_ARGUMENT`. If Chrome answers "No dialog is showing" (the user closed the dialog first), it deletes the state and returns `INVALID_ARGUMENT`. After a successful answer, it deletes `dialogs[tabId]` at once, so the next call does not race the `javascriptDialogClosed` event. A dialog that opened during the answer is a different dialog and stays.
 
 ## 9. Content script bridge
 

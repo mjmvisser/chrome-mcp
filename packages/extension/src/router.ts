@@ -5,6 +5,8 @@ import {
   type ErrorCode,
 } from "@local-chrome-mcp/shared";
 import type { ZodType } from "zod";
+import { attach, attachIfPossible } from "./debugger.js";
+import { assertNoDialog, watchInterruptions } from "./dialogs.js";
 import { gateTab } from "./permissions.js";
 
 /** An error with an explicit JSON-RPC number. `connection.ts` maps it to a Failure. */
@@ -33,7 +35,10 @@ interface MethodDef {
   handler: (params: unknown, context: CallContext) => Promise<unknown>;
 }
 
-/** Methods that skip the per-tab queue, so they work while a call waits on a dialog (D-034). */
+/**
+ * Methods that skip the per-tab queue, so they work while a call waits on a dialog (D-034).
+ * They also pass gate step 6 while a dialog is open (TSD-04 section 6).
+ */
 const UNQUEUED = new Set(["dialog.handle", "capture.screenshot"]);
 
 const methods = new Map<string, MethodDef>();
@@ -57,10 +62,19 @@ function tabIdOf(params: unknown): number | undefined {
   return typeof id === "number" ? id : undefined;
 }
 
-async function run(def: MethodDef, params: unknown, waitedMs = 0): Promise<unknown> {
+async function run(
+  method: string,
+  def: MethodDef,
+  params: unknown,
+  waitedMs = 0,
+): Promise<unknown> {
   const tabId = tabIdOf(params);
   if (def.gated && tabId !== undefined) {
     await (def.checksTargetUrl ? gateTab(tabId, { skipUrlChecks: true }) : gateTab(tabId));
+    if (!UNQUEUED.has(method)) await assertNoDialog(tabId);
+    // The debugger attaches on the first gated call, so dialogs from any call reach the
+    // extension (D-026). `tabs.navigate` must work on pages that refuse a debugger (D-082).
+    await (def.checksTargetUrl ? attachIfPossible(tabId) : attach(tabId));
   }
   return def.handler(params, { waitedMs });
 }
@@ -103,7 +117,12 @@ export function route(method: string, params: unknown): Promise<unknown> {
   const tabId = tabIdOf(parsed.data);
   if (def.gated && tabId !== undefined && !UNQUEUED.has(method)) {
     const arrivedAt = Date.now();
-    return enqueue(tabId, () => {
+    // A dialog or file chooser resolves the call at once, also while it waits in the queue.
+    // The abandoned work goes on and its late result is dropped (TSD-04 section 8, D-083).
+    const watch = watchInterruptions(tabId);
+    const queued = enqueue(tabId, () => {
+      // An interrupted call that has not started does not run (D-083).
+      if (watch.fired) return watch.promise;
       // The server gave up on this call when its timer ran out. Running it now would repeat
       // an action that the agent has already seen fail (D-051).
       const waitedMs = Date.now() - arrivedAt;
@@ -117,10 +136,11 @@ export function route(method: string, params: unknown): Promise<unknown> {
           "TIMEOUT",
         );
       }
-      return run(def, parsed.data, waitedMs);
+      return Promise.race([run(method, def, parsed.data, waitedMs), watch.promise]);
     });
+    return Promise.race([queued, watch.promise]).finally(watch.cancel);
   }
-  return run(def, parsed.data);
+  return run(method, def, parsed.data);
 }
 
 /** Forget all methods and queues. Tests call it between cases. */

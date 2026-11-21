@@ -74,6 +74,7 @@ let backoffTimer: ReturnType<typeof setTimeout> | undefined;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
 let pongTimer: ReturnType<typeof setTimeout> | undefined;
 let handler: RequestHandler | null = null;
+let stateListener: ((state: ConnectionStateName) => void) | null = null;
 let lastSettings: Pick<Settings, "port" | "token"> = { port: 0, token: "" };
 
 const status: ConnectionState = {
@@ -92,6 +93,11 @@ export function getConnectionState(): Readonly<ConnectionState> {
 /** Register the handler for server requests. The router (B-019) calls this. Pass null to remove it. */
 export function setRequestHandler(fn: RequestHandler | null): void {
   handler = fn;
+}
+
+/** Register a listener for state changes. `background.ts` calls this. Pass null to remove it. */
+export function setStateListener(fn: ((state: ConnectionStateName) => void) | null): void {
+  stateListener = fn;
 }
 
 async function publish(): Promise<void> {
@@ -119,6 +125,7 @@ async function publish(): Promise<void> {
 function setState(state: ConnectionStateName, lastError?: string): Promise<void> {
   status.state = state;
   status.lastError = lastError;
+  stateListener?.(state);
   return publish();
 }
 
@@ -523,6 +530,7 @@ export function resetConnectionForTests(): void {
   failures = 0;
   attempt = 0;
   handler = null;
+  stateListener = null;
   lastSettings = { port: 0, token: "" };
   Object.assign(status, {
     state: "disconnected",

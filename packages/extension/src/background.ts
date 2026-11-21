@@ -1,4 +1,5 @@
 import {
+  DialogHandleParamsSchema,
   PageFindParamsSchema,
   PageReadParamsSchema,
   PageTextParamsSchema,
@@ -21,8 +22,16 @@ import {
   KEEPALIVE_ALARM,
   reconnectNow,
   setRequestHandler,
+  setStateListener,
 } from "./connection.js";
 import { sendToContent } from "./contentBridge.js";
+import {
+  bridgeConnectionChanged,
+  handleDebuggerDetach,
+  handleDebuggerEvent,
+  restoreAttached,
+} from "./debugger.js";
+import { dialogHandle, initDialogs } from "./dialogs.js";
 import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
@@ -77,6 +86,12 @@ chrome.webNavigation.onCommitted.addListener((details) => {
 chrome.webNavigation.onErrorOccurred.addListener((details) => {
   void handleNavigationError(details);
 });
+chrome.debugger.onEvent.addListener(handleDebuggerEvent);
+chrome.debugger.onDetach.addListener(handleDebuggerDetach);
+initDialogs();
+setStateListener((state) => {
+  bridgeConnectionChanged(state === "connected");
+});
 
 registerMethod("tabs.context", {
   gated: false,
@@ -122,6 +137,13 @@ registerMethod("page.formInput", {
   handler: (p) => sendToContent(p.tabId, "page.formInput", { ref: p.ref, value: p.value }),
 });
 
+// `dialog.handle` skips the tab queue and works while a dialog is open (D-034).
+registerMethod("dialog.handle", {
+  gated: true,
+  params: DialogHandleParamsSchema,
+  handler: dialogHandle,
+});
+
 setRequestHandler(route);
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
@@ -133,6 +155,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
 /** Read settings and connect if a token is set. Otherwise show the no-token badge. */
 export async function boot(): Promise<void> {
   refreshNetRules();
+  void restoreAttached();
   await connectUnlessReplaced();
 }
 

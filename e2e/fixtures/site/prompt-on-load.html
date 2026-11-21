@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Prompt On Load</title>
+  </head>
+  <body>
+    <h1>Prompt on load</h1>
+    <output id="answer">none</output>
+    <script>
+      // The prompt blocks the parser, so the page does not finish loading until it is answered.
+      document.getElementById("answer").textContent = `answer: ${prompt("Name?", "default")}`;
+    </script>
+  </body>
+</html>

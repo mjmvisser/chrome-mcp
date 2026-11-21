@@ -116,7 +116,8 @@ export async function checkUrl(url: string): Promise<void> {
 }
 
 /**
- * Steps 1-4 of TSD-04 section 6 for a gated method with a `tabId`.
+ * Steps 1-4 of TSD-04 section 6 for a gated method with a `tabId`. The router runs steps 6
+ * and 7, because step 6 depends on the method.
  * `skipUrlChecks` skips steps 3 and 4 on the current URL. `tabs.navigate` sets it, so the
  * agent can leave a blocked or restricted page (D-047). It checks the target URL instead.
  */
@@ -137,7 +138,6 @@ export async function gateTab(
   if (options.skipUrlChecks) return;
   const url = tab.url || tab.pendingUrl || "";
   await checkUrl(url);
-  // B-059 (M5) adds step 6 here (DIALOG_OPEN). B-050 (M5) adds step 7 (debugger attach).
 }
 
 /**

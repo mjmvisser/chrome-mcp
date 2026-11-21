@@ -1,0 +1,314 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  attach,
+  attachIfPossible,
+  BRIDGE_IDLE_DETACH_MS,
+  bridgeConnectionChanged,
+  detach,
+  detachAll,
+  handleDebuggerDetach,
+  handleDebuggerEvent,
+  isAttached,
+  on,
+  onDetached,
+  resetDebuggerForTests,
+  restoreAttached,
+  send,
+} from "../src/debugger.js";
+import type { GateError } from "../src/permissions.js";
+
+let session: Record<string, unknown>;
+/** Tabs with a session of this extension, as Chrome sees them. */
+let chromeAttached: Set<number>;
+/** The error text that `chrome.debugger.attach` rejects with, or undefined. */
+let attachFailure: string | undefined;
+let commands: { tabId: number; method: string; params?: unknown }[];
+/** Commands that never answer (a tab with an open dialog). */
+let hanging: Set<string>;
+let chromeMock: ReturnType<typeof makeChrome>;
+
+function makeChrome() {
+  return {
+    storage: {
+      session: {
+        get: vi.fn((key: string) => Promise.resolve(key in session ? { [key]: session[key] } : {})),
+        set: vi.fn((items: Record<string, unknown>) => {
+          Object.assign(session, items);
+          return Promise.resolve();
+        }),
+      },
+    },
+    debugger: {
+      attach: vi.fn(({ tabId }: { tabId: number }, version: string) => {
+        expect(version).toBe("1.3");
+        if (attachFailure) return Promise.reject(new Error(attachFailure));
+        if (chromeAttached.has(tabId)) {
+          return Promise.reject(
+            new Error(`Another debugger is already attached to the tab with id: ${tabId}.`),
+          );
+        }
+        chromeAttached.add(tabId);
+        return Promise.resolve();
+      }),
+      detach: vi.fn(({ tabId }: { tabId: number }) => {
+        chromeAttached.delete(tabId);
+        return Promise.resolve();
+      }),
+      sendCommand: vi.fn(({ tabId }: { tabId: number }, method: string, params?: unknown) => {
+        commands.push({ tabId, method, params });
+        if (!chromeAttached.has(tabId)) {
+          return Promise.reject(
+            new Error(`Debugger is not attached to the tab with id: ${tabId}.`),
+          );
+        }
+        if (hanging.has(`${tabId} ${method}`)) return new Promise(() => undefined);
+        return Promise.resolve({ method });
+      }),
+    },
+  };
+}
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+async function codeOf(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (err) {
+    return (err as GateError).code;
+  }
+  return "NONE";
+}
+
+const ENABLES = [
+  "Runtime.enable",
+  "Log.enable",
+  "Network.enable",
+  "Page.enable",
+  "Page.setInterceptFileChooserDialog",
+];
+
+beforeEach(() => {
+  resetDebuggerForTests();
+  session = {};
+  chromeAttached = new Set();
+  attachFailure = undefined;
+  commands = [];
+  hanging = new Set();
+  chromeMock = makeChrome();
+  vi.stubGlobal("chrome", chromeMock);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("attach", () => {
+  it("attaches with protocol 1.3, enables the domains, and stores the tab id", async () => {
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledWith({ tabId: 5 }, "1.3");
+    expect(commands.map((c) => c.method)).toEqual(ENABLES);
+    expect(commands.at(-1)?.params).toEqual({ enabled: true });
+    expect(session.attachedTabIds).toEqual([5]);
+    expect(isAttached(5)).toBe(true);
+  });
+
+  it("is idempotent and shares one in-flight attach", async () => {
+    await Promise.all([attach(5), attach(5), attach(5)]);
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+  });
+
+  it("EX-22: another client gives DEBUGGER_ATTACH_FAILED", async () => {
+    attachFailure = "Another debugger is already attached to the tab with id: 5.";
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_ATTACH_FAILED");
+    expect(isAttached(5)).toBe(false);
+  });
+
+  it("a page that the extension cannot access gives RESTRICTED_URL", async () => {
+    attachFailure = "Cannot access a chrome:// URL";
+    expect(await codeOf(attach(5))).toBe("RESTRICTED_URL");
+  });
+
+  it("adopts a session of this extension that the worker forgot", async () => {
+    chromeAttached.add(5);
+    await attach(5);
+    expect(commands.map((c) => c.method)).toEqual(["Runtime.evaluate", ...ENABLES]);
+    expect(isAttached(5)).toBe(true);
+  });
+
+  it("detaches again when the enable commands fail", async () => {
+    chromeMock.debugger.sendCommand.mockImplementationOnce(() =>
+      Promise.reject(new Error("Page.enable failed")),
+    );
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_ATTACH_FAILED");
+    expect(chromeMock.debugger.detach).toHaveBeenCalledWith({ tabId: 5 });
+    expect(isAttached(5)).toBe(false);
+  });
+});
+
+describe("onDetach", () => {
+  it("target_closed drops the tab state", async () => {
+    await attach(5);
+    const seen: string[] = [];
+    onDetached((tabId, reason) => seen.push(`${tabId} ${reason}`));
+    chromeAttached.delete(5);
+    handleDebuggerDetach({ tabId: 5 }, "target_closed");
+    expect(isAttached(5)).toBe(false);
+    expect(session.attachedTabIds).toEqual([]);
+    expect(seen).toEqual(["5 target_closed"]);
+    await attach(5);
+    expect(isAttached(5)).toBe(true);
+  });
+
+  it("EX-8: canceled_by_user gives DEBUGGER_DETACHED once, then the call after it attaches again", async () => {
+    await attach(5);
+    chromeAttached.delete(5);
+    handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_DETACHED");
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
+    expect(isAttached(5)).toBe(true);
+  });
+
+  it("any other reason (DevTools) counts as canceled_by_user", async () => {
+    await attach(5);
+    handleDebuggerDetach({ tabId: 5 }, "replaced_with_devtools");
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_DETACHED");
+  });
+
+  it("D-082: attachIfPossible ignores failures and keeps a declined tab declined", async () => {
+    attachFailure = "Cannot access a chrome:// URL";
+    await expect(attachIfPossible(5)).resolves.toBeUndefined();
+    attachFailure = undefined;
+    await attach(6);
+    handleDebuggerDetach({ tabId: 6 }, "canceled_by_user");
+    await attachIfPossible(6);
+    expect(isAttached(6)).toBe(false);
+    expect(await codeOf(attach(6))).toBe("DEBUGGER_DETACHED");
+  });
+});
+
+describe("send", () => {
+  it("attaches first, then sends the command", async () => {
+    const result = await send<{ method: string }>(7, "Input.dispatchMouseEvent", { x: 1 });
+    expect(result).toEqual({ method: "Input.dispatchMouseEvent" });
+    expect(commands.at(-1)).toEqual({
+      tabId: 7,
+      method: "Input.dispatchMouseEvent",
+      params: { x: 1 },
+    });
+  });
+
+  it("attaches again and resends once when the session ended without onDetach", async () => {
+    await attach(7);
+    chromeAttached.delete(7);
+    await send(7, "Page.reload");
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
+    expect(commands.filter((c) => c.method === "Page.reload")).toHaveLength(2);
+  });
+
+  it("passes other CDP errors through", async () => {
+    await attach(7);
+    chromeMock.debugger.sendCommand.mockImplementationOnce(() =>
+      Promise.reject(new Error("Invalid parameters")),
+    );
+    await expect(send(7, "Input.dispatchKeyEvent")).rejects.toThrow("Invalid parameters");
+  });
+});
+
+describe("event routing", () => {
+  it("routes each event by method to its handlers with the tab id", () => {
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    on("Page.javascriptDialogOpening", (tabId, params) => a.push([tabId, params]));
+    const off = on("Log.entryAdded", (tabId, params) => b.push([tabId, params]));
+    handleDebuggerEvent({ tabId: 3 }, "Page.javascriptDialogOpening", { type: "alert" });
+    handleDebuggerEvent({ tabId: 3 }, "Log.entryAdded", { entry: 1 });
+    off();
+    handleDebuggerEvent({ tabId: 3 }, "Log.entryAdded", { entry: 2 });
+    handleDebuggerEvent({ targetId: "x" }, "Page.javascriptDialogOpening", {});
+    expect(a).toEqual([[3, { type: "alert" }]]);
+    expect(b).toEqual([[3, { entry: 1 }]]);
+  });
+
+  it("a throwing handler does not stop the others", () => {
+    const seen: number[] = [];
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    on("Page.loadEventFired", () => {
+      throw new Error("bad");
+    });
+    on("Page.loadEventFired", (tabId) => seen.push(tabId));
+    handleDebuggerEvent({ tabId: 4 }, "Page.loadEventFired", {});
+    expect(seen).toEqual([4]);
+  });
+});
+
+describe("re-adoption on wake", () => {
+  it("probes each stored tab, keeps the live ones and enables their domains, drops the others", async () => {
+    session.attachedTabIds = [1, 2];
+    chromeAttached.add(1);
+    await restoreAttached();
+    await tick();
+    expect(isAttached(1)).toBe(true);
+    expect(isAttached(2)).toBe(false);
+    expect(commands.filter((c) => c.tabId === 1).map((c) => c.method)).toEqual([
+      "Runtime.evaluate",
+      ...ENABLES,
+    ]);
+    expect(commands.find((c) => c.tabId === 1)?.params).toEqual({ expression: "1" });
+    expect(session.attachedTabIds).toEqual([1]);
+  });
+
+  it("a probe that gets no answer (open dialog) does not block calls", async () => {
+    session.attachedTabIds = [1];
+    chromeAttached.add(1);
+    hanging.add("1 Runtime.evaluate");
+    await attach(1);
+    await expect(send(1, "Page.handleJavaScriptDialog", { accept: true })).resolves.toEqual({
+      method: "Page.handleJavaScriptDialog",
+    });
+    expect(chromeMock.debugger.attach).not.toHaveBeenCalled();
+  });
+});
+
+describe("detach", () => {
+  it("detach and detachAll end the sessions and run the detach handlers", async () => {
+    await attach(1);
+    await attach(2);
+    const seen: number[] = [];
+    onDetached((tabId) => seen.push(tabId));
+    await detach(1);
+    expect(isAttached(1)).toBe(false);
+    expect(chromeMock.debugger.detach).toHaveBeenCalledWith({ tabId: 1 });
+    await detachAll();
+    expect(isAttached(2)).toBe(false);
+    expect(seen).toEqual([1, 2]);
+    expect(session.attachedTabIds).toEqual([]);
+    await detach(3);
+    expect(chromeMock.debugger.detach).toHaveBeenCalledTimes(2);
+  });
+
+  it("EX-21: detachAll runs after 60 s without the bridge, not before", async () => {
+    await attach(1);
+    vi.useFakeTimers();
+    bridgeConnectionChanged(false);
+    bridgeConnectionChanged(false);
+    await vi.advanceTimersByTimeAsync(BRIDGE_IDLE_DETACH_MS - 1);
+    expect(isAttached(1)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isAttached(1)).toBe(false);
+    expect(chromeMock.debugger.detach).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reconnect within 60 s stops the timer", async () => {
+    await attach(1);
+    vi.useFakeTimers();
+    bridgeConnectionChanged(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    bridgeConnectionChanged(true);
+    await vi.advanceTimersByTimeAsync(BRIDGE_IDLE_DETACH_MS);
+    expect(isAttached(1)).toBe(true);
+  });
+});

@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
+import { computer } from "./computer.js";
 import { errorResult } from "./format.js";
 import { find } from "./find.js";
 import { formInput } from "./formInput.js";
@@ -23,7 +24,7 @@ export const handlers: ToolHandlers = {
   find,
   get_page_text: getPageText,
   javascript_tool: notImplemented,
-  computer: notImplemented,
+  computer,
   form_input: formInput,
   upload_image: notImplemented,
   navigate,

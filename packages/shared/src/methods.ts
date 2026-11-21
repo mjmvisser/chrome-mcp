@@ -65,9 +65,27 @@ export const TabsNavigateParamsSchema = z.object({
 });
 export type TabsNavigateParams = z.infer<typeof TabsNavigateParamsSchema>;
 
+/** A JavaScript dialog as the agent sees it (D-026). `defaultPrompt` is set for a `prompt` only. */
+export const DialogInfoSchema = z.object({
+  type: z.string(),
+  message: z.string(),
+  defaultPrompt: z.string().optional(),
+});
+export type DialogInfo = z.infer<typeof DialogInfoSchema>;
+
+/**
+ * The result of a gated call that a dialog or a file chooser interrupted (TSD-04 section 8).
+ * Both shapes are strict, so a normal result never matches.
+ */
+export const InterruptionSchema = z.union([
+  z.strictObject({ dialog: DialogInfoSchema }),
+  z.strictObject({ fileChooser: z.strictObject({ note: z.string() }) }),
+]);
+export type Interruption = z.infer<typeof InterruptionSchema>;
+
 /**
  * `tabId` is the new id if Chrome replaced the tab. `error` is set when `waited` is `error`.
- * `dialog` is for the dialog task (D-026).
+ * A dialog during the call gives an `Interruption` instead of this result (TSD-04 section 8).
  */
 export const TabsNavigateResultSchema = z.object({
   url: z.string(),
@@ -75,9 +93,6 @@ export const TabsNavigateResultSchema = z.object({
   waited: z.enum(["domcontentloaded", "load", "networkidle", "timeout", "error"]),
   tabId: z.number().int(),
   error: z.string().optional(),
-  dialog: z
-    .object({ type: z.string(), message: z.string(), defaultPrompt: z.string().optional() })
-    .optional(),
 });
 export type TabsNavigateResult = z.infer<typeof TabsNavigateResultSchema>;
 
@@ -154,6 +169,17 @@ export const PageTextResultSchema = z.object({
   truncated: z.boolean(),
 });
 export type PageTextResult = z.infer<typeof PageTextResultSchema>;
+
+/** `dialog.handle` (TSD-04 section 8). `text` fills a `prompt`. */
+export const DialogHandleParamsSchema = z.object({
+  tabId: z.number().int(),
+  accept: z.boolean(),
+  text: z.string().optional(),
+});
+export type DialogHandleParams = z.infer<typeof DialogHandleParamsSchema>;
+
+export const DialogHandleResultSchema = z.object({ type: z.string(), message: z.string() });
+export type DialogHandleResult = z.infer<typeof DialogHandleResultSchema>;
 
 /** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
 export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });

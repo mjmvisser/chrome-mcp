@@ -88,6 +88,9 @@ Rules:
 | D-079 | 2026-11-21 | `format` and `quality` on other actions are ignored | Accepted |
 | D-080 | 2026-11-21 | The zoom region must be ordered and inside the viewport | Accepted |
 | D-081 | 2026-11-21 | An empty `code` fails schema validation | Accepted |
+| D-082 | 2026-11-21 | Debugger attach for `tabs.navigate` does not fail the call | Proposed |
+| D-083 | 2026-11-21 | A dialog also resolves queued calls, and they do not run | Proposed |
+| D-084 | 2026-11-21 | A file chooser result is not an error | Proposed |
 
 ---
 
@@ -635,3 +638,21 @@ Rules:
 - **Decision:** The `javascript_tool` `code` schema has a minimum length of 1 (B-057).
 - **Alternatives:** Accept an empty `code` and return `undefined`.
 - **Reason:** The product owner chose it on 2026-11-21, at the start of M5. The rule is the same as for an empty `url` (D-045).
+
+## D-082: Debugger attach for `tabs.navigate` does not fail the call
+
+- **Decision:** For `tabs.navigate`, gate step 7 tries to attach the debugger, but an attach failure does not fail the call. A tab marked `declined` stays declined, and the next other gated call returns `DEBUGGER_DETACHED` (B-050, TSD-04 sections 6 and 7).
+- **Alternatives:** Fail `tabs.navigate` when the attach fails; skip the attach for `tabs.navigate`.
+- **Reason:** `tabs.navigate` skips the URL checks on the current page, so the agent can leave a restricted page or the block page (D-047). Chrome refuses a debugger on some of these pages, so a failed attach would block the way out. Without any attach, a `beforeunload` dialog on the first call to a tab would not reach the extension (DL-3).
+
+## D-083: A dialog also resolves queued calls, and they do not run
+
+- **Decision:** When a dialog opens, every gated call in the tab queue resolves with the dialog, also the calls that did not start. A call that did not start does not run later. The queue does not wait for the abandoned call (B-059, TSD-04 section 8).
+- **Alternatives:** Resolve only the running call, and let the queued calls fail with `DIALOG_OPEN` when they start.
+- **Reason:** SDD section 4.6 says that any pending call on the tab resolves at once. If a queued call ran after the agent answered the dialog, it would do an action that the agent saw as not done. If the queue waited for the abandoned call, a `navigate` interrupted by `beforeunload` would block the tab until its timeout.
+
+## D-084: A file chooser result is not an error
+
+- **Decision:** When a file chooser opens during a call, the result is `{ fileChooser: { note } }`, and the server returns the note without `isError` (B-059, TSD-03 section 3.3).
+- **Alternatives:** Return an error code with the note as the message.
+- **Reason:** The action ran, as for a dialog (D-074). The note tells the agent the next step: `upload_image`. The error model has no code for this event.

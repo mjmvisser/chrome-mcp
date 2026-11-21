@@ -4,6 +4,7 @@ import { BridgeError } from "../bridge/BridgeError.js";
 import type { DispatchContext, ToolHandler, ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
 import { handlers as defaultHandlers } from "./handlers.js";
+import { Interrupted, watchBridge } from "./interruption.js";
 
 /** The bridge checks of TSD-03 section 3.3. Throws a `BridgeError`. */
 async function requireBridge(ctx: DispatchContext): Promise<void> {
@@ -32,9 +33,12 @@ export async function dispatch(
     // "optional" (update_plan) runs without takeover. Its handler uses the bridge if it is ready.
     if (needsBridgeFor(name, args) === "always") await requireBridge(ctx);
     const handler = handlers[name] as ToolHandler<ToolName>;
+    // A dialog or file chooser during the call replaces the tool output (TSD-03 section 3.3).
+    const bridge = ctx.env.bridge && watchBridge(ctx.env.bridge);
     // The recorder hook (TSD-03 section 3.3) goes after the handler, in the GIF task.
-    return await handler(args as never, ctx);
+    return await handler(args as never, { ...ctx, env: { ...ctx.env, bridge } });
   } catch (error) {
+    if (error instanceof Interrupted) return error.result;
     if (error instanceof BridgeError) return errorResult(error.code, error.message, error.hint);
     const text = error instanceof Error ? (error.stack ?? error.message) : String(error);
     ctx.env.log.error(`tool ${name} failed: ${text}`);
