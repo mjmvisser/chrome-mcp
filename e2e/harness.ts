@@ -60,6 +60,8 @@ export interface Harness {
 export interface HarnessOptions {
   /** Extra environment variables for the server. */
   serverEnv: Record<string, string>;
+  /** The unpacked extension to load. Default: `builtExtensionDir`. */
+  extensionDir: string;
 }
 
 async function freePort(): Promise<number> {
@@ -153,9 +155,11 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
     await client.connect(transport);
     const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
 
-    const launched = await launchExtension(builtExtensionDir, "lcm-e2e-profile", [
-      `--host-resolver-rules=${hostResolverRules}`,
-    ]);
+    const launched = await launchExtension(
+      options.extensionDir ?? builtExtensionDir,
+      "lcm-e2e-profile",
+      [`--host-resolver-rules=${hostResolverRules}`],
+    );
     cleanups.push(() => launched.close());
     const { worker, context } = launched;
     await worker.evaluate(
@@ -200,6 +204,29 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
     await stop();
     throw err;
   }
+}
+
+/** Open a fixture page in a new MCP tab and return the tab id. */
+export async function openMcpTab(harness: Harness, path: string): Promise<number> {
+  const created = await harness.callTool("tabs_create_mcp", { url: "about:blank" });
+  const match = /^Created tabId (\d+) /.exec(created.text);
+  expect(match, created.text).not.toBeNull();
+  const tabId = Number(match?.[1]);
+  const loaded = await harness.callTool("navigate", {
+    tabId,
+    url: harness.fixtureUrl(path),
+    waitUntil: "load",
+  });
+  expect(loaded.isError, loaded.text).toBe(false);
+  return tabId;
+}
+
+/** The ref of the first line of a tool result that matches `pattern`. */
+export function refOf(text: string, pattern: RegExp): string {
+  const line = text.split("\n").find((l) => pattern.test(l)) ?? "";
+  const ref = /^ *\[(ref_\d+)\]/.exec(line)?.[1];
+  expect(ref, text).toBeDefined();
+  return ref ?? "";
 }
 
 /** Fixture `harness`: one server, one Chromium and one fixture site for each test. */

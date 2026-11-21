@@ -1,33 +1,70 @@
-import { expect, test, type Harness } from "./harness.js";
+import { expect, openMcpTab, refOf, test } from "./harness.js";
 
-/** Open a fixture page in an MCP tab and return its id. */
-async function openMcpTab(harness: Harness, path: string): Promise<number> {
-  const created = await harness.callTool("tabs_create_mcp", { url: "about:blank" });
-  const match = /^Created tabId (\d+) /.exec(created.text);
-  expect(match, created.text).not.toBeNull();
-  const tabId = Number(match?.[1]);
-  const loaded = await harness.callTool("navigate", {
-    tabId,
-    url: harness.fixtureUrl(path),
-    waitUntil: "load",
-  });
-  expect(loaded.isError, loaded.text).toBe(false);
-  return tabId;
-}
-
-test("read_page on login.html shows the header and the email textbox", async ({ harness }) => {
+test("CS-13: read_page with filter all, depth 2, and ref_id on login.html", async ({ harness }) => {
   const tabId = await openMcpTab(harness, "login.html");
-  const result = await harness.callTool("read_page", { tabId });
-  expect(result.isError, result.text).toBe(false);
-  const [header, ...lines] = result.text.split("\n");
+
+  const interactive = await harness.callTool("read_page", { tabId });
+  expect(interactive.isError, interactive.text).toBe(false);
+  const [header, ...interactiveLines] = interactive.text.split("\n");
   expect(header).toMatch(
     new RegExp(
       `^url: ${harness.fixtureUrl("login.html")} {2}title: "Sign In" {2}viewport: \\d+x\\d+ {2}scale: [\\d.]+$`,
     ),
   );
-  expect(lines).toContainEqual(expect.stringMatching(/^ +\[ref_\d+\] textbox "Email" /));
+  expect(interactiveLines).toContainEqual(expect.stringMatching(/^ +\[ref_\d+\] textbox "Email" /));
+  expect(interactiveLines).not.toContainEqual(expect.stringMatching(/\] (label|p)\b/));
+
+  // `all` adds the content lines: labels and paragraphs.
+  const all = await harness.callTool("read_page", { tabId, filter: "all" });
+  expect(all.isError, all.text).toBe(false);
+  const allLines = all.text.split("\n").slice(1);
+  expect(allLines).toContainEqual(expect.stringMatching(/^ +\[ref_\d+\] label "Email"$/));
+  expect(allLines).toContainEqual(expect.stringMatching(/^ +\[ref_\d+\] p$/));
+  expect(allLines.length).toBeGreaterThan(interactiveLines.length);
+
+  // `depth: 2` keeps main and its children. The form controls are level 4.
+  const shallow = await harness.callTool("read_page", { tabId, filter: "all", depth: 2 });
+  expect(shallow.isError, shallow.text).toBe(false);
+  const shallowLines = shallow.text.split("\n").slice(1);
+  expect(shallowLines[0]).toMatch(/^\[ref_\d+\] main$/);
+  expect(shallowLines).toContainEqual(expect.stringMatching(/^ {2}\[ref_\d+\] form$/));
+  for (const line of shallowLines) expect(line).toMatch(/^( {2})?\[ref_\d+\] /);
+  expect(shallow.text).not.toContain("textbox");
+
+  // `ref_id` roots the output at the form: the form line has indent 0.
+  const form = refOf(shallow.text, /\] form$/);
+  const rooted = await harness.callTool("read_page", { tabId, filter: "all", ref_id: form });
+  expect(rooted.isError, rooted.text).toBe(false);
+  const rootedLines = rooted.text.split("\n").slice(1);
+  expect(rootedLines[0]).toBe(`[${form}] form`);
+  expect(rootedLines).toContainEqual(expect.stringMatching(/^ {4}\[ref_\d+\] textbox "Email" /));
+  expect(rooted.text).not.toContain("heading");
+  expect(rooted.text).not.toContain("link");
+
+  // `depth` counts from the `ref_id` root.
+  const rootedShallow = await harness.callTool("read_page", {
+    tabId,
+    filter: "all",
+    ref_id: form,
+    depth: 1,
+  });
+  expect(rootedShallow.isError, rootedShallow.text).toBe(false);
+  expect(rootedShallow.text.split("\n").slice(1)).toEqual([
+    `[${form}] form`,
+    ...rootedLines.filter((l) => /^ {2}\[/.test(l)),
+  ]);
+
+  const unknown = await harness.callTool("read_page", { tabId, ref_id: "ref_9999" });
+  expect(unknown.isError).toBe(true);
+  expect(unknown.text).toMatch(/^REF_NOT_FOUND: /);
+
+  // D-056: a malformed ref fails schema validation before the handler runs.
+  const malformed = await harness.callTool("read_page", { tabId, ref_id: "12" });
+  expect(malformed.isError).toBe(true);
+  expect(malformed.text).toContain("Input validation error");
 });
 
+// The M4 milestone check.
 test("read_page on long-list.html with filter all returns in under 1 s, truncated", async ({
   harness,
 }) => {

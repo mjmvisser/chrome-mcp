@@ -1,21 +1,6 @@
-import { expect, test, type Harness } from "./harness.js";
+import { expect, openMcpTab, test } from "./harness.js";
 
-/** Open a fixture page in an MCP tab and return its id. */
-async function openMcpTab(harness: Harness, path: string): Promise<number> {
-  const created = await harness.callTool("tabs_create_mcp", { url: "about:blank" });
-  const match = /^Created tabId (\d+) /.exec(created.text);
-  expect(match, created.text).not.toBeNull();
-  const tabId = Number(match?.[1]);
-  const loaded = await harness.callTool("navigate", {
-    tabId,
-    url: harness.fixtureUrl(path),
-    waitUntil: "load",
-  });
-  expect(loaded.isError, loaded.text).toBe(false);
-  return tabId;
-}
-
-test('find "email field" on login.html returns the email textbox first, box in screenshot px', async ({
+test('CS-12: find "email field" on login.html returns the email textbox first, box in screenshot px', async ({
   harness,
 }) => {
   const tabId = await openMcpTab(harness, "login.html");

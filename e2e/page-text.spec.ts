@@ -1,6 +1,6 @@
 import { expect, test } from "./harness.js";
 
-test("get_page_text on the article fixture uses Readability and drops nav and footer", async ({
+test("CS-8: get_page_text on the article fixture uses Readability and drops header, nav, and footer", async ({
   harness,
 }) => {
   const created = await harness.callTool("tabs_create_mcp", { url: "about:blank" });
@@ -20,4 +20,5 @@ test("get_page_text on the article fixture uses Readability and drops nav and fo
   expect(result.text).toContain("- M2: principal lunar semidiurnal, period 12.42 hours");
   expect(result.text).not.toContain("NAV-MARKER");
   expect(result.text).not.toContain("FOOTER-MARKER");
+  expect(result.text).not.toContain("HEADER-MARKER");
 });
