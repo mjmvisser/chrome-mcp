@@ -112,7 +112,7 @@ Checks:
 
 ### M5: CDP input, capture, JavaScript, dialogs
 
-Tasks: B-050 to B-059.
+Tasks: B-050 to B-059, and the M4 follow-ups B-027 to B-029 and B-065 to B-068.
 
 Checks:
 

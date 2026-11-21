@@ -49,13 +49,6 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-038 Spike (manual, user): on real Chrome on macOS, open the agent window with `tabs_context_mcp`. In the extension service worker DevTools console, run `chrome.tabs.captureVisibleTab(<agentWindowId>)` while VS Code covers the window completely and while it is on another Space, and open the data URLs. Record the result in DECISIONS.md, and switch to the CDP capture fallback if captures are blank or old (TSD-06 section 5.1). (S)
 - [x] B-037 Tests MS-1, MS-2, MS-10, MS-13, EX-1 to EX-3, EX-5 to EX-7, EX-9, EX-11, EX-12, EX-17 to EX-20, TB-1, NV-1 to NV-6, RW-1. MS-13 also compares types, enum members, and integer versus number (D-046). (M)
 - [x] B-026 Server tests that spawn `dist/index.js` stop the child process when a test times out or fails. Under load, timed-out tests in `tools.test.ts` and `server.test.ts` left orphan servers running with deleted data directories. (S)
-- [ ] B-027 `navigate` to the URL the tab already shows (for example right after `tabs_create_mcp` with that `url`) returns `INTERNAL: Navigation rejected.` Find the cause and fix it, with a test. Found in M4 by B-042. (S)
-- [ ] B-028 After an extension reload, `storage.session` is empty, so the first gated call on a tab that is still in the MCP group returns `TAB_NOT_IN_GROUP` until `tabs_context_mcp` adopts the window again. The MCP tab check finds the agent window and group again when `groupId` is missing (TSD-04 sections 5.1, 5.2). Then remove the extra `tabs_context_mcp` call from EX-14. Found in M4 by B-047. (S)
-- [ ] B-029 `read_page` marker after the 20000-element cap: `<n>` adds every raw light-DOM element not visited (spans, scripts, `display: none` subtrees) and ignores shadow DOM. Count only what the walk would include, or change the marker words. Found in the M4 code review. (S)
-- [ ] B-065 `get_page_text` fallback clones the root into the live document, so a `<video>`, `<audio>`, or no-store `<img>` in the clone may load again. Clone into `document.implementation.createHTMLDocument()`. Found in the M4 code review; not verified. (S)
-- [ ] B-066 `walkVisible`, `deepQueryAll`, and `toText` recurse. A page that nests about 10000 elements with `appendChild` can overflow the stack (`INTERNAL`). Make the walks iterative or cap the depth. Found in the M4 code review; not verified. (S)
-- [ ] B-067 Doc gaps: TSD-04 section 4 does not list the `storage.session` key `imageTier`; TSD-05 section 4.2 lists only `[contenteditable=true]`, but the code also accepts `""` and `plaintext-only`. Found in the M4 code review. (S)
-- [ ] B-068 Cleanup: `cssToScreenshotPoint` and `screenshotToCss` in `shared/imageScale.ts` are used only by tests until M5; `shared/index.ts` re-exports the generic name `tokens`; the ref regex is written in `methods.ts` three times and in `tools.ts` once. Use one exported constant. Found in the M4 code review. (S)
 
 ## M4: DOM tools (content script)
 
@@ -72,6 +65,13 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 ## M5: CDP input, capture, JavaScript, dialogs
 
+- [ ] B-027 `navigate` to the URL the tab already shows (for example right after `tabs_create_mcp` with that `url`) returns `INTERNAL: Navigation rejected.` Find the cause and fix it, with a test. Found in M4 by B-042. (S)
+- [ ] B-028 After an extension reload, `storage.session` is empty, so the first gated call on a tab that is still in the MCP group returns `TAB_NOT_IN_GROUP` until `tabs_context_mcp` adopts the window again. The MCP tab check finds the agent window and group again when `groupId` is missing (TSD-04 sections 5.1, 5.2). Then remove the extra `tabs_context_mcp` call from EX-14. Found in M4 by B-047. (S)
+- [ ] B-029 `read_page` marker after the 20000-element cap: `<n>` adds every raw light-DOM element not visited (spans, scripts, `display: none` subtrees) and ignores shadow DOM. Count only what the walk would include, or change the marker words. Found in the M4 code review. (S)
+- [ ] B-065 `get_page_text` fallback clones the root into the live document, so a `<video>`, `<audio>`, or no-store `<img>` in the clone may load again. Clone into `document.implementation.createHTMLDocument()`. Found in the M4 code review; not verified. (S)
+- [ ] B-066 `walkVisible`, `deepQueryAll`, and `toText` recurse. A page that nests about 10000 elements with `appendChild` can overflow the stack (`INTERNAL`). Make the walks iterative or cap the depth. Found in the M4 code review; not verified. (S)
+- [ ] B-067 Doc gaps: TSD-04 section 4 does not list the `storage.session` key `imageTier`; TSD-05 section 4.2 lists only `[contenteditable=true]`, but the code also accepts `""` and `plaintext-only`. Found in the M4 code review. (S)
+- [ ] B-068 Cleanup: `cssToScreenshotPoint` and `screenshotToCss` in `shared/imageScale.ts` are used only by tests until M5; `shared/index.ts` re-exports the generic name `tokens`; the ref regex is written in `methods.ts` three times and in `tools.ts` once. Use one exported constant. Found in the M4 code review. (S)
 - [ ] B-050 `debugger.ts`: attach on the first gated call, detach, re-adoption by probe command, event routing. (M)
 - [ ] B-059 `dialogs.ts`: dialog state, `DIALOG_OPEN` gate, `dialog.handle`, file chooser interception (D-026). (M) Decide: does the `Dialog open` result set `isError`?
 - [ ] B-051 `shared/keys.ts` parser, key table with shifted text, macOS command table. (M) Decide: are `meta` and `cmd` the same modifier? Is an empty `text` valid for `key` and `type`?
