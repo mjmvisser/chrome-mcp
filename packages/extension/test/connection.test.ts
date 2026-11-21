@@ -582,6 +582,27 @@ describe("B-021: close codes 4001, 4002, 4003", () => {
     expect(session.data["stopCode"]).toBe(4003);
   });
 
+  it("EX-15: 4003 from an unverified socket is a normal close with backoff", async () => {
+    setSettings({});
+    await connectNow();
+    const ws = FakeWebSocket.instances.at(-1)!;
+    ws.open();
+    await flush(); // no hello result: the server is not verified
+    closeWith(ws, 4003);
+    await flush();
+    expect(session.data["stopCode"]).toBeUndefined();
+    expect(getConnectionState().lastError).not.toBe(REPLACED_TEXT);
+    await advance(500 - 1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await advance(1); // the backoff timer fires
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    closeWith(FakeWebSocket.instances.at(-1)!, 4003);
+    await flush();
+    await handleAlarm(KEEPALIVE_ALARM);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(3);
+  });
+
   it("EX-15: after 4003 plain popup open does not connect, popup-reconnect does", async () => {
     setSettings({});
     closeWith(await connectFully(), 4003);
@@ -658,6 +679,9 @@ describe("B-021: close codes 4001, 4002, 4003", () => {
       expect(FakeWebSocket.instances).toHaveLength(count + 1);
       FakeWebSocket.instances.at(-1)!.serverClose(1006);
       await flush();
+      // 3 or more failed fast retries inside the window show no hint.
+      expect(getConnectionState().state).not.toBe("error");
+      expect(getConnectionState().lastError).not.toBe(CANNOT_CONNECT_TEXT);
     }
     // The window is over now: the next delay is the first backoff step, 500 ms.
     await advance(FAST_RECONNECT_INTERVAL_MS);
@@ -668,6 +692,16 @@ describe("B-021: close codes 4001, 4002, 4003", () => {
     expect(FakeWebSocket.instances).toHaveLength(count);
     await advance(500 - FAST_RECONNECT_INTERVAL_MS);
     expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    // After the window the failures count: the hint appears after 3 failures.
+    for (let i = 0; i < 2; i++) {
+      await advance(31_000);
+      FakeWebSocket.instances.at(-1)!.serverClose(1006);
+      await flush();
+    }
+    await advance(31_000);
+    FakeWebSocket.instances.at(-1)!.serverClose(1006);
+    await flush();
+    expect(getConnectionState()).toMatchObject({ state: "error", lastError: CANNOT_CONNECT_TEXT });
   });
 
   it("4001 stops the fast retries after a successful connect", async () => {

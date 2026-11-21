@@ -262,7 +262,7 @@ function openSocket(settings: Settings, authProtocol: string, nonce: string): bo
   });
   ws.addEventListener("close", (ev: CloseEvent) => {
     if (!isCurrent()) return;
-    onClose(ev.code, ev.reason);
+    onClose(ev.code, ev.reason, helloSocketId === id);
   });
   ws.addEventListener("error", () => {
     // A close event always follows. Handle the failure there.
@@ -436,12 +436,13 @@ async function onRequest(
   if (current?.id === socketId) send(ws, reply);
 }
 
-function onClose(code: number, reason?: string): void {
+function onClose(code: number, reason: string | undefined, verified: boolean): void {
   const wasOpened = opened;
   current = null;
   stopHeartbeat();
   status.lastCloseCode = code;
-  if (code === CLOSE_CODES.PROTOCOL_MISMATCH || code === CLOSE_CODES.REPLACED) {
+  // 4003 counts only from a socket that completed a verified hello (D-042).
+  if (code === CLOSE_CODES.PROTOCOL_MISMATCH || (code === CLOSE_CODES.REPLACED && verified)) {
     // Stop: no backoff timer. The alarm retries after 4002. Nothing retries after 4003.
     clearTimeout(backoffTimer);
     backoffTimer = undefined;
