@@ -35,7 +35,11 @@ export interface ToolDefinition {
 
 const tabId = z.number().int().describe("Tab id from tabs_context_mcp or tabs_create_mcp.");
 const point = z.array(z.number()).length(2);
-const ref = z.string().describe('Element ref from read_page or find, for example "ref_12".');
+const REF_PATTERN = /^ref_[1-9][0-9]*$/;
+const ref = z
+  .string()
+  .regex(REF_PATTERN)
+  .describe('Element ref from read_page or find, for example "ref_12".');
 
 const COORDINATES =
   "Coordinates [x, y], regions, and boxes are in screenshot pixels: the pixels of a screenshot of the current viewport.";
@@ -112,7 +116,11 @@ export const toolDefinitions = {
       tabId,
       filter: z.enum(["interactive", "all"]).default("interactive"),
       depth: z.number().int().min(1).max(100).default(30).describe("Levels below the root, 1-100."),
-      ref_id: z.string().optional().describe('Use this element as the root, for example "ref_12".'),
+      ref_id: z
+        .string()
+        .regex(REF_PATTERN)
+        .optional()
+        .describe('Use this element as the root, for example "ref_12".'),
       max_chars: z.number().int().min(1000).max(80000).default(40000),
     }),
   },

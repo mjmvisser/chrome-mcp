@@ -92,6 +92,8 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 
 Other keys: `shortcuts: Shortcut[]`.
 
+At each worker start, before any other storage call, the worker calls `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`. Content scripts then cannot read the token (D-058).
+
 `chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan`, `connection: { state, lastError, sessionLabel, serverVersion }`.
 
 A change to `port` or `token` closes the socket and reconnects at once. A change to the allowlist updates the network rules.

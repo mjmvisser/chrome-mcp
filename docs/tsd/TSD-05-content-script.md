@@ -80,7 +80,7 @@ function resolve(ref: string): Element // REF_NOT_FOUND if unknown, collected, o
 | Attr | When |
 |---|---|
 | `type=` | `input` types other than `text` |
-| `value=""` | Text-like inputs, `textarea` (max 80 chars), `select` (selected label). Password values are shown as `•••`. |
+| `value=""` | Text-like inputs, `textarea` (max 80 chars), `select` (selected label). Always shown, also when empty. A password with text is shown as `value="•••"`, an empty one as `value=""` (D-059). |
 | `placeholder=""` | If set |
 | `checked=`, `selected=`, `expanded=`, `pressed=` | From the property or `aria-*` |
 | `disabled`, `required`, `readonly`, `invalid`, `focused`, `hidden` | Flags |

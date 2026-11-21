@@ -7,6 +7,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Names:** tool names and parameter names follow the original spec (`snake_case` where the spec used it, `tabId` where the spec used it).
 - **Schemas:** each tool input schema is one `z.object` (MCP requires type `object`). Rules that involve more than one field, such as the required fields per `computer` action, are checked in the handler and fail with `INVALID_ARGUMENT` (D-022).
 - **Integers:** ids, counts, sizes, character caps, and times in milliseconds are integers: `tabId`, `depth`, `max_chars`, `limit`, `timeoutMs`, `width`, `height`, `repeat`, `scroll_amount`, `quality`, `maxBodyBytes` (D-039). `duration` (seconds) can have a fraction.
+- **Refs:** every `ref` and `ref_id` parameter matches `^ref_[1-9][0-9]*$` (D-056). A malformed ref fails schema validation. A well-formed ref that the page does not know fails with `REF_NOT_FOUND`.
 - **Tuples:** `[number, number]` and the region `[x0, y0, x1, y1]` are arrays of exactly 2 or 4 numbers. In JSON Schema they have `minItems` and `maxItems` (D-039).
 - **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`.
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
@@ -92,7 +93,7 @@ url: https://app.acme.test/login  title: "Login - Acme"  viewport: 1280x800  sca
 [ref_1] main
   [ref_2] heading "Sign in" level=1
   [ref_3] textbox "Email" placeholder="you@example.com" value=""
-  [ref_4] textbox "Password" type=password
+  [ref_4] textbox "Password" type=password value=""
   [ref_5] checkbox "Remember me" checked=false
   [ref_6] button "Continue"
   [ref_7] link "Forgot password?" href=/reset offscreen

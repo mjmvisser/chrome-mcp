@@ -62,6 +62,10 @@ Rules:
 | D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Accepted |
 | D-054 | 2026-11-21 | Project name `local-chrome-mcp`, extension name "Agent Bridge" | Accepted |
 | D-055 | 2026-11-21 | `navigate` keywords ignore case and surrounding spaces | Accepted |
+| D-056 | 2026-11-21 | Refs match `ref_N` in the tool schemas | Accepted |
+| D-057 | 2026-11-21 | Short prefix `lcm` replaces `lbm` | Accepted |
+| D-058 | 2026-11-21 | Settings storage is closed to content scripts | Accepted |
+| D-059 | 2026-11-21 | `read_page` always shows the value of a password input | Accepted |
 
 ---
 
@@ -453,3 +457,27 @@ Rules:
 - **Decision:** The extension trims the `url` of `tabs.navigate` and compares it in lowercase with `back`, `forward`, and `reload`. `Back` and ` reload ` are keywords. Any other value goes to the URL rules (D-044).
 - **Alternatives:** Keep the exact match and say "lowercase" in the tool description; keep the exact match and fail a case or space variant with `INVALID_ARGUMENT` that names the keyword.
 - **Reason:** The product owner chose it on 2026-11-21. With the exact match, `Back` became `https://back/` and failed with `DOMAIN_NOT_ALLOWED`, which does not tell the agent what is wrong. Hostnames are case-insensitive, and a single-label host named `back`, `forward`, or `reload` is not a real target, so no URL is lost.
+
+## D-056: Refs match `ref_N` in the tool schemas
+
+- **Decision:** The shared `ref` schema and `read_page` `ref_id` have the pattern `^ref_[1-9][0-9]*$`. This covers `ref` in `computer`, `form_input`, and `upload_image`. A malformed ref fails MCP schema validation. A well-formed ref that the page does not know fails with `REF_NOT_FOUND`.
+- **Alternatives:** The pattern on `ref_id` only; no pattern, and `REF_NOT_FOUND` for every bad ref.
+- **Reason:** The product owner chose it on 2026-11-21. The pattern tells the agent the format in the JSON schema, and a typo such as `12` or `ref-12` fails before the call reaches the browser. One shared schema keeps all four parameters the same.
+
+## D-057: Short prefix `lcm` replaces `lbm`
+
+- **Decision:** B-049 renames the short prefix `lbm` to `lcm`: the `lcm-auth.` subprotocol, the HMAC messages `lcm-client|...` and `lcm-server|...`, the `lcm-keepalive` alarm, the `__lcmContent` guard, `data-lcm-target`, and test temp directories.
+- **Alternatives:** The full name `local-chrome-mcp` in each identifier.
+- **Reason:** The product owner chose it on 2026-11-21. B-049 named the long identifiers only. `lcm` keeps the subprotocol short and matches `local-chrome-mcp`. The HMAC message change breaks old pairings, which B-049 already accepts.
+
+## D-058: Settings storage is closed to content scripts
+
+- **Decision:** At each worker start, the service worker calls `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })` before any other storage call. An E2E test checks that a content script cannot read `settings`.
+- **Alternatives:** Keep the default access level.
+- **Reason:** The product owner chose it on 2026-11-21. By default a content script can read `chrome.storage.local`, which holds the token. Check result (B-040), in the E2E Chromium 159 on 2026-11-21: the call succeeds on `storage.local`. After it, `chrome.storage.local.get` in a content script injected with `chrome.scripting.executeScript` fails with "Access to storage is not allowed from this context". With the default level, or with `TRUSTED_AND_UNTRUSTED_CONTEXTS`, the same call returns the value. The popup and options page are trusted contexts and keep access. Not verified on Chrome for macOS; the E2E test covers the same Chromium code.
+
+## D-059: `read_page` always shows the value of a password input
+
+- **Decision:** A password input shows `value=""` when it is empty and `value="•••"` when it has text, like other text-like inputs. The TSD-02 `read_page` example shows `value=""` on the empty password.
+- **Alternatives:** Omit `value` on an empty password.
+- **Reason:** The product owner chose it on 2026-11-21. TSD-05 and the TSD-02 example disagreed. One rule for all text-like inputs lets the agent see that a password field is still empty.

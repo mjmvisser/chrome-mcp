@@ -52,9 +52,9 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 
 ## M4: DOM tools (content script)
 
-- [ ] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S) Check: can `chrome.storage.local.setAccessLevel` keep the token away from content scripts in Chrome 120+?
+- [ ] B-040 Content script injection with build-id guard, and messaging (`contentBridge.ts`). (S) Check result: yes in Chromium 159. Call it at each worker start (D-058).
 - [ ] B-041 Ref registry. (S)
-- [ ] B-042 Tree builder and tool `read_page`. (L) Decide: must `ref_id` match the `ref_N` format in the schema?
+- [ ] B-042 Tree builder and tool `read_page`. (L) Refs match `ref_N` (D-056).
 - [ ] B-043 Tool `find`. (M)
 - [ ] B-044 Tool `get_page_text` (Readability and fallback). (M)
 - [ ] B-045 Tool `form_input`. (M)
