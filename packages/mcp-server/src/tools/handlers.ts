@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
 import { navigate } from "./navigate.js";
+import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
 import { tabsContextMcp } from "./tabsContext.js";
 import { tabsCreateMcp } from "./tabsCreate.js";
@@ -15,7 +16,7 @@ const notImplemented = (): CallToolResult => errorResult("INTERNAL", "not implem
 export const handlers: ToolHandlers = {
   tabs_context_mcp: tabsContextMcp,
   tabs_create_mcp: tabsCreateMcp,
-  read_page: notImplemented,
+  read_page: readPage,
   find: notImplemented,
   get_page_text: notImplemented,
   javascript_tool: notImplemented,

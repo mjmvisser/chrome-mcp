@@ -9,6 +9,10 @@ export default defineConfig({
         find: /^@local-chrome-mcp\/shared$/,
         replacement: fileURLToPath(new URL("packages/shared/src/index.ts", import.meta.url)),
       },
+      {
+        find: /^@local-chrome-mcp\/shared\/imageScale$/,
+        replacement: fileURLToPath(new URL("packages/shared/src/imageScale.ts", import.meta.url)),
+      },
     ],
   },
   test: {

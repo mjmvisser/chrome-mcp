@@ -95,6 +95,27 @@ export const WindowResizeResultSchema = z.object({
 });
 export type WindowResizeResult = z.infer<typeof WindowResizeResultSchema>;
 
+/** `page.read` (TSD-05 section 4). `refId` is a `read_page` `ref_id` (D-056). */
+export const PageReadParamsSchema = z.object({
+  tabId: z.number().int(),
+  filter: z.enum(["interactive", "all"]).default("interactive"),
+  depth: z.number().int().min(1).max(100).default(30),
+  refId: z
+    .string()
+    .regex(/^ref_[1-9][0-9]*$/)
+    .optional(),
+  maxChars: z.number().int().min(1000).max(80000).default(40000),
+});
+export type PageReadParams = z.infer<typeof PageReadParamsSchema>;
+
+/** `text` is the whole `read_page` output: the header line, then one line per node. */
+export const PageReadResultSchema = z.object({
+  text: z.string(),
+  refCount: z.number().int(),
+  truncated: z.boolean(),
+});
+export type PageReadResult = z.infer<typeof PageReadResultSchema>;
+
 /** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
 export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });
 export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;

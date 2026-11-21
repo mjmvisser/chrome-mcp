@@ -1,4 +1,5 @@
 import {
+  PageReadParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
@@ -26,6 +27,7 @@ import {
   handleTabGroupChanged,
   refreshNetRules,
 } from "./netRules.js";
+import { pageRead } from "./pageRead.js";
 import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
@@ -94,6 +96,11 @@ registerMethod("window.resize", {
   gated: true,
   params: WindowResizeParamsSchema,
   handler: windowResize,
+});
+registerMethod("page.read", {
+  gated: true,
+  params: PageReadParamsSchema,
+  handler: pageRead,
 });
 
 setRequestHandler(route);
