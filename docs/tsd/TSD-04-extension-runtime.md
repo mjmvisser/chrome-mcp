@@ -216,7 +216,7 @@ detach(tabId), detachAll()
 | `url` | Chrome call |
 |---|---|
 | URL | `chrome.tabs.update(tabId, { url })` |
-| `back` / `forward` | `chrome.tabs.goBack` / `chrome.tabs.goForward`. If Chrome rejects the call, run `history.back()` / `history.forward()` in the tab when `navigation.canGoBack` / `canGoForward` is true (D-048). Else `INVALID_ARGUMENT`. |
+| `back` / `forward` | `chrome.tabs.goBack` / `chrome.tabs.goForward`. If Chrome rejects the call, run `history.back()` / `history.forward()` in the tab when `navigation.canGoBack` / `canGoForward` is true (D-048). Else `INVALID_ARGUMENT`. The Navigation API lists same-origin entries only, so a cross-origin entry that Chrome refuses gives `INVALID_ARGUMENT`. |
 | `reload` | `chrome.tabs.reload(tabId)` |
 
 Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
