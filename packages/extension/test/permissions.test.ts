@@ -11,6 +11,7 @@ import {
 vi.mock("../src/netRules.js", () => ({
   updateNetRules: vi.fn(() => Promise.resolve()),
   refreshNetRules: vi.fn(),
+  redirectIfBlocked: vi.fn(() => Promise.resolve()),
 }));
 
 interface FakeTab {
@@ -76,6 +77,7 @@ function makeChrome() {
         return Promise.resolve(tab);
       }),
       group: vi.fn(() => Promise.resolve(GROUP)),
+      update: vi.fn(() => Promise.resolve()),
       query: vi.fn(() => Promise.resolve([])),
     },
     tabGroups: {
@@ -293,9 +295,7 @@ describe("checkTargetUrl and tabs.create (step 5)", () => {
 
   it("localhost:3000 passes and opens http://localhost:3000/", async () => {
     const result = await tabsCreateChecked({ url: "localhost:3000" });
-    expect(chromeMock.tabs.create).toHaveBeenCalledWith(
-      expect.objectContaining({ url: "http://localhost:3000/" }),
-    );
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(901, { url: "http://localhost:3000/" });
     expect(result.tab.url).toBe("http://localhost:3000/");
   });
 
@@ -304,14 +304,13 @@ describe("checkTargetUrl and tabs.create (step 5)", () => {
     expect(chromeMock.tabs.create).toHaveBeenCalledWith(
       expect.objectContaining({ url: "about:blank" }),
     );
+    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
   });
 
   it("all mode lets example.com through", async () => {
     settings({ allowlistMode: "all" });
     await tabsCreateChecked({ url: "example.com" });
-    expect(chromeMock.tabs.create).toHaveBeenCalledWith(
-      expect.objectContaining({ url: "https://example.com/" }),
-    );
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(901, { url: "https://example.com/" });
   });
 
   it("file URL: RESTRICTED_URL without file access, passes with it", async () => {

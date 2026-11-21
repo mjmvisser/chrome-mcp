@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addMcpTab,
   ensureAgent,
   handleTabCreated,
   handleTabRemoved,
+  handleTabReplaced,
   isMcpTab,
   tabsContext,
   tabsCreate,
 } from "../src/agentWindow.js";
-import { updateNetRules } from "../src/netRules.js";
+import { redirectIfBlocked, updateNetRules } from "../src/netRules.js";
 
 vi.mock("../src/netRules.js", () => ({
   updateNetRules: vi.fn(() => Promise.resolve()),
   refreshNetRules: vi.fn(),
+  redirectIfBlocked: vi.fn(() => Promise.resolve()),
 }));
 
 interface FakeTab {
@@ -89,6 +92,11 @@ function makeChrome() {
         tabs.push(tab);
         return Promise.resolve(tab);
       }),
+      update: vi.fn((id: number, props: { url?: string }) => {
+        const t = tabs.find((x) => x.id === id);
+        if (t && props.url !== undefined) t.url = props.url;
+        return Promise.resolve(t);
+      }),
       get: vi.fn((id: number) => {
         const t = tabs.find((x) => x.id === id);
         return t ? Promise.resolve(t) : Promise.reject(new Error("No tab"));
@@ -128,6 +136,7 @@ beforeEach(() => {
   chromeMock = makeChrome();
   vi.stubGlobal("chrome", chromeMock);
   vi.mocked(updateNetRules).mockReset().mockResolvedValue(undefined);
+  vi.mocked(redirectIfBlocked).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -189,6 +198,14 @@ describe("ensureAgent", () => {
     expect(chromeMock.windows.create).not.toHaveBeenCalled();
   });
 
+  it("adoption installs the network rules", async () => {
+    windows.set(7, { id: 7, type: "normal" });
+    groups.push({ id: 8, windowId: 7, title: "MCP Agent" });
+    tabs.push({ id: 9, windowId: 7, groupId: 8, active: true });
+    await ensureAgent();
+    expect(updateNetRules).toHaveBeenCalledTimes(1);
+  });
+
   it("adoption rule (unit part of EX-18): does not adopt a user window with the group plus other tabs", async () => {
     windows.set(7, { id: 7, type: "normal" });
     groups.push({ id: 8, windowId: 7, title: "MCP Agent" });
@@ -212,14 +229,34 @@ describe("tabs methods", () => {
     expect(result.tabs[0]?.active).toBe(true);
   });
 
-  it("tabsCreate opens the tab in the agent window and groups it", async () => {
+  it("tabsCreate opens an about:blank tab in the agent window, groups it, then loads the URL", async () => {
     const result = await tabsCreate({ url: "http://localhost/", active: false });
     expect(chromeMock.tabs.create).toHaveBeenCalledWith({
       windowId: result.windowId,
-      url: "http://localhost/",
+      url: "about:blank",
       active: false,
     });
     expect(tabs.find((t) => t.id === result.tab.tabId)?.groupId).toBe(result.groupId);
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(result.tab.tabId, {
+      url: "http://localhost/",
+    });
+    expect(result.tab.url).toBe("http://localhost/");
+  });
+
+  it("tabsCreate loads the URL only after the network rules cover the tab", async () => {
+    await ensureAgent();
+    let finishRules: () => void = () => undefined;
+    vi.mocked(updateNetRules).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRules = resolve;
+      }),
+    );
+    const created = tabsCreate({ url: "http://localhost/" });
+    await vi.waitFor(() => expect(updateNetRules).toHaveBeenCalledTimes(2));
+    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
+    finishRules();
+    await created;
+    expect(chromeMock.tabs.update).toHaveBeenCalledTimes(1);
   });
 
   it("tabsCreate returns only after the network rules cover the new tab", async () => {
@@ -248,6 +285,24 @@ describe("tabs methods", () => {
   });
 
   it("a new agent window is returned only after the network rules cover its tab", async () => {
+    let finishRules: () => void = () => undefined;
+    vi.mocked(updateNetRules).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRules = resolve;
+      }),
+    );
+    let done = false;
+    const ensured = ensureAgent().then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(updateNetRules).toHaveBeenCalledTimes(1));
+    expect(done).toBe(false);
+    finishRules();
+    await ensured;
+    expect(done).toBe(true);
+  });
+
+  it("a new agent window fails when the network rules update fails", async () => {
     vi.mocked(updateNetRules).mockRejectedValueOnce(new Error("rules failed"));
     await expect(ensureAgent()).rejects.toThrow("rules failed");
   });
@@ -318,6 +373,74 @@ describe("MCP tab set", () => {
     session.popupTabIds = [700, 701, 702];
     await Promise.all([handleTabRemoved(700), handleTabRemoved(702)]);
     expect(session.popupTabIds).toEqual([701]);
+  });
+
+  it("a tab that is in the group already still updates the rules and checks its URL", async () => {
+    const { tab, groupId, windowId } = await tabsCreate({});
+    vi.mocked(updateNetRules).mockClear();
+    const child: FakeTab = {
+      id: 510,
+      windowId,
+      groupId,
+      active: false,
+      openerTabId: tab.tabId,
+      url: "http://blocked.test/",
+    };
+    tabs.push(child);
+    await handleTabCreated(child as unknown as chrome.tabs.Tab);
+    expect(chromeMock.tabs.group).toHaveBeenCalledTimes(2);
+    expect(updateNetRules).toHaveBeenCalledTimes(1);
+    expect(redirectIfBlocked).toHaveBeenCalledWith(510, "http://blocked.test/");
+  });
+
+  it("onReplaced: a popup tab id is replaced by the added id and the rules update", async () => {
+    session.popupTabIds = [700, 701];
+    windows.set(2, { id: 2, type: "popup" });
+    tabs.push({ id: 800, windowId: 2, groupId: -1, active: true });
+    await handleTabReplaced(800, 700);
+    expect(session.popupTabIds).toEqual([800, 701]);
+    expect(updateNetRules).toHaveBeenCalled();
+  });
+
+  it("onReplaced: the added tab takes the group of a removed group tab", async () => {
+    const { groupId, windowId } = await tabsCreate({});
+    vi.mocked(updateNetRules).mockClear();
+    tabs.push({ id: 810, windowId, groupId, active: true });
+    await handleTabReplaced(810, 9999);
+    expect(updateNetRules).toHaveBeenCalledTimes(1);
+  });
+
+  it("onReplaced: a removed tab that was not an MCP tab changes nothing", async () => {
+    await ensureAgent();
+    vi.mocked(updateNetRules).mockClear();
+    windows.set(1, { id: 1, type: "normal" });
+    tabs.push({ id: 820, windowId: 1, groupId: -1, active: true });
+    await handleTabReplaced(820, 9998);
+    expect(updateNetRules).not.toHaveBeenCalled();
+    expect(session.popupTabIds).toBeUndefined();
+    expect(tabs.find((t) => t.id === 820)?.groupId).toBe(-1);
+  });
+
+  it("addMcpTab returns only after the rules update finished", async () => {
+    const { groupId, windowId } = await tabsCreate({});
+    tabs.push({ id: 830, windowId, groupId: -1, active: true });
+    vi.mocked(updateNetRules).mockClear();
+    let finishRules: () => void = () => undefined;
+    vi.mocked(updateNetRules).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRules = resolve;
+      }),
+    );
+    let done = false;
+    const added = addMcpTab(830).then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(updateNetRules).toHaveBeenCalledTimes(1));
+    expect(tabs.find((t) => t.id === 830)?.groupId).toBe(groupId);
+    expect(done).toBe(false);
+    finishRules();
+    await added;
+    expect(done).toBe(true);
   });
 
   it("onRemoved removes the id from popupTabIds", async () => {

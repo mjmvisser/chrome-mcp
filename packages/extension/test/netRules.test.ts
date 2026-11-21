@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   handleCommitted,
+  handleNavigationError,
   handleRulesSettingsChange,
   handleTabGroupChanged,
   MAX_PATTERNS,
@@ -62,6 +63,19 @@ describe("network rules", () => {
   it("EX-17: an empty MCP tab set installs no rules", async () => {
     session.groupId = 5;
     await updateNetRules();
+    expect(installed).toEqual([]);
+  });
+
+  it("EX-17: emptying the set removes all rules in one call", async () => {
+    session.groupId = 5;
+    groupTabs = [{ id: 11 }];
+    await updateNetRules();
+    expect(installed).not.toHaveLength(0);
+    const oldIds = installed.map((r) => r.id);
+    groupTabs = [];
+    updateCalls = [];
+    await updateNetRules();
+    expect(updateCalls).toEqual([{ removeRuleIds: oldIds, addRules: [] }]);
     expect(installed).toEqual([]);
   });
 
@@ -196,6 +210,45 @@ describe("onCommitted fallback", () => {
     for (const url of ["about:blank", "file:///tmp/x.html", `${BLOCK_PAGE}?host=blocked.test`]) {
       await handleCommitted({ ...blocked, url });
     }
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("onErrorOccurred (D-052)", () => {
+  const error = {
+    tabId: 11,
+    frameId: 0,
+    url: "http://blocked.test:8080/x",
+    error: "net::ERR_BLOCKED_BY_CLIENT",
+  };
+
+  beforeEach(() => {
+    session.popupTabIds = [11];
+  });
+
+  it("a blocked main-frame load in an MCP tab goes to the block page", async () => {
+    await handleNavigationError(error);
+    expect(tabUpdate).toHaveBeenCalledWith(11, { url: `${BLOCK_PAGE}?host=blocked.test` });
+  });
+
+  it("a tab outside the MCP set does not change", async () => {
+    await handleNavigationError({ ...error, tabId: 99 });
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a subframe does not change the tab", async () => {
+    await handleNavigationError({ ...error, frameId: 3 });
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("another error does not change the tab", async () => {
+    await handleNavigationError({ ...error, error: "net::ERR_CONNECTION_REFUSED" });
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("all mode does not change the tab", async () => {
+    settings = { ...settings, allowlistMode: "all" };
+    await handleNavigationError(error);
     expect(tabUpdate).not.toHaveBeenCalled();
   });
 });

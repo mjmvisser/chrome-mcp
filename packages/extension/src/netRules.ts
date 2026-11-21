@@ -91,6 +91,31 @@ export function handleTabGroupChanged(changeInfo: { groupId?: number }): void {
 }
 
 /**
+ * Send an MCP tab that shows a blocked http(s) URL to the block page (TSD-04 section 5.2).
+ * Does nothing in `all` mode, for an allowed URL, or for a tab outside the MCP set.
+ */
+export async function redirectIfBlocked(tabId: number, url: string): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+  if (url.startsWith(chrome.runtime.getURL(BLOCK_PAGE))) return;
+  const { allowlistMode, allowlist } = await getSettings();
+  if (allowlistMode === "all") return;
+  if (matchesAllowlist(allowlist, url)) return;
+  if (!(await mcpTabIds()).includes(tabId)) return;
+  await sendToBlockPage(tabId, parsed.hostname);
+}
+
+async function sendToBlockPage(tabId: number, host: string): Promise<void> {
+  const page = chrome.runtime.getURL(BLOCK_PAGE);
+  await chrome.tabs.update(tabId, { url: `${page}?host=${encodeURIComponent(host)}` });
+}
+
+/**
  * `chrome.webNavigation.onCommitted`: the fallback of TSD-04 section 5.2. A new popup tab can
  * start loading before its id is in the rules, so this sends it to the block page.
  */
@@ -100,6 +125,20 @@ export async function handleCommitted(details: {
   url: string;
 }): Promise<void> {
   if (details.frameId !== 0) return;
+  await redirectIfBlocked(details.tabId, details.url);
+}
+
+/**
+ * `chrome.webNavigation.onErrorOccurred` (D-052): a main-frame load that a network rule blocked
+ * ends on the block page, so the result is the same as for the `onCommitted` fallback.
+ */
+export async function handleNavigationError(details: {
+  tabId: number;
+  frameId: number;
+  url: string;
+  error: string;
+}): Promise<void> {
+  if (details.frameId !== 0 || details.error !== "net::ERR_BLOCKED_BY_CLIENT") return;
   let parsed: URL;
   try {
     parsed = new URL(details.url);
@@ -107,13 +146,8 @@ export async function handleCommitted(details: {
     return;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
-  if (details.url.startsWith(chrome.runtime.getURL(BLOCK_PAGE))) return;
-  const { allowlistMode, allowlist } = await getSettings();
+  const { allowlistMode } = await getSettings();
   if (allowlistMode === "all") return;
-  if (matchesAllowlist(allowlist, details.url)) return;
   if (!(await mcpTabIds()).includes(details.tabId)) return;
-  const page = chrome.runtime.getURL(BLOCK_PAGE);
-  await chrome.tabs.update(details.tabId, {
-    url: `${page}?host=${encodeURIComponent(parsed.hostname)}`,
-  });
+  await sendToBlockPage(details.tabId, parsed.hostname);
 }

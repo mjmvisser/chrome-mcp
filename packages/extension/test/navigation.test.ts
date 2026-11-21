@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tabsNavigate } from "../src/navigation.js";
 
+// `addMcpTab` awaits the network rules. netRules.test.ts covers them.
+vi.mock("../src/netRules.js", () => ({
+  updateNetRules: vi.fn(() => Promise.resolve()),
+  refreshNetRules: vi.fn(),
+  redirectIfBlocked: vi.fn(() => Promise.resolve()),
+}));
+
 const EXT = "chrome-extension://abcdef/";
 const GROUP = 50;
 

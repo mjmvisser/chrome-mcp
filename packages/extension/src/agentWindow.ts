@@ -1,5 +1,5 @@
 import type { McpTab } from "@local-browser-mcp/shared";
-import { refreshNetRules, updateNetRules } from "./netRules.js";
+import { redirectIfBlocked, refreshNetRules, updateNetRules } from "./netRules.js";
 
 export const GROUP_TITLE = "MCP Agent";
 
@@ -39,7 +39,10 @@ export async function findAgent(): Promise<AgentIds | null> {
     const tabs = await chrome.tabs.query({ windowId: group.windowId });
     // A window with other tabs belongs to the user: never adopt it (EX-18).
     if (tabs.length > 0 && tabs.every((tab) => tab.groupId === group.id)) {
-      return remember({ windowId: group.windowId, groupId: group.id });
+      const ids = await remember({ windowId: group.windowId, groupId: group.id });
+      // After an extension reload the session rules are empty: cover the adopted tabs now.
+      await updateNetRules();
+      return ids;
     }
   }
   return null;
@@ -123,25 +126,27 @@ export async function listGroupTabs(ids: AgentIds): Promise<McpTab[]> {
   return tabs.filter((tab) => tab.id !== undefined).map(toMcpTab);
 }
 
-/** Update the network rules after every change to the MCP tab set (TSD-04 section 6.3). */
-function onMcpSetChanged(): void {
-  refreshNetRules();
-}
-
-/** Group the tab in a normal window, or store its id for a popup window (TSD-04 section 5.2). */
+/**
+ * Group the tab in a normal window, or store its id for a popup window (TSD-04 section 5.2).
+ * Returns after the network rules cover the tab, also when the tab was in the set already.
+ * Then it checks the URL the tab shows, because its first commit can come before it joins.
+ */
 async function addToMcpSet(tab: chrome.tabs.Tab): Promise<void> {
   if (tab.id === undefined) return;
+  const tabId = tab.id;
   const { groupId } = await chrome.storage.session.get("groupId");
   const window = await chrome.windows.get(tab.windowId);
   if (window.type === "normal") {
-    if (groupId === undefined || tab.groupId === groupId) return;
-    await chrome.tabs.group({ tabIds: [tab.id], groupId: groupId as number });
+    if (groupId === undefined) return;
+    if (tab.groupId !== groupId)
+      await chrome.tabs.group({ tabIds: [tabId], groupId: groupId as number });
   } else {
-    const tabId = tab.id;
-    const added = await changePopupTabIds((ids) => (ids.includes(tabId) ? ids : [...ids, tabId]));
-    if (!added) return;
+    await changePopupTabIds((ids) => (ids.includes(tabId) ? ids : [...ids, tabId]));
   }
-  onMcpSetChanged();
+  await updateNetRules();
+  const current = await chrome.tabs.get(tabId).catch(() => undefined);
+  const url = current?.url ?? current?.pendingUrl;
+  if (url) await redirectIfBlocked(tabId, url);
 }
 
 /** `chrome.tabs.onCreated`: the opener rule of TSD-04 section 5.2. */
@@ -156,10 +161,31 @@ export async function addMcpTab(tabId: number): Promise<void> {
   await addToMcpSet(await chrome.tabs.get(tabId));
 }
 
+/**
+ * `chrome.tabs.onReplaced` (prerender swap): the added tab takes the place of the removed tab.
+ * Does nothing when the removed tab was not an MCP tab.
+ */
+export async function handleTabReplaced(addedTabId: number, removedTabId: number): Promise<void> {
+  if ((await popupTabIds()).includes(removedTabId)) {
+    await changePopupTabIds((ids) => [
+      ...new Set(ids.map((id) => (id === removedTabId ? addedTabId : id))),
+    ]);
+    await addMcpTab(addedTabId);
+    return;
+  }
+  const added = await chrome.tabs.get(addedTabId).catch(() => undefined);
+  if (!added) return;
+  // The removed tab is gone, so its group is unknown: the added tab can inherit the group.
+  const { groupId } = await chrome.storage.session.get("groupId");
+  if ((await isMcpTab(removedTabId)) || (groupId !== undefined && added.groupId === groupId)) {
+    await addToMcpSet(added);
+  }
+}
+
 /** `chrome.tabs.onRemoved`: drop the id from `popupTabIds`. */
 export async function handleTabRemoved(tabId: number): Promise<void> {
   const removed = await changePopupTabIds((ids) => ids.filter((id) => id !== tabId));
-  if (removed) onMcpSetChanged();
+  if (removed) refreshNetRules();
 }
 
 export async function tabsContext(createIfEmpty: boolean): Promise<{
@@ -182,13 +208,16 @@ export async function tabsCreate(params: {
   tab: McpTab;
 }> {
   const ids = await ensureAgent();
+  const url = params.url ?? "about:blank";
+  // Load the URL only after the rules cover the tab (TSD-04 section 6.3).
   const tab = await chrome.tabs.create({
     windowId: ids.windowId,
-    url: params.url ?? "about:blank",
+    url: "about:blank",
     active: params.active ?? true,
   });
-  await chrome.tabs.group({ tabIds: [tab.id as number], groupId: ids.groupId });
-  // Await the rules, so the new tab is covered before the agent can use it.
+  const tabId = tab.id as number;
+  await chrome.tabs.group({ tabIds: [tabId], groupId: ids.groupId });
   await updateNetRules();
-  return { ...ids, tab: toMcpTab(tab) };
+  if (url !== "about:blank") await chrome.tabs.update(tabId, { url });
+  return { ...ids, tab: { ...toMcpTab(tab), url } };
 }

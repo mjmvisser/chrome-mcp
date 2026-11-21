@@ -16,16 +16,70 @@ async function openMcpTab(harness: Harness, url: string): Promise<{ tabId: numbe
   return { tabId, page: found as Page };
 }
 
-/** Wait until the block rule lists `tabId`. The rules update after the tab is created. */
-async function waitForRules(harness: Harness, tabId: number): Promise<void> {
+/** Read the session rules once: the block rule must list `tabId` when `tabs_create_mcp` returns. */
+async function expectRulesCover(harness: Harness, tabId: number): Promise<void> {
+  const covered = await harness.worker.evaluate(
+    async (id) =>
+      (await chrome.declarativeNetRequest.getSessionRules()).some(
+        (r) => r.action.type === "block" && (r.condition.tabIds ?? []).includes(id),
+      ),
+    tabId,
+  );
+  expect(covered).toBe(true);
+}
+
+/** Record main-frame errors and commits in the worker, before the page under test loads. */
+async function recordNavigation(harness: Harness): Promise<void> {
+  await harness.worker.evaluate(() => {
+    const record = globalThis as unknown as {
+      navErrors: { tabId: number; url: string; error: string }[];
+      navCommits: { tabId: number; url: string }[];
+    };
+    record.navErrors = [];
+    record.navCommits = [];
+    chrome.webNavigation.onErrorOccurred.addListener((d) => {
+      if (d.frameId === 0) record.navErrors.push({ tabId: d.tabId, url: d.url, error: d.error });
+    });
+    chrome.webNavigation.onCommitted.addListener((d) => {
+      if (d.frameId === 0) record.navCommits.push({ tabId: d.tabId, url: d.url });
+    });
+  });
+}
+
+function navigationRecord(harness: Harness): Promise<{
+  errors: { tabId: number; url: string; error: string }[];
+  commits: { tabId: number; url: string }[];
+}> {
+  return harness.worker.evaluate(() => {
+    const record = globalThis as unknown as {
+      navErrors: { tabId: number; url: string; error: string }[];
+      navCommits: { tabId: number; url: string }[];
+    };
+    return { errors: record.navErrors, commits: record.navCommits };
+  });
+}
+
+/** Add `host` to the allowlist, as the popup does. */
+async function approveHost(harness: Harness, host: string): Promise<void> {
+  await harness.worker.evaluate(async (approved) => {
+    const stored = await chrome.storage.local.get("settings");
+    const settings = stored["settings"] as { allowlist?: string[] };
+    await chrome.storage.local.set({
+      settings: {
+        ...settings,
+        allowlist: [...(settings.allowlist ?? ["localhost", "127.0.0.1"]), approved],
+      },
+    });
+  }, host);
+  const pattern = host.replaceAll(".", "\\.");
   await expect
     .poll(() =>
       harness.worker.evaluate(
-        async (id) =>
+        async (p) =>
           (await chrome.declarativeNetRequest.getSessionRules()).some((r) =>
-            (r.condition.tabIds ?? []).includes(id),
+            (r.condition.regexFilter ?? "").includes(p),
           ),
-        tabId,
+        pattern,
       ),
     )
     .toBe(true);
@@ -52,7 +106,7 @@ test("EX-11: a popup opened by an MCP tab is an MCP tab", async ({ harness }) =>
 
 test("EX-11: a popup that starts on a blocked host ends on the block page", async ({ harness }) => {
   const { page } = await openMcpTab(harness, harness.fixtureUrl("window-open-blocked.html"));
-  const blockPage = (): Promise<{ popup: boolean } | undefined> =>
+  const blockPage = (): Promise<{ popup: boolean; tabId: number } | undefined> =>
     harness.worker.evaluate(async () => {
       const prefix = chrome.runtime.getURL("blocked.html?host=blocked.test");
       const tabs = await chrome.tabs.query({});
@@ -60,10 +114,49 @@ test("EX-11: a popup that starts on a blocked host ends on the block page", asyn
       if (!tab) return undefined;
       const stored = await chrome.storage.session.get("popupTabIds");
       const ids = (stored["popupTabIds"] as number[] | undefined) ?? [];
-      return { popup: ids.includes(tab.id as number) };
+      return { popup: ids.includes(tab.id as number), tabId: tab.id as number };
     });
   await page.click("#open");
   await expect.poll(blockPage, { timeout: 1000 }).toMatchObject({ popup: true });
+  const popupTabId = (await blockPage())?.tabId as number;
+
+  // A gated call on the block page fails with the host, also after the user approves it (D-050).
+  const call = (): Promise<{ isError: boolean; text: string }> =>
+    harness.callTool("resize_window", { tabId: popupTabId, width: 800, height: 600 });
+  const before = await call();
+  expect(before.isError).toBe(true);
+  expect(before.text).toContain("DOMAIN_NOT_ALLOWED");
+  expect(before.text).toContain("blocked.test");
+  await approveHost(harness, "blocked.test");
+  const after = await call();
+  expect(after.isError).toBe(true);
+  expect(after.text).toContain("DOMAIN_NOT_ALLOWED");
+  expect(after.text).toContain("blocked.test");
+});
+
+test("tabs_create_mcp on a redirect to a blocked host never loads the blocked page", async ({
+  harness,
+}) => {
+  await recordNavigation(harness);
+  const blockedUrl = harness.fixtureUrl("page2.html", "blocked.test");
+  const url = harness.fixtureUrl(`redirect?to=${encodeURIComponent(blockedUrl)}`);
+  const result = await harness.callTool("tabs_create_mcp", { url });
+  expect(result.isError, result.text).toBe(false);
+  const tabId = Number(/Created tabId (\d+)/.exec(result.text)?.[1]);
+  await expectRulesCover(harness, tabId);
+  await expect
+    .poll(async () => (await navigationRecord(harness)).errors.map((e) => e.tabId))
+    .toContain(tabId);
+  const record = await navigationRecord(harness);
+  expect(record.errors.find((e) => e.tabId === tabId)).toMatchObject({
+    url: blockedUrl,
+    error: "net::ERR_BLOCKED_BY_CLIENT",
+  });
+  expect(record.commits.filter((c) => c.url.startsWith("http://blocked.test"))).toEqual([]);
+  // D-052: the tab ends on the block page.
+  await expect
+    .poll(() => harness.worker.evaluate((id) => chrome.tabs.get(id).then((t) => t.url), tabId))
+    .toContain("blocked.html?host=blocked.test");
 });
 
 test("EX-20: an allowed page still loads a cross-origin iframe from a blocked host", async ({
@@ -71,7 +164,7 @@ test("EX-20: an allowed page still loads a cross-origin iframe from a blocked ho
 }) => {
   const { tabId, page } = await openMcpTab(harness, harness.fixtureUrl("iframe-blocked.html"));
   // The rules cover the tab now. A reload loads the page and the iframe under the rules.
-  await waitForRules(harness, tabId);
+  await expectRulesCover(harness, tabId);
   await page.reload();
   const frameUrl = harness.fixtureUrl("index.html", "blocked.test");
   await expect.poll(() => page.frames().some((f) => f.url() === frameUrl)).toBe(true);
@@ -84,39 +177,31 @@ test("a main-frame load of a blocked host in an MCP tab is blocked, an allowed h
 }) => {
   const indexUrl = harness.fixtureUrl("index.html");
   const { tabId, page } = await openMcpTab(harness, indexUrl);
-  await waitForRules(harness, tabId);
+  await expectRulesCover(harness, tabId);
+  await recordNavigation(harness);
   const navigate = (url: string): Promise<unknown> =>
     harness.worker.evaluate((args) => chrome.tabs.update(args.tabId, { url: args.url }), {
       tabId,
       url,
     });
 
-  await navigate(harness.fixtureUrl("page2.html", "blocked.test"));
-  await expect.poll(() => page.url()).not.toBe(indexUrl);
+  const blockedUrl = harness.fixtureUrl("page2.html", "blocked.test");
+  await navigate(blockedUrl);
+  // The network rule blocked the load: the worker saw the error for this tab.
+  await expect
+    .poll(async () => (await navigationRecord(harness)).errors)
+    .toContainEqual({ tabId, url: blockedUrl, error: "net::ERR_BLOCKED_BY_CLIENT" });
+  // D-052: the tab ends on the block page, which settles before the page is read.
+  await expect
+    .poll(() => harness.worker.evaluate((id) => chrome.tabs.get(id).then((t) => t.url), tabId))
+    .toContain("blocked.html?host=blocked.test");
+  await expect.poll(() => page.url()).toContain("blocked.html?host=blocked.test");
   expect(await page.title()).not.toBe("Fixture Page 2");
   expect(await page.locator("h1").allTextContents()).not.toContain("Fixture Page 2");
 
   // Approve the host: the settings change replaces the rules, then the load works.
-  await harness.worker.evaluate(async () => {
-    const stored = await chrome.storage.local.get("settings");
-    const settings = stored["settings"] as { allowlist?: string[] };
-    await chrome.storage.local.set({
-      settings: {
-        ...settings,
-        allowlist: [...(settings.allowlist ?? ["localhost", "127.0.0.1"]), "allowed.test"],
-      },
-    });
-  });
-  await expect
-    .poll(() =>
-      harness.worker.evaluate(async () =>
-        (await chrome.declarativeNetRequest.getSessionRules()).some((r) =>
-          (r.condition.regexFilter ?? "").includes("allowed\\.test"),
-        ),
-      ),
-    )
-    .toBe(true);
+  await approveHost(harness, "allowed.test");
   const allowedUrl = harness.fixtureUrl("page2.html", "allowed.test");
   await navigate(allowedUrl);
-  await expect.poll(() => page.url()).toBe(allowedUrl);
+  await expect.poll(() => page.title()).toBe("Fixture Page 2");
 });

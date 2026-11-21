@@ -4,7 +4,12 @@ import {
   TabsNavigateParamsSchema,
   WindowResizeParamsSchema,
 } from "@local-browser-mcp/shared";
-import { handleTabCreated, handleTabRemoved, tabsContext } from "./agentWindow.js";
+import {
+  handleTabCreated,
+  handleTabRemoved,
+  handleTabReplaced,
+  tabsContext,
+} from "./agentWindow.js";
 import {
   connectUnlessReplaced,
   handleAlarm,
@@ -16,6 +21,7 @@ import {
 import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
+  handleNavigationError,
   handleRulesSettingsChange,
   handleTabGroupChanged,
   refreshNetRules,
@@ -50,11 +56,17 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   void handleTabRemoved(tabId);
 });
 
+chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+  void handleTabReplaced(addedTabId, removedTabId);
+});
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
   handleTabGroupChanged(changeInfo);
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
   void handleCommitted(details);
+});
+chrome.webNavigation.onErrorOccurred.addListener((details) => {
+  void handleNavigationError(details);
 });
 
 registerMethod("tabs.context", {
