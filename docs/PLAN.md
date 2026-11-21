@@ -108,7 +108,7 @@ Checks:
 
 - [x] All tests listed in B-047 pass.
 - [x] `read_page` on the long-list fixture (5000 items) returns in under 1 s and is truncated with a marker.
-- [ ] **Manual (user):** `read_page` and `form_input` on the sign-in form of a real React site the user picks (after approving its domain).
+- [x] **Manual (user):** `read_page` and `form_input` on the sign-in form of a real React site the user picks (after approving its domain).
 
 ### M5: CDP input, capture, JavaScript, dialogs
 
