@@ -278,7 +278,7 @@ Playwright needs Chromium and system libraries in the image. The Dockerfile inst
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| macOS stops painting the agent window when other windows cover it | Blank or old screenshots | Spike B-038 in M3. Fallback: CDP `Page.captureScreenshot` for the agent window. |
+| macOS stops painting the agent window when other windows cover it | Blank or old screenshots | Spike B-038 found current captures while the window was covered or on another Space (D-053). The M5 manual check repeats it. |
 | CDP mouse events do not start HTML5 drag-and-drop | `left_click_drag` fails on DnD widgets | Drag interception (TSD-06 section 4). E2E test on a DnD fixture. |
 | Extensions in headless Chromium behave differently from headed Chrome | E2E passes, real use fails | Run E2E with Playwright's full Chromium. Do the manual macOS checklist for each milestone. |
 | Claude's image limits change | Silent downscaling, clicks miss | Limits are named constants in `shared/imageScale.ts`. M5 re-checks them against the vision documentation. |

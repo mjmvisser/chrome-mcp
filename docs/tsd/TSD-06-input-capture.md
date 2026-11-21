@@ -135,7 +135,7 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 
 The bridge method also accepts `maxEdge` instead of `tier`. The GIF recorder uses `maxEdge: 1280` for smaller frames. Frames are not used for coordinates.
 
-**Covered agent window.** If the agent window is behind other windows, macOS can stop painting it. Spike B-038 (M3) tests this on real Chrome. If captures are blank or old, step 5 changes to CDP `Page.captureScreenshot { format, quality, fromSurface: true }` for the agent window, and the throttle in 5.3 no longer applies. The rest of the pipeline stays the same.
+**Covered agent window.** Spike B-038 checked Chrome 158 on macOS 26.4: `captureVisibleTab` gives a current image while other windows cover the agent window completely, and while the window is on another Space (D-053). A minimized window still returns `WINDOW_MINIMIZED` (step 3).
 
 ### 5.2 `capture.zoom`
 

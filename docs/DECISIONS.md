@@ -59,6 +59,7 @@ Rules:
 | D-050 | 2026-11-21 | `navigate` checks the target URL, or the committed URL for history keywords | Accepted |
 | D-051 | 2026-11-21 | Queued gated calls have a deadline | Accepted |
 | D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted |
+| D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Accepted |
 
 ---
 
@@ -427,3 +428,9 @@ Rules:
 - **Decision:** In `allowlist` mode, a main-frame `webNavigation.onErrorOccurred` with `net::ERR_BLOCKED_BY_CLIENT` in an MCP tab sends the tab to `blocked.html?host=<host>`, the same page as the `onCommitted` fallback (D-032).
 - **Alternatives:** Keep Chrome's error page when the network rule blocks the load.
 - **Reason:** A popup that opens a blocked host is caught either by the network rule (Chrome's error page) or by the `onCommitted` fallback (`blocked.html`), depending on which runs first. One result page tells the user the same thing each time: which host to approve in the popup. Gated calls return `DOMAIN_NOT_ALLOWED` in both cases.
+
+## D-053: Screenshots keep `captureVisibleTab` for a covered agent window
+
+- **Decision:** `capture.screenshot` uses `chrome.tabs.captureVisibleTab` for the agent window in all cases (TSD-06 section 5.1). The CDP fallback `Page.captureScreenshot` is not built.
+- **Alternatives:** CDP `Page.captureScreenshot { fromSurface: true }` for the agent window.
+- **Reason:** Spike B-038, run by the product owner on 2026-11-21 on Chrome 158.0.8127.37 (arm64) and macOS 26.4.1 (25E253). The agent window showed a clock with seconds. `captureVisibleTab` gave a current image while VS Code covered the window completely, and while the window was on another Space. No call returned an error. A minimized window was not tested: TSD-06 step 3 returns `WINDOW_MINIMIZED` for it.

@@ -97,7 +97,7 @@ Checks:
 
 - [ ] All tests listed in B-037 pass.
 - [ ] `npm run test:e2e` runs in the container with no display attached (directly or under `xvfb-run`).
-- [ ] B-038 result is recorded in DECISIONS.md.
+- [x] B-038 result is recorded in DECISIONS.md.
 - [ ] **Manual (user):** with the default allowlist, ask Claude to open example.com. The call fails with `DOMAIN_NOT_ALLOWED`. Approve example.com in the popup, and the next call works.
 
 ### M4: DOM tools
