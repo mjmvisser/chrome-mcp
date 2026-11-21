@@ -112,11 +112,13 @@ export async function tabsNavigate(
     // B-062 (M6) implements it.
     throw new GateError("INTERNAL", "not implemented");
   }
-  const isKeyword = KEYWORDS.has(params.url);
-  const isHistory = params.url === "back" || params.url === "forward";
-  const target = isKeyword ? params.url : await checkTargetUrl(params.url);
+  // Keywords ignore case and surrounding spaces, so `Back` is not read as the host `back`.
+  const keyword = params.url.trim().toLowerCase();
+  const isKeyword = KEYWORDS.has(keyword);
+  const isHistory = keyword === "back" || keyword === "forward";
+  const target = isKeyword ? keyword : await checkTargetUrl(params.url);
   let tabId = params.tabId;
-  if (params.url === "reload") {
+  if (keyword === "reload") {
     const tab = await currentTab(tabId);
     await checkUrl(tab.url || tab.pendingUrl || "");
   }

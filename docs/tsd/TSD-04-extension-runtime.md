@@ -213,6 +213,8 @@ detach(tabId), detachAll()
 
 ## 10. Navigation
 
+The extension trims `url` and compares it in lowercase with the keywords `back`, `forward`, and `reload` (D-055). Any other value is a URL.
+
 | `url` | Chrome call |
 |---|---|
 | URL | `chrome.tabs.update(tabId, { url })` |

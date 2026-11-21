@@ -311,6 +311,16 @@ describe("tabs.navigate", () => {
     expect(chromeMock.tabs.update).not.toHaveBeenCalled();
   });
 
+  it("keywords ignore case and surrounding spaces", async () => {
+    await tabsNavigate(params({ url: "Back" }));
+    await tabsNavigate(params({ url: " FORWARD " }));
+    await tabsNavigate(params({ url: "Reload" }));
+    expect(chromeMock.tabs.goBack).toHaveBeenCalledWith(1);
+    expect(chromeMock.tabs.goForward).toHaveBeenCalledWith(1);
+    expect(chromeMock.tabs.reload).toHaveBeenCalledWith(1);
+    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
+  });
+
   it("back with no history fails with INVALID_ARGUMENT and removes the listeners", async () => {
     chromeMock.tabs.goBack.mockRejectedValueOnce(new Error("Cannot find a previous page"));
     chromeMock.scripting.executeScript.mockResolvedValueOnce([{ result: false }]);

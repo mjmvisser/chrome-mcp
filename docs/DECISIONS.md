@@ -61,6 +61,7 @@ Rules:
 | D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted |
 | D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Accepted |
 | D-054 | 2026-11-21 | Project name `local-chrome-mcp`, extension name "Agent Bridge" | Accepted |
+| D-055 | 2026-11-21 | `navigate` keywords ignore case and surrounding spaces | Accepted |
 
 ---
 
@@ -446,3 +447,9 @@ Rules:
   - "Remote Agent": "remote" suggests network access, the extension is not the agent, and Firefox uses the name for its CDP and WebDriver BiDi implementation.
   - "Local Chrome MCP" and "MCP Access" for the extension.
 - **Reason:** The product owner chose the names on 2026-11-21. The project name says the tool is local, for Chrome, and an MCP server. The extension name says what the extension does: it connects an agent to the browser. The identifier rename waits for B-049 so that the M3 branch does not change the protocol or the token location. The extension is private and is not published to the Chrome Web Store.
+
+## D-055: `navigate` keywords ignore case and surrounding spaces
+
+- **Decision:** The extension trims the `url` of `tabs.navigate` and compares it in lowercase with `back`, `forward`, and `reload`. `Back` and ` reload ` are keywords. Any other value goes to the URL rules (D-044).
+- **Alternatives:** Keep the exact match and say "lowercase" in the tool description; keep the exact match and fail a case or space variant with `INVALID_ARGUMENT` that names the keyword.
+- **Reason:** The product owner chose it on 2026-11-21. With the exact match, `Back` became `https://back/` and failed with `DOMAIN_NOT_ALLOWED`, which does not tell the agent what is wrong. Hostnames are case-insensitive, and a single-label host named `back`, `forward`, or `reload` is not a real target, so no URL is lost.

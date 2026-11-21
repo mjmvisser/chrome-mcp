@@ -232,6 +232,7 @@ Output: `Set [ref_3] textbox "Email" = "a@b.test"`. Errors: `INVALID_ARGUMENT` f
 - A URL without a scheme gets `https://`, except `localhost`, `127.0.0.1`, and `*.localhost`, which get `http://`.
 - Allowed schemes: `http`, `https`, `about:blank`, and `file` if the extension has file access. `file` URLs have no host, so they pass the allowlist like `about:blank`. Other schemes (`javascript:`, `data:`, `blob:`, `chrome:`) fail with `INVALID_ARGUMENT`.
 - An empty `url` fails schema validation (D-045). `tabs_create_mcp` uses the same URL rules (D-044).
+- The keywords `back`, `forward`, and `reload` ignore case and surrounding spaces (D-055).
 - `back` or `forward` with no history entry fails with `INVALID_ARGUMENT`.
 - If Chrome replaces the tab (prerender), the output gives the new `tabId`.
 - The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`.
