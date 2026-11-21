@@ -1,0 +1,131 @@
+import { matchesAllowlist, normalizeUrl, type ErrorCode } from "@local-browser-mcp/shared";
+import { isMcpTab, tabsCreate } from "./agentWindow.js";
+import { getSettings } from "./settings.js";
+
+/** A gate failure. `connection.ts` reads `code` and sends it as the error code. */
+export class GateError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "GateError";
+  }
+}
+
+const RESTRICTED_PREFIXES = [
+  "chrome://",
+  "chrome-untrusted://",
+  "chrome-error://",
+  "devtools://",
+  "edge://",
+  "view-source:",
+  "chrome-extension://",
+];
+
+/** TSD-04 section 6.1. `fileAccess` is the result of `chrome.extension.isAllowedFileSchemeAccess()`. */
+export function isRestrictedUrl(url: string, fileAccess: boolean): boolean {
+  const lower = url.trim().toLowerCase();
+  if (RESTRICTED_PREFIXES.some((prefix) => lower.startsWith(prefix))) return true;
+  if (lower.startsWith("file:")) return !fileAccess;
+  if (lower.startsWith("about:")) return lower !== "about:blank";
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  return (
+    parsed.hostname === "chromewebstore.google.com" ||
+    (parsed.hostname === "chrome.google.com" && parsed.pathname.startsWith("/webstore"))
+  );
+}
+
+/** The host of `blocked.html?host=<host>` when `url` is the extension's own block page. */
+function blockedHost(url: string): string | undefined {
+  const page = chrome.runtime.getURL("blocked.html");
+  if (url !== page && !url.startsWith(`${page}?`) && !url.startsWith(`${page}#`)) return undefined;
+  try {
+    return new URL(url).searchParams.get("host") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Step 3 of TSD-04 section 6. */
+async function checkRestricted(url: string): Promise<void> {
+  const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
+  if (isRestrictedUrl(url, fileAccess)) {
+    throw new GateError("RESTRICTED_URL", `The URL ${url || "(none)"} is a restricted page.`);
+  }
+}
+
+/** Step 4 of TSD-04 section 6. Skipped in `all` mode. `about:blank` and allowed `file:` URLs pass. */
+async function checkAllowlist(url: string): Promise<void> {
+  const { allowlistMode, allowlist } = await getSettings();
+  if (allowlistMode === "all") return;
+  const lower = url.trim().toLowerCase();
+  if (lower === "about:blank" || lower.startsWith("file:")) return;
+  const blocked = blockedHost(url);
+  if (blocked !== undefined) {
+    // The user can approve the host after the block. Then the tab can leave the block page.
+    if (
+      blocked !== "" &&
+      matchesAllowlist(allowlist, new URL(`//${blocked}/`, "http://localhost/").href)
+    )
+      return;
+    throw new GateError("DOMAIN_NOT_ALLOWED", `The host ${blocked || "(unknown)"} is not allowed.`);
+  }
+  if (matchesAllowlist(allowlist, url)) return;
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    // No host to name.
+  }
+  throw new GateError(
+    "DOMAIN_NOT_ALLOWED",
+    host ? `The host ${host} is not allowed.` : `The URL ${url || "(none)"} is not allowed.`,
+  );
+}
+
+/** Steps 1-4 of TSD-04 section 6 for a gated method with a `tabId`. */
+export async function gateTab(tabId: number): Promise<void> {
+  let tab: chrome.tabs.Tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    throw new GateError("TAB_NOT_FOUND", `Tab ${tabId} does not exist.`);
+  }
+  const { allowAnyTab } = await getSettings();
+  if (!allowAnyTab && !(await isMcpTab(tabId))) {
+    throw new GateError("TAB_NOT_IN_GROUP", `Tab ${tabId} is not in the MCP group.`);
+  }
+  const url = tab.url || tab.pendingUrl || "";
+  // The block page is a chrome-extension:// URL: check it before the restricted list.
+  if (blockedHost(url) === undefined) await checkRestricted(url);
+  await checkAllowlist(url);
+  // B-059 (M5) adds step 6 here (DIALOG_OPEN). B-050 (M5) adds step 7 (debugger attach).
+}
+
+/**
+ * Step 5 of TSD-04 section 6 for a target URL (`tabs.create`, and `navigate` in B-033).
+ * Returns the normalized URL.
+ */
+export async function checkTargetUrl(url: string): Promise<string> {
+  const normalized = normalizeUrl(url);
+  if (!normalized.ok) throw new GateError("INVALID_ARGUMENT", normalized.message);
+  await checkRestricted(normalized.url);
+  await checkAllowlist(normalized.url);
+  return normalized.url;
+}
+
+/** `tabs.create`: check the target URL, then open the tab with the normalized URL. */
+export async function tabsCreateChecked(params: {
+  url?: string | undefined;
+  active?: boolean | undefined;
+}): Promise<Awaited<ReturnType<typeof tabsCreate>>> {
+  const url = await checkTargetUrl(params.url ?? "about:blank");
+  return tabsCreate({ ...params, url });
+}

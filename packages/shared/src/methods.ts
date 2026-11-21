@@ -41,7 +41,7 @@ export const TabsContextResultSchema = z.object({
 export type TabsContextResult = z.infer<typeof TabsContextResultSchema>;
 
 export const TabsCreateParamsSchema = z.object({
-  url: z.string().optional(),
+  url: z.string().min(1).optional(),
   active: z.boolean().optional(),
 });
 export type TabsCreateParams = z.infer<typeof TabsCreateParamsSchema>;

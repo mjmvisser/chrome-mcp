@@ -95,7 +95,7 @@ export const toolDefinitions = {
       "Returns the new tabId.",
     needsBridge: "always",
     inputSchema: z.object({
-      url: z.string().default("about:blank"),
+      url: z.string().min(1).default("about:blank"),
       active: z.boolean().default(true),
     }),
   },
@@ -248,7 +248,7 @@ export const toolDefinitions = {
     needsBridge: "always",
     inputSchema: z.object({
       tabId,
-      url: z.string().describe('A URL, or "back", "forward", "reload".'),
+      url: z.string().min(1).describe('A URL, or "back", "forward", "reload".'),
       waitUntil: z.enum(["domcontentloaded", "load", "networkidle"]).default("load"),
       timeoutMs: z.number().int().min(1000).max(120000).default(30000),
     }),

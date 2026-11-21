@@ -157,6 +157,7 @@ export async function tabsContext(createIfEmpty: boolean): Promise<{
   return { ...ids, tabs: await listGroupTabs(ids) };
 }
 
+/** The caller checks `url` first (`tabsCreateChecked` in permissions.ts). */
 export async function tabsCreate(params: {
   url?: string | undefined;
   active?: boolean | undefined;
@@ -165,7 +166,6 @@ export async function tabsCreate(params: {
   windowId: number;
   tab: McpTab;
 }> {
-  // B-032 (M3) adds the allowlist check on `url` before this point.
   const ids = await ensureAgent();
   const tab = await chrome.tabs.create({
     windowId: ids.windowId,

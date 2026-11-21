@@ -1,5 +1,5 @@
 import { TabsContextParamsSchema, TabsCreateParamsSchema } from "@local-browser-mcp/shared";
-import { handleTabCreated, handleTabRemoved, tabsContext, tabsCreate } from "./agentWindow.js";
+import { handleTabCreated, handleTabRemoved, tabsContext } from "./agentWindow.js";
 import {
   connectUnlessReplaced,
   handleAlarm,
@@ -8,6 +8,7 @@ import {
   reconnectNow,
   setRequestHandler,
 } from "./connection.js";
+import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
@@ -40,11 +41,11 @@ registerMethod("tabs.context", {
   params: TabsContextParamsSchema,
   handler: (p) => tabsContext(p.createIfEmpty),
 });
-// B-032 (M3) gates `tabs.create` with the allowlist on `url`.
+// `tabs.create` has no `tabId`. It checks the target URL instead (TSD-04 section 6, step 5).
 registerMethod("tabs.create", {
   gated: false,
   params: TabsCreateParamsSchema,
-  handler: (p) => tabsCreate(p),
+  handler: (p) => tabsCreateChecked(p),
 });
 
 setRequestHandler(route);

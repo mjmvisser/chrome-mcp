@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { gateTab } from "../src/permissions.js";
 import { registerMethod, resetRouterForTests, route, RouterError } from "../src/router.js";
+
+vi.mock("../src/permissions.js", () => ({ gateTab: vi.fn(() => Promise.resolve()) }));
 
 const tabParams = z.object({ tabId: z.number() });
 const callParams = z.object({ tabId: z.number(), label: z.string() });
@@ -16,6 +19,7 @@ describe("router", () => {
   let log: string[];
   let gates: Map<string, Gate>;
   beforeEach(() => {
+    vi.mocked(gateTab).mockClear();
     resetRouterForTests();
     log = [];
     gates = new Map();
@@ -130,5 +134,22 @@ describe("router", () => {
     expect(err.rpcCode).toBe(-32602);
     expect(err.message).toContain("tabId");
     expect(err.message).toContain("expected number");
+  });
+
+  it("runs the gate for a gated method with a tabId, before the handler", async () => {
+    vi.mocked(gateTab).mockRejectedValueOnce(new Error("blocked"));
+    register("g", true);
+    await expect(route("g", { tabId: 5, label: "a" })).rejects.toThrow("blocked");
+    expect(gateTab).toHaveBeenCalledWith(5);
+    expect(log).toEqual([]);
+  });
+
+  it("skips the gate for an ungated method", async () => {
+    register("u", false);
+    const call = route("u", { tabId: 5, label: "a" });
+    await tick();
+    gates.get("a")?.resolve();
+    await call;
+    expect(gateTab).not.toHaveBeenCalled();
   });
 });

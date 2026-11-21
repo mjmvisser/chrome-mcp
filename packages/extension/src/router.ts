@@ -1,5 +1,6 @@
 import { JSONRPC_ERRORS, type ErrorCode } from "@local-browser-mcp/shared";
 import type { ZodType } from "zod";
+import { gateTab } from "./permissions.js";
 
 /** An error with an explicit JSON-RPC number. `connection.ts` maps it to a Failure. */
 export class RouterError extends Error {
@@ -39,7 +40,8 @@ function tabIdOf(params: unknown): number | undefined {
 }
 
 async function run(def: MethodDef, params: unknown): Promise<unknown> {
-  // B-032 (M3): the permission gate runs here, before the handler (TSD-04 section 6).
+  const tabId = tabIdOf(params);
+  if (def.gated && tabId !== undefined) await gateTab(tabId);
   return def.handler(params);
 }
 
