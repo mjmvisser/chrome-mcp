@@ -29,7 +29,7 @@ Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days.
 - [x] B-030 `shared/tools.ts` with the schemas, descriptions, and cross-field rules of all 18 tools; registration with `INTERNAL: not implemented` stubs; dispatch pipeline with `needsBridge`; formatter helpers. (D-028, D-033) (M)
 - [x] B-031 `agentWindow.ts` (agent window, group, MCP tab set) and tools `tabs_context_mcp`, `tabs_create_mcp`. (D-028) (M)
 - [x] B-016 Tests BP-1 to BP-7, BP-10, BP-11, BP-15, MS-7, MS-11, EX-16. (M)
-- [~] B-024 Mutual HMAC authentication (D-040): `lbm-auth` subprotocol with time window and replay cache in the server, `serverProof` in the `hello` result, the extension runs no request before the proof checks out. Tests BP-16, BP-17, and BP-1, BP-2, BP-10, BP-11 updated. (M)
+- [x] B-024 Mutual HMAC authentication (D-040): `lbm-auth` subprotocol with time window and replay cache in the server, `serverProof` in the `hello` result, the extension runs no request before the proof checks out. Tests BP-16, BP-17, and BP-1, BP-2, BP-10, BP-11 updated. (M)
 
 ## M2: Session takeover
 

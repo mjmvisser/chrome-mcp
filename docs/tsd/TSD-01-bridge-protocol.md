@@ -219,7 +219,7 @@ owner ── receives bridge.release ──► reply, close extension socket 400
 | BP-8 | Two server processes, B calls a tool | A releases, B owns, fake extension reconnects to B within 1.5 s |
 | BP-9 | Port held by a plain HTTP server | B fails with `PORT_IN_USE` |
 | BP-10 | Token string appears in any log line at `debug` level | Never |
-| BP-11 | Client offers the `lbm-auth.` subprotocol first, then `local-browser-mcp.v1`. Token, nonce, and mac contain `-` and `_`. | Open. Selected protocol is `local-browser-mcp.v1`, never the auth subprotocol. |
+| BP-11 | Client offers the subprotocols in either order: role first (as the extension does) and `lbm-auth.` first. Token, nonce, and mac contain `-` and `_`. | Open. Selected protocol is `local-browser-mcp.v1`, never the auth subprotocol. |
 | BP-12 | Session label of 300 bytes, takeover | Close reason is at most 123 bytes. Extension parses it. |
 | BP-13 | Three servers, two call tools at the same moment | Both calls finish. One may get `BRIDGE_TAKEN_OVER`. Neither gets `PORT_IN_USE`. |
 | BP-14 | Server B with a different token calls a tool while A holds the port | B's call fails with `TOKEN_MISMATCH`. A keeps the extension. |
