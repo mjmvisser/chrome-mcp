@@ -115,7 +115,9 @@ Errors: `REF_NOT_FOUND` for an unknown `ref_id`.
 [ref_9] link "Continue as guest" box=(560,470,140,20) score=0.71 offscreen
 ```
 
-`box` is `(x, y, width, height)` of the element, in screenshot pixels.
+`box` is `(x, y, width, height)` of the element, in screenshot pixels. `offscreen` is appended when the box is fully outside the viewport. The score has 2 decimals. The name is omitted when it is empty.
+
+- No match: a normal (non-error) result with the text `No elements match "<query>".` (D-066).
 
 ### 3.5 `get_page_text`
 

@@ -191,6 +191,41 @@ describe("find scoring", () => {
   });
 });
 
+describe("find role-only rule (D-067)", () => {
+  const LOGIN = `
+    <p><label for="email">Email</label><input id="email" type="email" /></p>
+    <p><label for="pw">Password</label><input id="pw" name="password" type="password" /></p>`;
+
+  it("drops elements that match no content term, even with the role", () => {
+    document.body.innerHTML = LOGIN;
+    expect(names(find("email field"))).toEqual(['textbox "Email"', 'label "Email"']);
+  });
+
+  it("returns every element with the role for a role-only query, offscreen ones last", () => {
+    document.body.innerHTML = `
+      <button data-box="0,2000,100,20">Down</button>
+      <a href="/x">Link</a>
+      <button>Up</button>
+      <div role="button" aria-label="Plain" data-box="0,3000,100,20"></div>`;
+    expect(find("button").map((m) => [m.name, m.score, m.offscreen])).toEqual([
+      ["Up", 0.3, false],
+      ["Down", 0.25, true],
+      ["Plain", 0.25, true],
+    ]);
+  });
+
+  it("reads two-word role words as a role-only query and applies limit", () => {
+    document.body.innerHTML = LOGIN;
+    expect(names(find("the text box", { limit: 1 }))).toEqual(['textbox "Email"']);
+  });
+
+  it("gives no match for a query of stop words only", () => {
+    document.body.innerHTML = LOGIN;
+    expect(find("the a of")).toEqual([]);
+    expect(find("")).toEqual([]);
+  });
+});
+
 describe("find dedupe, sort, and limit", () => {
   it("keeps the interactive element when it and its descendant match the same text", () => {
     document.body.innerHTML = `<button><span>Continue</span></button>`;

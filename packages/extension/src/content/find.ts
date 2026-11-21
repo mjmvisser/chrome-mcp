@@ -172,7 +172,11 @@ interface Scored {
   matched: string;
 }
 
-/** Score one candidate, or return null if it does not reach the threshold. */
+/**
+ * Score one candidate, or return null if it is not a match (TSD-05 section 5.3, D-067).
+ * With content terms, an element must match at least one term and reach the threshold.
+ * With role words only, every element with a matching role is a match, with no threshold.
+ */
 function scoreOf(
   el: Element,
   q: Query,
@@ -181,28 +185,31 @@ function scoreOf(
   box: DOMRect,
   interactive: boolean,
 ): { score: number; matched: string } | null {
-  const fields = fieldsOf(el, name, text);
-  if (q.phrases.length > 0 && !q.phrases.every((p) => fields.some((f) => containsSeq(f.tokens, p))))
-    return null;
+  const roleOnly = q.terms.length === 0;
+  const roleMatch = q.roles.has(roleOf(el)) || (q.search && tokens(name).includes("search"));
   let best = 0;
   let matched = "";
-  for (const f of fields) {
-    const s = f.weight * fieldScore(f.tokens, q.terms);
-    if (s > best) {
-      best = s;
-      matched = f.tokens.join(" ");
+  if (!roleOnly) {
+    const fields = fieldsOf(el, name, text);
+    if (!q.phrases.every((p) => fields.some((f) => containsSeq(f.tokens, p)))) return null;
+    for (const f of fields) {
+      const s = f.weight * fieldScore(f.tokens, q.terms);
+      if (s > best) {
+        best = s;
+        matched = f.tokens.join(" ");
+      }
     }
+    if (best === 0) return null;
+  } else if (!roleMatch) {
+    return null;
   }
   let score = best;
-  if (q.roles.size > 0) {
-    const roleMatch = q.roles.has(roleOf(el)) || (q.search && tokens(name).includes("search"));
-    score = roleMatch ? score + 0.2 : score * 0.5;
-  }
+  if (q.roles.size > 0) score = roleMatch ? score + 0.2 : score * 0.5;
   if (interactive) score += 0.05;
   if (!offscreen(box)) score += 0.05;
   // Round away float noise such as 0.2 + 0.05 + 0.05 = 0.30000000000000004.
   score = Math.round(Math.min(1, Math.max(0, score)) * 1e6) / 1e6;
-  return score < THRESHOLD ? null : { score, matched };
+  return !roleOnly && score < THRESHOLD ? null : { score, matched };
 }
 
 /** The parent in the composed tree: crosses shadow roots to the host. */
@@ -232,6 +239,7 @@ function dedupe(matches: Scored[]): Scored[] {
 /** Run `find` (TSD-05 section 5). */
 export function find(params: FindParams): FindResult {
   const q = parseQuery(params.query);
+  if (q.terms.length === 0 && q.roles.size === 0) return { matches: [] };
   const cursor = new CursorCheck();
   const scored: Scored[] = [];
   let order = 0;
@@ -252,7 +260,8 @@ export function find(params: FindParams): FindResult {
     MAX_ELEMENTS,
   );
 
-  const top = dedupe(scored)
+  // Role-only matches have no matched text, so there is nothing to dedupe.
+  const top = (q.terms.length === 0 ? scored : dedupe(scored))
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .slice(0, params.limit);
   // Refs in document order among the returned matches (TSD-05 section 3).

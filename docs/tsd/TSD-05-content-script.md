@@ -13,7 +13,7 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 | Op | Used by | Result |
 |---|---|---|
 | `page.read` | `read_page` | `{ text, refCount, truncated }` |
-| `page.find` | `find` | `{ matches: { ref, role, name, box, score, offscreen }[] }` |
+| `page.find` | `find` | `{ matches: { ref, role, name, box, score, offscreen }[] }`, best first. `box` is `[x, y, width, height]` in screenshot px (the content script divides by `s` from the tier that the service worker passes) |
 | `page.text` | `get_page_text` | `{ title, url, text, source, truncated }` |
 | `page.formInput` | `form_input` | `{ description, finalValue }` |
 | `page.upload` | `upload_image` | `{ target, fileCount }` |
@@ -118,6 +118,10 @@ Visible elements (4.1 rules) that are interactive, or have an accessible name, o
 | heading, title | `heading` |
 
 - Remaining words are content terms. Stop words (`the`, `a`, `an`, `to`, `for`, `on`, `of`) are removed.
+- Tokens: lowercase, split on every character that is not a letter or a digit, stop words removed. Fields use the same tokens (D-068).
+- Two-word role words are checked before one-word role words.
+- A quoted phrase must appear as consecutive tokens in at least one field of the element, or the element is dropped. Its words are content terms. Words inside quotes are never role words (D-068).
+- `search`: not a content term. An element has a role match if its role is `searchbox` or its accessible name contains the token `search` (D-068).
 
 ### 5.3 Scoring
 
@@ -126,17 +130,24 @@ For each candidate, compute text fields with weights:
 | Field | Weight |
 |---|---|
 | Accessible name | 1.0 |
-| Visible text | 0.8 |
+| Visible text: the element's own direct text (D-068) | 0.8 |
 | `placeholder`, `title`, `alt`, `aria-description` | 0.7 |
 | `id`, `name`, `data-testid`, `aria-label` tokens split on `-_` and camelCase | 0.5 |
 
-Field score: 1.0 for an exact normalized match of all content terms; 0.8 if the field contains the full content phrase; otherwise 0.6 × (matched terms / content terms). Element score is the maximum weighted field score, then:
+Field score: 1.0 for an exact normalized match of all content terms (field tokens equal the content terms, in order); 0.8 if the field contains the full content phrase (the content terms as consecutive tokens); otherwise 0.6 × (matched terms / content terms), where a term matches a whole field token (D-068). Element score is the maximum weighted field score, then:
 
+- If the query has content terms and the element matches none of them in any field (all field scores 0), drop the element (D-067).
 - Role match: +0.2 if the query names a role and the element has it. × 0.5 if the query names a role and the element does not.
-- +0.05 if interactive. +0.05 if inside the viewport.
-- Clamp to 0-1. Drop scores below 0.3.
+- +0.05 if interactive (the section 4.2 test). +0.05 if inside the viewport: the box overlaps the viewport, the opposite of `offscreen` (D-068).
+- Clamp to 0-1. Round to 6 decimals, then drop scores below 0.3. The output shows the score with 2 decimals (D-068).
 
-Dedupe: if an element and its descendant both match with the same matched text, keep the interactive one (else the descendant). Sort by score, then by document order. Return `limit` results.
+Role-only query: the query names a role but has no content terms after stop words (`find "button"`, `find "text box"`). Return every candidate with a role match, offscreen ones included. Score = 0.2 + 0.05 if interactive + 0.05 if inside the viewport. No 0.3 cut and no dedupe (D-067).
+
+A query with no content terms and no role words has no matches (D-067).
+
+Dedupe: if an element and its descendant both match with the same matched text, keep the interactive one (else the descendant). If both are interactive, keep the descendant. The matched text is the tokens of the element's best field (D-068). Sort by score, then by document order. Return `limit` results.
+
+Output name: the accessible name (max 100 characters). If it is empty, the direct text (max 120 characters), as for `read_page` content lines. If both are empty, omit the name (D-068).
 
 ## 6. `get_page_text`
 
