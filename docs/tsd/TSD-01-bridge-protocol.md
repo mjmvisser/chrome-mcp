@@ -161,8 +161,8 @@ A control connection accepts only this method. It closes after the response. `se
 | 1000 | either | Normal close (server shutdown) | Backoff reconnect |
 | 4000 | server | Heartbeat timeout | Backoff reconnect |
 | 4001 | server | Takeover. Reason is JSON `{"newOwner":"<label>"}`, truncated so the reason is at most 123 bytes (WebSocket limit). | Fast reconnect: every 250 ms for 5 s, then backoff |
-| 4002 | server | Protocol version mismatch | Stop. Show the error in the popup. Retry only when settings change or on the next 30 s alarm. |
-| 4003 | server | Replaced by a newer extension connection | Stop. Show "Another browser profile connected". Do not reconnect from the alarm. Reconnect only on a settings change or a popup action, so two profiles do not replace each other every 30 s. |
+| 4002 | server | Protocol version mismatch | Stop. Show the error in the popup. Retry when settings change, on the next 30 s alarm, on a worker start (an alarm wake starts the worker), or when the popup opens. |
+| 4003 | server | Replaced by a newer extension connection | Stop. Show "Another browser profile connected". Do not reconnect from the alarm, on a worker start, or when the popup opens. Reconnect only on a settings change or the popup "Save and reconnect" button, so two profiles do not replace each other every 30 s. |
 
 ## 7. Reconnect policy (extension)
 
