@@ -13,6 +13,14 @@ import { builtExtensionDir, launchExtension } from "./launch.js";
 // Assumes `npm run build` ran before the E2E tests.
 const serverFile = fileURLToPath(new URL("../packages/mcp-server/dist/index.js", import.meta.url));
 const siteDir = fileURLToPath(new URL("./fixtures/site/", import.meta.url));
+const nodeModules = fileURLToPath(new URL("../node_modules/", import.meta.url));
+
+/** Browser builds that fixture pages load from `/vendor/`. A fixed list: no path pass-through. */
+const vendorFiles: Record<string, string> = {
+  "/vendor/react.js": "react/umd/react.production.min.js",
+  "/vendor/react-dom.js": "react-dom/umd/react-dom.production.min.js",
+  "/vendor/vue.js": "vue/dist/vue.global.prod.js",
+};
 
 /** Test-only domains: Chromium maps every `*.test` host to the fixture server. */
 export const hostResolverRules = "MAP *.test 127.0.0.1";
@@ -63,7 +71,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Serve `siteDir` and a `/redirect?to=<url>` route that answers 302. */
+/** Serve `siteDir`, `vendorFiles`, and a `/redirect?to=<url>` route that answers 302. */
 async function startFixtureServer(): Promise<{ server: Server; port: number }> {
   const server = createHttpServer((req, res) => {
     void (async () => {
@@ -75,6 +83,12 @@ async function startFixtureServer(): Promise<{ server: Server; port: number }> {
           return;
         }
         res.writeHead(302, { location: to }).end();
+        return;
+      }
+      const vendor = vendorFiles[url.pathname];
+      if (vendor) {
+        res.writeHead(200, { "content-type": contentTypes[".js"] });
+        createReadStream(join(nodeModules, vendor)).pipe(res);
         return;
       }
       const relative = url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname;

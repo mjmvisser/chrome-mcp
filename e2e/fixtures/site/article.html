@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Article Fixture</title>
+  </head>
+  <body>
+    <header>
+      <p>HEADER-MARKER Site banner</p>
+      <nav>
+        <a href="#home">NAV-MARKER Home</a>
+        <a href="#archive">Archive</a>
+        <a href="#about">About</a>
+      </nav>
+    </header>
+    <main>
+      <article>
+        <h1>How the tide tables are computed</h1>
+        <p>
+          Tide tables give the time and height of high and low water for one harbor. A harbor
+          authority computes them from years of gauge readings. Each reading records the water level
+          every six minutes, and the authority keeps the readings for at least one full lunar node
+          cycle of 18.6 years.
+        </p>
+        <h2>Harmonic constituents</h2>
+        <p>
+          The method splits the measured water level into a sum of cosine waves. Each wave has a
+          fixed period that comes from the motion of the moon or the sun. The analysis finds the
+          amplitude and the phase of each wave for the harbor. Most harbors need between 37 and 60
+          waves for a good prediction.
+        </p>
+        <ul>
+          <li>M2: principal lunar semidiurnal, period 12.42 hours</li>
+          <li>S2: principal solar semidiurnal, period 12.00 hours</li>
+          <li>K1: lunisolar diurnal, period 23.93 hours</li>
+          <li>O1: principal lunar diurnal, period 25.82 hours</li>
+        </ul>
+        <h2>Prediction</h2>
+        <p>
+          To predict the level at a future time, the program adds the waves again with the stored
+          amplitudes and phases. Weather is not part of the model. Strong wind or low air pressure
+          can move the real level away from the table by half a meter or more.
+        </p>
+        <pre>
+level(t) = Z0 + sum(A[i] * f[i] * cos(w[i] * t + v[i] + u[i] - g[i]))
+</pre>
+        <p>
+          The printed table lists only the turning points of this curve. A reader who needs the
+          level between two turning points can use the rule of twelfths as an estimate.
+        </p>
+      </article>
+    </main>
+    <footer>
+      <p>FOOTER-MARKER Copyright notice and contact links</p>
+    </footer>
+  </body>
+</html>

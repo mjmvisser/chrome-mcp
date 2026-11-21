@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>File Input</title>
+  </head>
+  <body>
+    <h1>File input</h1>
+    <label for="single">Choose file</label>
+    <div style="display: none">
+      <input id="single" type="file" />
+    </div>
+    <p id="single-status">No file</p>
+    <label for="images">Choose images</label>
+    <input
+      id="images"
+      type="file"
+      multiple
+      accept="image/*"
+      style="position: absolute; width: 1px; height: 1px; opacity: 0"
+    />
+    <p id="images-status">No file</p>
+    <script>
+      function show(input, statusId) {
+        input.addEventListener("change", () => {
+          const files = [...input.files].map((file) => `${file.name} (${file.size} bytes)`);
+          document.getElementById(statusId).textContent = files.join(", ") || "No file";
+        });
+      }
+      show(document.getElementById("single"), "single-status");
+      show(document.getElementById("images"), "images-status");
+    </script>
+  </body>
+</html>

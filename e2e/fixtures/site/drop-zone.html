@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Drop Zone</title>
+    <style>
+      #zone {
+        width: 300px;
+        height: 150px;
+        border: 2px dashed #333;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Drop zone</h1>
+    <div id="zone">Drop files here</div>
+    <p id="status">No drop</p>
+    <script>
+      const zone = document.getElementById("zone");
+      zone.addEventListener("dragover", (event) => event.preventDefault());
+      zone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        const names = [...event.dataTransfer.files].map((file) => file.name);
+        document.getElementById("status").textContent =
+          `${names.length} file(s): ${names.join(", ")}`;
+      });
+    </script>
+  </body>
+</html>

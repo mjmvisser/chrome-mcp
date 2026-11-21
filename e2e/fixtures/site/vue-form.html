@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Vue Form</title>
+    <script src="/vendor/vue.js"></script>
+  </head>
+  <body>
+    <h1>Vue form</h1>
+    <div id="app"></div>
+    <script>
+      Vue.createApp({
+        data: () => ({ city: "", color: "red" }),
+        template: `
+          <form @submit.prevent>
+            <p><label for="city">City</label> <input id="city" type="text" v-model="city" /></p>
+            <p>
+              <label for="color">Color</label>
+              <select id="color" v-model="color">
+                <option value="red">Red</option>
+                <option value="green">Green</option>
+                <option value="blue">Blue</option>
+              </select>
+            </p>
+            <output id="state">{{ JSON.stringify({ city, color }) }}</output>
+          </form>
+        `,
+      }).mount("#app");
+    </script>
+  </body>
+</html>
