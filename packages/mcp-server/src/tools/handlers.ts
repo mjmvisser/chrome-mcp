@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
+import { find } from "./find.js";
 import { formInput } from "./formInput.js";
 import { getPageText } from "./getPageText.js";
 import { navigate } from "./navigate.js";
@@ -19,7 +20,7 @@ export const handlers: ToolHandlers = {
   tabs_context_mcp: tabsContextMcp,
   tabs_create_mcp: tabsCreateMcp,
   read_page: readPage,
-  find: notImplemented,
+  find,
   get_page_text: getPageText,
   javascript_tool: notImplemented,
   computer: notImplemented,

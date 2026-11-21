@@ -85,7 +85,7 @@ function explicitRole(el: Element): string {
 }
 
 /** Text of the element's own text node children, whitespace collapsed. */
-function directText(el: Element): string {
+export function directText(el: Element): string {
   let text = "";
   for (const node of el.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) text += node.nodeValue ?? "";
@@ -138,7 +138,7 @@ function flatParent(el: Element): Element | null {
 }
 
 /** `cursor: pointer` test with a budget of `getComputedStyle` calls per walk (TSD-05 section 4.2). */
-class CursorCheck {
+export class CursorCheck {
   private calls = 0;
   private readonly cache = new Map<Element, string>();
 
@@ -160,6 +160,11 @@ class CursorCheck {
     const parentCursor = this.cursorOf(parent);
     return parentCursor !== undefined && parentCursor !== "pointer";
   }
+}
+
+/** The interactive test of TSD-05 section 4.2. `find` uses it. */
+export function isInteractive(el: Element, cursor: CursorCheck): boolean {
+  return hasInteractiveSignal(el, explicitRole(el)) || cursor.isPointer(el);
 }
 
 /** The inclusion category (TSD-05 section 4.2), or null if the element gets no line. */
@@ -211,7 +216,8 @@ function isTrue(el: Element, aria: string): boolean {
   return el.getAttribute(aria) === "true";
 }
 
-function offscreen(box: DOMRect): boolean {
+/** True if the box is fully outside the viewport. */
+export function offscreen(box: DOMRect): boolean {
   return box.bottom <= 0 || box.right <= 0 || box.top >= innerHeight || box.left >= innerWidth;
 }
 

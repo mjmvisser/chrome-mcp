@@ -1,4 +1,5 @@
 import {
+  PageFindParamsSchema,
   PageReadParamsSchema,
   PageTextParamsSchema,
   PageFormInputParamsSchema,
@@ -30,7 +31,7 @@ import {
   handleTabGroupChanged,
   refreshNetRules,
 } from "./netRules.js";
-import { pageRead } from "./pageRead.js";
+import { pageFind, pageRead } from "./pageRead.js";
 import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
@@ -104,6 +105,11 @@ registerMethod("page.read", {
   gated: true,
   params: PageReadParamsSchema,
   handler: pageRead,
+});
+registerMethod("page.find", {
+  gated: true,
+  params: PageFindParamsSchema,
+  handler: pageFind,
 });
 registerMethod("page.text", {
   gated: true,

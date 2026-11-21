@@ -116,6 +116,29 @@ export const PageReadResultSchema = z.object({
 });
 export type PageReadResult = z.infer<typeof PageReadResultSchema>;
 
+/** `page.find` (TSD-05 section 5). */
+export const PageFindParamsSchema = z.object({
+  tabId: z.number().int(),
+  query: z.string(),
+  limit: z.number().int().min(1).max(50).default(10),
+});
+export type PageFindParams = z.infer<typeof PageFindParamsSchema>;
+
+/** Matches best first. `box` is `(x, y, width, height)` in screenshot px. */
+export const PageFindResultSchema = z.object({
+  matches: z.array(
+    z.object({
+      ref: z.string().regex(/^ref_[1-9][0-9]*$/),
+      role: z.string(),
+      name: z.string(),
+      box: z.tuple([z.number().int(), z.number().int(), z.number().int(), z.number().int()]),
+      score: z.number().min(0).max(1),
+      offscreen: z.boolean(),
+    }),
+  ),
+});
+export type PageFindResult = z.infer<typeof PageFindResultSchema>;
+
 export const PageTextParamsSchema = z.object({
   tabId: z.number().int(),
   maxChars: z.number().int().min(1000).max(80000).default(40000),
