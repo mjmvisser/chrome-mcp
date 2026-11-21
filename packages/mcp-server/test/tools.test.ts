@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,6 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { BridgeError } from "../src/bridge/BridgeError.js";
-import type { StartResult } from "../src/bridge/BridgeServer.js";
 import type { DispatchContext, ToolEnv, ToolHandlers } from "../src/tools/context.js";
 import { dispatch } from "../src/tools/dispatch.js";
 import {
@@ -157,7 +157,8 @@ describe("stub handlers over MCP", () => {
   });
 
   it("returns PORT_IN_USE when another process holds the port", async () => {
-    const blocker = createServer();
+    // A plain HTTP server refuses the WebSocket upgrade at once (BP-9).
+    const blocker = createHttpServer();
     await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
     const address = blocker.address();
     const port = typeof address === "object" && address ? address.port : 0;
@@ -177,7 +178,8 @@ type FakeBridge = NonNullable<ToolEnv["bridge"]>;
 function makeCtx(overrides: {
   token?: ToolEnv["config"]["token"];
   bridge?: FakeBridge | undefined;
-  start?: StartResult | undefined;
+  /** What `ownership.ensure()` does: resolve, or throw the error that `Ownership` throws. */
+  start?: "listening" | "in-use" | { failed: string } | undefined;
 }): { ctx: DispatchContext; logged: string[] } {
   const logged: string[] = [];
   const env: ToolEnv = {
@@ -193,7 +195,20 @@ function makeCtx(overrides: {
       debug: () => undefined,
     },
     bridge: overrides.bridge,
-    bridgeStart: overrides.start === undefined ? undefined : Promise.resolve(overrides.start),
+    ownership: {
+      ensure: () => {
+        const start = overrides.start;
+        if (start === "in-use") {
+          return Promise.reject(new BridgeError("PORT_IN_USE", "the bridge port is in use"));
+        }
+        if (typeof start === "object") {
+          return Promise.reject(
+            new BridgeError("INTERNAL", `the bridge failed to bind its port (${start.failed})`),
+          );
+        }
+        return Promise.resolve();
+      },
+    },
   };
   return { ctx: { depth: 0, signal: new AbortController().signal, env }, logged };
 }

@@ -342,7 +342,7 @@ describe("BridgeServer authentication", () => {
 });
 
 describe("BridgeServer control role", () => {
-  it("authenticates with the auth subprotocol, answers -32601, and closes", async () => {
+  it("authenticates with the auth subprotocol, answers -32601 to another method, and closes", async () => {
     const { port } = await startBridge();
     const ws = await connect(port, controlProtocols());
     expect(ws.protocol).toBe(CONTROL_PROTOCOL);
@@ -352,8 +352,8 @@ describe("BridgeServer control role", () => {
       JSON.stringify({
         jsonrpc: "2.0",
         id: 7,
-        method: "bridge.release",
-        params: { requesterLabel: "x" },
+        method: "hello",
+        params: {},
       }),
     );
     expect(await messages.next()).toMatchObject({ id: 7, error: { code: -32601 } });
@@ -431,7 +431,7 @@ describe("BridgeServer hello", () => {
           config: { token: { ok: true, token: TOKEN }, connectGraceMs: 1000, dataDir: "/unused" },
           log: createLogger({ level: "error", write: () => {} }),
           bridge,
-          bridgeStart: Promise.resolve("listening"),
+          ownership: { ensure: () => Promise.resolve() },
         },
       },
     );

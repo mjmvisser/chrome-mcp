@@ -52,3 +52,15 @@ export const TabsCreateResultSchema = z.object({
   tab: McpTabSchema,
 });
 export type TabsCreateResult = z.infer<typeof TabsCreateResultSchema>;
+
+/** Control role (TSD-01 section 5.3): another server asks the owner to release the port. */
+export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string() });
+export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;
+
+export const BridgeReleaseResultSchema = z.object({
+  released: z.literal(true),
+  previousLabel: z.string(),
+  /** HMAC over `lbm-server|<nonce>` of the control connection. The requester checks it. */
+  serverProof: z.string(),
+});
+export type BridgeReleaseResult = z.infer<typeof BridgeReleaseResultSchema>;

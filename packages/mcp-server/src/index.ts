@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { BridgeServer } from "./bridge/BridgeServer.js";
+import { Ownership } from "./bridge/ownership.js";
 import { loadConfig } from "./config.js";
 import { sessionLabel } from "./label.js";
 import { createLogger } from "./log.js";
@@ -72,8 +73,16 @@ async function main(): Promise<void> {
       log,
     });
     toolEnv.bridge = bridge;
-    toolEnv.bridgeStart = bridge.start();
-    await toolEnv.bridgeStart;
+    const ownership = new Ownership({
+      bridge,
+      host: config.host,
+      port: config.port,
+      token: config.token.token,
+      sessionLabel: currentLabel,
+      log,
+    });
+    toolEnv.ownership = ownership;
+    await ownership.start();
     // The listener keeps the process alive, so close it when the MCP client closes stdin.
     if (stdinEnded) await bridge.close();
   }

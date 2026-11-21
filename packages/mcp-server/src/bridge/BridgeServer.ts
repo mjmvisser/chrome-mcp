@@ -4,6 +4,7 @@ import {
   AUTH_REPLAY_SECONDS,
   AUTH_SUBPROTOCOL_PREFIX,
   AUTH_WINDOW_SECONDS,
+  BridgeReleaseParamsSchema,
   CLOSE_CODES,
   computeClientMac,
   computeServerProof,
@@ -11,6 +12,7 @@ import {
   FailureSchema,
   HelloParamsSchema,
   JSONRPC_ERRORS,
+  MAX_CLOSE_REASON_BYTES,
   MAX_PAYLOAD_BYTES,
   MessageSchema,
   PROTOCOL_VERSION,
@@ -19,6 +21,7 @@ import {
   SUBPROTOCOL_CONTROL,
   SUBPROTOCOL_EXTENSION,
   parseAuthSubprotocol,
+  type BridgeReleaseResult,
   type HelloResult,
   type ImageTier,
 } from "@local-browser-mcp/shared";
@@ -26,6 +29,7 @@ import { z } from "zod";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { Logger } from "../log.js";
 import { BridgeError } from "./BridgeError.js";
+import { NOT_OWNER } from "./ownership.js";
 
 export { BridgeError } from "./BridgeError.js";
 
@@ -49,6 +53,11 @@ export interface BridgeServerOptions {
 
 export interface RequestOptions {
   timeoutMs: number;
+}
+
+export interface StartOptions {
+  /** Log an occupied port at debug, not warn. The ownership retry loop uses it. */
+  quiet?: boolean;
 }
 
 export type StartResult = "listening" | "in-use" | { failed: string };
@@ -77,6 +86,9 @@ interface Waiter {
   timer: NodeJS.Timeout;
 }
 
+/** A control connection that sends nothing is closed after this long. */
+const CONTROL_IDLE_MS = 5000;
+
 const HelloVersionSchema = z.object({ protocolVersion: z.number().int() });
 
 /** Compares two base64url macs on equal-length buffers. */
@@ -102,6 +114,20 @@ function roleOf(protocols: Iterable<string>): string | undefined {
   return roles.length === 1 ? roles[0] : undefined;
 }
 
+/**
+ * The reason of a 4001 close: JSON `{"newOwner":"<label>"}` of at most 123 bytes
+ * (TSD-01 section 6). It cuts the label on a code point, so the JSON stays valid.
+ */
+export function takeoverReason(label: string): string {
+  const points = Array.from(label);
+  let reason = JSON.stringify({ newOwner: points.join("") });
+  while (Buffer.byteLength(reason) > MAX_CLOSE_REASON_BYTES) {
+    points.pop();
+    reason = JSON.stringify({ newOwner: points.join("") });
+  }
+  return reason;
+}
+
 function rawToString(data: RawData): string {
   if (typeof data === "string") return data;
   if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
@@ -114,6 +140,8 @@ export class BridgeServer {
   private wss: WebSocketServer | undefined;
   private extension: Connection | undefined;
   private mismatch = false;
+  /** True after a `bridge.release` until the next `start`. */
+  private released = false;
   private readonly waiters = new Set<Waiter>();
   /** Nonces of accepted handshakes, with the time they expire (ms). */
   private readonly seenNonces = new Map<string, number>();
@@ -131,6 +159,11 @@ export class BridgeServer {
     return address && typeof address === "object" ? address.port : undefined;
   }
 
+  /** True while the listener is bound: this server is the owner. */
+  get listening(): boolean {
+    return this.wss !== undefined;
+  }
+
   /** True when an extension has completed `hello`. */
   get ready(): boolean {
     return this.extension?.ready === true;
@@ -138,10 +171,12 @@ export class BridgeServer {
 
   /**
    * Binds the listener. On EADDRINUSE it logs at warn and resolves "in-use"
-   * (no retry here; ownership and takeover are B-020). Other bind errors (EACCES,
-   * EADDRNOTAVAIL) log at error and resolve `{ failed: reason }`.
+   * (no retry here; `Ownership` retries). Other bind errors (EACCES,
+   * EADDRNOTAVAIL) log at error and resolve `{ failed: reason }`. It can run again
+   * after a release or a failed bind.
    */
-  start(): Promise<StartResult> {
+  start(options: StartOptions = {}): Promise<StartResult> {
+    if (this.wss) return Promise.resolve("listening");
     return new Promise((resolve) => {
       const wss = new WebSocketServer({
         host: this.options.host,
@@ -154,9 +189,9 @@ export class BridgeServer {
       const onStartError = (error: NodeJS.ErrnoException): void => {
         wss.close();
         if (error.code === "EADDRINUSE") {
-          this.log.warn(
-            `port ${this.options.port} is in use; running without a bridge (takeover is not implemented yet)`,
-          );
+          const message = `port ${this.options.port} is in use; running without a bridge`;
+          if (options.quiet) this.log.debug(message);
+          else this.log.warn(message);
           resolve("in-use");
         } else {
           const reason = `${error.code ?? "error"}: ${error.message}`;
@@ -171,6 +206,7 @@ export class BridgeServer {
         wss.removeListener("error", onStartError);
         wss.on("error", (error) => this.log.error(`bridge listener error: ${error.message}`));
         this.wss = wss;
+        this.released = false;
         this.log.info(`bridge listening on ${this.options.host}:${this.port}`);
         resolve("listening");
       });
@@ -198,6 +234,7 @@ export class BridgeServer {
   waitReady(graceMs: number): Promise<void> {
     if (this.ready) return Promise.resolve();
     if (this.mismatch) return Promise.reject(this.mismatchError());
+    if (this.released) return Promise.reject(this.takenOverError());
     return new Promise((resolve, reject) => {
       const waiter: Waiter = {
         resolve,
@@ -245,6 +282,14 @@ export class BridgeServer {
       "PROTOCOL_MISMATCH",
       "the extension protocol version differs from the server",
       "Ask the user to rebuild and reload the extension.",
+    );
+  }
+
+  private takenOverError(): BridgeError {
+    return new BridgeError(
+      "BRIDGE_TAKEN_OVER",
+      "another server took over the bridge",
+      "Retry. The call takes the bridge back.",
     );
   }
 
@@ -314,7 +359,7 @@ export class BridgeServer {
     const nonce = this.requestNonces.get(req) ?? "";
     ws.on("error", (error) => this.log.warn(`socket error: ${error.message}`));
     if (ws.protocol === SUBPROTOCOL_CONTROL) {
-      this.onControlConnection(ws);
+      this.onControlConnection(ws, nonce);
       return;
     }
     const previous = this.extension;
@@ -336,23 +381,72 @@ export class BridgeServer {
     ws.on("close", (code) => this.onExtensionClose(connection, code));
   }
 
-  private onControlConnection(ws: WebSocket): void {
-    // B-020 implements `bridge.release`. Until then every request fails.
-    ws.on("message", (data) => {
-      let id: unknown = null;
-      try {
-        const parsed: unknown = JSON.parse(rawToString(data));
-        if (parsed && typeof parsed === "object" && "id" in parsed) id = parsed.id;
-      } catch {
-        // The id stays null.
-      }
-      const reply = {
-        jsonrpc: "2.0",
-        id,
-        error: { code: JSONRPC_ERRORS.METHOD_NOT_FOUND, message: "method not found" },
-      };
-      ws.send(JSON.stringify(reply), () => ws.close(CLOSE_CODES.NORMAL));
+  /** A control connection accepts only `bridge.release`, answers once, and closes. */
+  private onControlConnection(ws: WebSocket, nonce: string): void {
+    const idle = setTimeout(() => ws.terminate(), CONTROL_IDLE_MS);
+    ws.on("close", () => clearTimeout(idle));
+    ws.once("message", (data) => {
+      void this.onControlMessage(ws, nonce, data).catch((error: unknown) => {
+        this.log.error(
+          `control request failed: ${error instanceof Error ? error.message : "error"}`,
+        );
+        ws.terminate();
+      });
     });
+  }
+
+  private async onControlMessage(ws: WebSocket, nonce: string, data: RawData): Promise<void> {
+    let id: unknown = null;
+    let method: unknown;
+    let params: unknown;
+    try {
+      const parsed: unknown = JSON.parse(rawToString(data));
+      if (parsed && typeof parsed === "object") {
+        if ("id" in parsed) id = parsed.id;
+        if ("method" in parsed) method = parsed.method;
+        if ("params" in parsed) params = parsed.params;
+      }
+    } catch {
+      // The id stays null and the method stays undefined.
+    }
+    const fail = (code: number, message: string): void => {
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }), () =>
+        ws.close(CLOSE_CODES.NORMAL),
+      );
+    };
+    if (method !== "bridge.release")
+      return fail(JSONRPC_ERRORS.METHOD_NOT_FOUND, "method not found");
+    const request = BridgeReleaseParamsSchema.safeParse(params);
+    if (!request.success) return fail(JSONRPC_ERRORS.INVALID_PARAMS, "invalid params");
+    const previousLabel = this.options.sessionLabel();
+    const serverProof = await computeServerProof(this.options.token, nonce);
+    if (!this.wss) return fail(JSONRPC_ERRORS.APPLICATION, NOT_OWNER);
+    this.log.warn(`takeover: releasing the bridge to "${request.data.requesterLabel}"`);
+    // Close the listener first, so the port is free when the requester reads the reply.
+    this.release(request.data.requesterLabel);
+    const result: BridgeReleaseResult = { released: true, previousLabel, serverProof };
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id, result }), () => ws.close(CLOSE_CODES.NORMAL));
+  }
+
+  /** owner to nonOwner: closes the extension socket with 4001 and the listener. */
+  private release(newOwner: string): void {
+    const wss = this.wss;
+    this.wss = undefined;
+    this.released = true;
+    const connection = this.extension;
+    this.extension = undefined;
+    if (connection) {
+      connection.ready = false;
+      clearTimeout(connection.idleTimer);
+      this.rejectPending(
+        connection,
+        new BridgeError("BRIDGE_TAKEN_OVER", "another server took over the bridge"),
+      );
+      connection.ws.close(CLOSE_CODES.TAKEOVER, takeoverReason(newOwner));
+    }
+    for (const waiter of [...this.waiters]) this.settleWaiter(waiter, this.takenOverError());
+    this.log.info("ownership: owner -> nonOwner (released)");
+    wss?.close();
   }
 
   private armIdleTimer(connection: Connection): void {
@@ -377,11 +471,11 @@ export class BridgeServer {
     }
   }
 
-  private rejectPending(connection: Connection): void {
+  private rejectPending(connection: Connection, error?: BridgeError): void {
     for (const [id, pending] of connection.pending) {
       clearTimeout(pending.timer);
       pending.reject(
-        new BridgeError("NOT_CONNECTED", `connection closed during ${pending.method}`),
+        error ?? new BridgeError("NOT_CONNECTED", `connection closed during ${pending.method}`),
       );
       connection.pending.delete(id);
     }

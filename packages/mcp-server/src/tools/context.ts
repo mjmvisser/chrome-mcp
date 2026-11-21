@@ -1,6 +1,7 @@
 import type { ToolArgs, ToolName } from "@local-browser-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type { BridgeServer, StartResult } from "../bridge/BridgeServer.js";
+import type { BridgeServer } from "../bridge/BridgeServer.js";
+import type { Ownership } from "../bridge/ownership.js";
 import type { Config } from "../config.js";
 import type { Logger } from "../log.js";
 
@@ -13,8 +14,8 @@ export interface ToolEnv {
   log: Logger;
   /** Undefined when the token is invalid. */
   bridge?: BridgeLike | undefined;
-  /** The result of `bridge.start()`. Undefined until the bridge starts. */
-  bridgeStart?: Promise<StartResult> | undefined;
+  /** Port ownership (TSD-01 section 8). Undefined when the token is invalid. */
+  ownership?: Pick<Ownership, "ensure"> | undefined;
 }
 
 export interface DispatchContext {
