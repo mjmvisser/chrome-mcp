@@ -135,6 +135,12 @@ Order of checks for each gated method:
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
 7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger.
 
+Discarded tab (D-091): if `chrome.tabs.get` in step 1 gives `discarded: true`, step 7 changes:
+
+- For `tabs.navigate`, the extension does not attach. The navigation of the call loads the tab.
+- For other methods, the extension calls `chrome.tabs.reload` before the attach. It waits for the main-frame `webNavigation.onCompleted` or `onErrorOccurred` of the tab (not `net::ERR_ABORTED`). The wait ends at the deadline of the call (D-051), with `TIMEOUT`.
+- Chrome gives the tab a new id when it discards it, and fires `chrome.tabs.onReplaced` and `chrome.debugger.onDetach` (`target_closed`) for the old id. The new tab stays in the MCP group, so step 2 passes, and `onReplaced` adds it to `popupTabIds` when the old id was there (section 5.2). The `target_closed` detach drops the old id from `attachedTabIds` (section 7). Verified in Chromium 1255, also for the active tab. The reload keeps the new id.
+
 ### 6.1 Restricted URLs
 
 `chrome://`, `chrome-untrusted://`, `chrome-error://`, `devtools://`, `edge://`, `view-source:`, `chrome-extension://` (any), `https://chromewebstore.google.com/`, `https://chrome.google.com/webstore`. `file://` is restricted unless `chrome.extension.isAllowedFileSchemeAccess()` is true. `about:` pages other than `about:blank` are restricted.
@@ -206,6 +212,7 @@ detach(tabId), detachAll(): Promise<void>
 - If `chrome.debugger.attach` fails with "already attached", the session can be this extension's own, from a worker that lost its state. The probe above decides: an answer means the session is adopted.
 - `detachAll()` runs after 60 s with no bridge connection. The connection state listener starts the timer when the state leaves `connected` and stops it on `connected`.
 - Infobar wait (D-086): Chrome shows the debugging infobar when the first debugger session of the extension starts. The infobar appears some time after the attach and makes the viewport approximately 55 CSS px shorter. If no other tab has a session, `attach` reads the tab height from `chrome.tabs.get` before the attach. After the attach, it reads the height every 50 ms until the height changes, for at most 1000 ms. An adopted session does not wait.
+- On a discarded tab, `chrome.debugger.attach` works, but no CDP command gets an answer until the tab loads. Then the commands that wait complete. Verified in Chromium 1255. Thus the gate loads a discarded tab before the attach (section 6, D-091).
 - Attach failures map to `DEBUGGER_ATTACH_FAILED` (another client, or a page type that refuses) or `RESTRICTED_URL` (the Chrome error text starts with "Cannot access").
 
 ## 8. Dialogs and file chooser (D-026)
@@ -259,6 +266,7 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 - A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
 - `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.
 - A dialog during navigation (`beforeunload`) resolves the call with `dialog` set (section 8).
+- A discarded tab (D-091): the gate does not attach the debugger (section 6). The Chrome call loads the tab.
 - Stuck tab (D-089): a timed-out `js.evaluate` can leave the renderer in a busy loop (TSD-06 section 6). Then no load in that renderer finishes. If the tab is stuck, the extension sends CDP `Page.crash` after it registers the listeners and before the Chrome call. It waits for the CDP event `Inspector.targetCrashed` of the tab, or for the answer to `Page.crash`, or for the end of `timeoutMs`. Then it makes the Chrome call. The tab id, the MCP group, and the debugger session stay.
 - Chrome answers `Page.crash` only when the next navigation starts, with the error "Target crashed". A Chrome call made before the crash starts a load that does not finish. Verified in Chromium 1255. `Inspector.targetCrashed` arrives without `Inspector.enable`.
 
@@ -312,6 +320,8 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-21 | `detachAll` after 60 s without the bridge | Unit (fake timers) |
 | EX-22 | Attach refused: returns `DEBUGGER_ATTACH_FAILED` | Unit (mocked `chrome.debugger`) |
 | EX-23 | Infobar wait: the first attach continues when the tab height changes, or after 1000 ms; an attach while another tab has a session, or an adopted session, does not wait | Unit (fake timers) |
+| EX-24 | Discarded MCP tab, inactive and active: `javascript_tool` works after the gate reload; `navigate` `reload` ends with `load` | E2E |
+| EX-25 | Gate on a discarded tab: reload, then attach after the main-frame load or load error of that tab; `TIMEOUT` at the call deadline; `tabs.navigate` neither reloads nor attaches | Unit (mocked events, fake timers) |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
 | NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |

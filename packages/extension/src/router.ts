@@ -62,21 +62,84 @@ function tabIdOf(params: unknown): number | undefined {
   return typeof id === "number" ? id : undefined;
 }
 
+const ABORTED = "net::ERR_ABORTED";
+
+/**
+ * Reload a discarded tab and wait for the main-frame load or load error, until `deadline` (ms
+ * since epoch). A discarded tab answers no CDP command until it loads (D-091). Chrome reports
+ * ERR_ABORTED for a load that a newer navigation replaces, so it does not end the wait.
+ */
+async function reloadDiscarded(tabId: number, deadline: number | undefined): Promise<void> {
+  const done: (() => void)[] = [];
+  const loaded = new Promise<void>((resolve) => {
+    const onLoad = (d: { tabId: number; frameId: number }): void => {
+      if (d.tabId === tabId && d.frameId === 0) resolve();
+    };
+    const onError = (d: { tabId: number; frameId: number; error: string }): void => {
+      if (d.error !== ABORTED) onLoad(d);
+    };
+    chrome.webNavigation.onCompleted.addListener(onLoad);
+    chrome.webNavigation.onErrorOccurred.addListener(onError);
+    done.push(() => {
+      chrome.webNavigation.onCompleted.removeListener(onLoad);
+      chrome.webNavigation.onErrorOccurred.removeListener(onError);
+    });
+  });
+  const expired = new Promise<never>((_, reject) => {
+    if (deadline === undefined) return;
+    const timer = setTimeout(
+      () => {
+        reject(
+          new RouterError(
+            JSONRPC_ERRORS.APPLICATION,
+            `Tab ${tabId} was discarded, and its reload did not finish before the deadline.`,
+            "TIMEOUT",
+          ),
+        );
+      },
+      Math.max(0, deadline - Date.now()),
+    );
+    done.push(() => clearTimeout(timer));
+  });
+  try {
+    await chrome.tabs.reload(tabId);
+    await Promise.race([loaded, expired]);
+  } finally {
+    for (const fn of done) fn();
+  }
+}
+
 async function run(
   method: string,
   def: MethodDef,
   params: unknown,
+  deadline: number | undefined,
   waitedMs = 0,
 ): Promise<unknown> {
   const tabId = tabIdOf(params);
   if (def.gated && tabId !== undefined) {
-    await (def.checksTargetUrl ? gateTab(tabId, { skipUrlChecks: true }) : gateTab(tabId));
+    const tab = await (def.checksTargetUrl
+      ? gateTab(tabId, { skipUrlChecks: true })
+      : gateTab(tabId));
     if (!UNQUEUED.has(method)) await assertNoDialog(tabId);
     // The debugger attaches on the first gated call, so dialogs from any call reach the
     // extension (D-026). `tabs.navigate` must work on pages that refuse a debugger (D-082).
-    await (def.checksTargetUrl ? attachIfPossible(tabId) : attach(tabId));
+    // A discarded tab answers CDP commands only after it loads (D-091): `tabs.navigate` loads
+    // it without the debugger, and other methods reload it first.
+    if (def.checksTargetUrl) {
+      if (!tab.discarded) await attachIfPossible(tabId);
+    } else {
+      if (tab.discarded) await reloadDiscarded(tabId, deadline);
+      await attach(tabId);
+    }
   }
   return def.handler(params, { waitedMs });
+}
+
+/** The time (ms since epoch) at which the server gives up on the call (D-051). */
+function deadlineOf(method: string, params: unknown, arrivedAt: number): number | undefined {
+  if (!isTimedMethod(method)) return undefined;
+  return arrivedAt + methodTimeoutMs(method, params as { timeoutMs?: number });
 }
 
 function enqueue(tabId: number, task: () => Promise<unknown>): Promise<unknown> {
@@ -115,8 +178,9 @@ export function route(method: string, params: unknown): Promise<unknown> {
     );
   }
   const tabId = tabIdOf(parsed.data);
+  const arrivedAt = Date.now();
+  const deadline = deadlineOf(method, parsed.data, arrivedAt);
   if (def.gated && tabId !== undefined && !UNQUEUED.has(method)) {
-    const arrivedAt = Date.now();
     // A dialog or file chooser resolves the call at once, also while it waits in the queue.
     // The abandoned work goes on and its late result is dropped (TSD-04 section 8, D-083).
     const watch = watchInterruptions(tabId);
@@ -126,21 +190,18 @@ export function route(method: string, params: unknown): Promise<unknown> {
       // The server gave up on this call when its timer ran out. Running it now would repeat
       // an action that the agent has already seen fail (D-051).
       const waitedMs = Date.now() - arrivedAt;
-      const timeoutMs = isTimedMethod(method)
-        ? methodTimeoutMs(method, parsed.data as { timeoutMs?: number })
-        : undefined;
-      if (timeoutMs !== undefined && waitedMs >= timeoutMs) {
+      if (deadline !== undefined && Date.now() >= deadline) {
         throw new RouterError(
           JSONRPC_ERRORS.APPLICATION,
-          `${method} waited ${waitedMs} ms in the tab queue and passed its ${timeoutMs} ms deadline.`,
+          `${method} waited ${waitedMs} ms in the tab queue and passed its ${deadline - arrivedAt} ms deadline.`,
           "TIMEOUT",
         );
       }
-      return Promise.race([run(method, def, parsed.data, waitedMs), watch.promise]);
+      return Promise.race([run(method, def, parsed.data, deadline, waitedMs), watch.promise]);
     });
     return Promise.race([queued, watch.promise]).finally(watch.cancel);
   }
-  return run(method, def, parsed.data);
+  return run(method, def, parsed.data, deadline);
 }
 
 /** Forget all methods and queues. Tests call it between cases. */

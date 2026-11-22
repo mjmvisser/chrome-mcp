@@ -120,11 +120,12 @@ export async function checkUrl(url: string): Promise<void> {
  * and 7, because step 6 depends on the method.
  * `skipUrlChecks` skips steps 3 and 4 on the current URL. `tabs.navigate` sets it, so the
  * agent can leave a blocked or restricted page (D-047). It checks the target URL instead.
+ * Returns the tab, so the router can see a discarded tab (D-091).
  */
 export async function gateTab(
   tabId: number,
   options: { skipUrlChecks?: boolean } = {},
-): Promise<void> {
+): Promise<chrome.tabs.Tab> {
   let tab: chrome.tabs.Tab;
   try {
     tab = await chrome.tabs.get(tabId);
@@ -135,9 +136,10 @@ export async function gateTab(
   if (!allowAnyTab && !(await isMcpTab(tabId))) {
     throw new GateError("TAB_NOT_IN_GROUP", `Tab ${tabId} is not in the MCP group.`);
   }
-  if (options.skipUrlChecks) return;
+  if (options.skipUrlChecks) return tab;
   const url = tab.url || tab.pendingUrl || "";
   await checkUrl(url);
+  return tab;
 }
 
 /**

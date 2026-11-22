@@ -175,7 +175,7 @@ describe("gate order (TSD-04 section 6)", () => {
   it("step 2: a tab in popupTabIds is an MCP tab (opener rule)", async () => {
     addTab(1, "http://localhost/", -1);
     session.popupTabIds = [1];
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
   });
 
   it("step 2: allowAnyTab lifts the group check but not steps 3 and 4", async () => {
@@ -183,7 +183,7 @@ describe("gate order (TSD-04 section 6)", () => {
     addTab(2, "chrome://settings", -1);
     addTab(3, "https://example.com/", -1);
     settings({ allowAnyTab: true });
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
     expect((await codeOf(gateTab(2))).code).toBe("RESTRICTED_URL");
     expect((await codeOf(gateTab(3))).code).toBe("DOMAIN_NOT_ALLOWED");
   });
@@ -204,38 +204,38 @@ describe("gate order (TSD-04 section 6)", () => {
   it("step 4: the seeded allowlist passes localhost and 127.0.0.1", async () => {
     addTab(1, "http://localhost:3000/");
     addTab(2, "http://127.0.0.1:8080/");
-    await expect(gateTab(1)).resolves.toBeUndefined();
-    await expect(gateTab(2)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
+    await expect(gateTab(2)).resolves.toMatchObject({ id: 2 });
   });
 
   it("step 4: about:blank passes in allowlist mode", async () => {
     addTab(1, "about:blank");
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
   });
 
   it("step 4: a data: URL fails in allowlist mode and passes in all mode", async () => {
     addTab(1, "data:text/html,x");
     expect((await codeOf(gateTab(1))).code).toBe("DOMAIN_NOT_ALLOWED");
     settings({ allowlistMode: "all" });
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
   });
 
   it("all mode skips step 4", async () => {
     addTab(1, "https://example.com/");
     settings({ allowlistMode: "all" });
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
   });
 
   it("an allowlist pattern from settings passes its host", async () => {
     addTab(1, "https://app.example.com/");
     settings({ allowlist: ["example.com"] });
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
   });
 
   it("NV-5: allowlist mode passes file:// with file access and gives RESTRICTED_URL without", async () => {
     addTab(1, "file:///tmp/a.html");
     fileAccess = true;
-    await expect(gateTab(1)).resolves.toBeUndefined();
+    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
     fileAccess = false;
     expect((await codeOf(gateTab(1))).code).toBe("RESTRICTED_URL");
   });
@@ -261,7 +261,7 @@ describe("gate order (TSD-04 section 6)", () => {
     addTab(3, "https://example.com/");
     addTab(4, "https://example.com/", -1);
     for (const id of [1, 2, 3]) {
-      await expect(gateTab(id, { skipUrlChecks: true }), String(id)).resolves.toBeUndefined();
+      await expect(gateTab(id, { skipUrlChecks: true }), String(id)).resolves.toMatchObject({ id });
     }
     expect((await codeOf(gateTab(4, { skipUrlChecks: true }))).code).toBe("TAB_NOT_IN_GROUP");
     expect((await codeOf(gateTab(99, { skipUrlChecks: true }))).code).toBe("TAB_NOT_FOUND");
@@ -274,7 +274,7 @@ describe("gate order (TSD-04 section 6)", () => {
     expect(result.code).toBe("DOMAIN_NOT_ALLOWED");
     expect(result.message).toContain("evil.example");
     // `tabs.navigate` still leaves the block page.
-    await expect(gateTab(1, { skipUrlChecks: true })).resolves.toBeUndefined();
+    await expect(gateTab(1, { skipUrlChecks: true })).resolves.toMatchObject({ id: 1 });
   });
 
   it("a RESTRICTED_URL message names the scheme and host, never the path, query, or fragment", async () => {

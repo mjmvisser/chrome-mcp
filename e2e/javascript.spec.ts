@@ -123,3 +123,46 @@ test("alert(1) in the code returns Dialog open; after handle_dialog the tab work
   const next = await harness.callTool("javascript_tool", { tabId, code: "document.title" });
   expect(next.text).toBe('type: string\n"Fixture Page 2"');
 });
+
+test("EX-24: on a discarded MCP tab, inactive or active, javascript_tool and navigate reload work", async ({
+  harness,
+}) => {
+  const discard = (tabId: number): Promise<number> =>
+    harness.worker.evaluate(async (id) => {
+      const tab = await chrome.tabs.discard(id);
+      if (tab?.id === undefined || !tab.discarded) throw new Error(`tab ${id} was not discarded`);
+      return tab.id;
+    }, tabId);
+  const title = async (tabId: number, expected: string): Promise<void> => {
+    const result = await harness.callTool("javascript_tool", {
+      tabId,
+      code: "document.title",
+      timeoutMs: 5000,
+    });
+    expect(result.isError, result.text).toBe(false);
+    expect(result.text).toBe(`type: string\n"${expected}"`);
+  };
+
+  const inactive = await openMcpTab(harness, "page2.html");
+  const active = await openMcpTab(harness, "index.html");
+
+  // The gate reloads a discarded tab before the debugger attach.
+  const first = await discard(inactive);
+  expect(first).not.toBe(inactive);
+  await title(first, "Fixture Page 2");
+
+  // `navigate` loads a discarded tab without the debugger.
+  const second = await discard(first);
+  const reloaded = await harness.callTool("navigate", {
+    tabId: second,
+    url: "reload",
+    waitUntil: "load",
+    timeoutMs: 10000,
+  });
+  expect(reloaded.isError, reloaded.text).toBe(false);
+  expect(reloaded.text).toMatch(/"Fixture Page 2" \(load, \d+ ms\)$/);
+  await title(second, "Fixture Page 2");
+
+  const third = await discard(active);
+  await title(third, "Fixture Index");
+});

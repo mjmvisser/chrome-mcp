@@ -13,7 +13,7 @@ import { registerMethod, resetRouterForTests, route, RouterError } from "../src/
 
 vi.mock("../src/permissions.js", async (importOriginal) => ({
   GateError: (await importOriginal<typeof import("../src/permissions.js")>()).GateError,
-  gateTab: vi.fn(() => Promise.resolve()),
+  gateTab: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock("../src/debugger.js", () => ({
   attach: vi.fn(() => Promise.resolve()),
@@ -420,5 +420,117 @@ describe("D-051: queue deadline", () => {
     expect(handled.map((h) => h.label)).toEqual(["a", "c"]);
     release[1]?.();
     await third;
+  });
+});
+
+describe("EX-25: discarded tab (D-091)", () => {
+  type NavListener = (d: { tabId: number; frameId: number; error?: string }) => void;
+  let completed: Set<NavListener>;
+  let errored: Set<NavListener>;
+  let reload: ReturnType<typeof vi.fn>;
+  const order: string[] = [];
+
+  const event = (set: Set<NavListener>) => ({
+    addListener: (fn: NavListener) => set.add(fn),
+    removeListener: (fn: NavListener) => set.delete(fn),
+  });
+  const fire = (set: Set<NavListener>, d: { tabId: number; frameId: number; error?: string }) => {
+    for (const fn of [...set]) fn(d);
+  };
+
+  beforeEach(() => {
+    resetRouterForTests();
+    order.length = 0;
+    completed = new Set();
+    errored = new Set();
+    reload = vi.fn(() => {
+      order.push("reload");
+      return Promise.resolve();
+    });
+    vi.mocked(gateTab).mockResolvedValue({ discarded: true } as chrome.tabs.Tab);
+    vi.mocked(attach).mockImplementation(() => {
+      order.push("attach");
+      return Promise.resolve();
+    });
+    vi.stubGlobal("chrome", {
+      storage: {
+        session: { get: vi.fn(() => Promise.resolve({})), set: vi.fn(() => Promise.resolve()) },
+      },
+      tabs: { reload },
+      webNavigation: { onCompleted: event(completed), onErrorOccurred: event(errored) },
+    });
+    registerMethod("g", {
+      gated: true,
+      params: tabParams,
+      handler: () => {
+        order.push("handler");
+        return Promise.resolve("ok");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.mocked(gateTab).mockResolvedValue({} as chrome.tabs.Tab);
+    vi.mocked(attach).mockImplementation(() => Promise.resolve());
+    vi.useRealTimers();
+  });
+
+  it("reloads the tab and attaches after the main-frame load of that tab", async () => {
+    const call = route("g", { tabId: 5 });
+    await tick();
+    expect(order).toEqual(["reload"]);
+    expect(reload).toHaveBeenCalledWith(5);
+    fire(completed, { tabId: 5, frameId: 2 });
+    fire(completed, { tabId: 6, frameId: 0 });
+    fire(errored, { tabId: 5, frameId: 0, error: "net::ERR_ABORTED" });
+    await tick();
+    expect(order).toEqual(["reload"]);
+    fire(completed, { tabId: 5, frameId: 0 });
+    expect(await call).toBe("ok");
+    expect(order).toEqual(["reload", "attach", "handler"]);
+    expect(completed.size + errored.size).toBe(0);
+  });
+
+  it("a main-frame load error also ends the wait", async () => {
+    const call = route("g", { tabId: 5 });
+    await tick();
+    fire(errored, { tabId: 5, frameId: 0, error: "net::ERR_CONNECTION_REFUSED" });
+    expect(await call).toBe("ok");
+    expect(order).toEqual(["reload", "attach", "handler"]);
+  });
+
+  it("fails with TIMEOUT at the call deadline when the load does not finish", async () => {
+    vi.useFakeTimers({ now: 0 });
+    registerMethod("input.scroll", {
+      gated: true,
+      params: tabParams,
+      handler: () => Promise.resolve("ok"),
+    });
+    const call = route("input.scroll", { tabId: 5 });
+    const failed = expect(call).rejects.toMatchObject({ errorCode: "TIMEOUT" });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(order).toEqual(["reload"]);
+    await vi.advanceTimersByTimeAsync(1);
+    await failed;
+    expect(order).toEqual(["reload"]);
+    expect(completed.size + errored.size).toBe(0);
+  });
+
+  it("tabs.navigate (checksTargetUrl) neither reloads nor attaches a discarded tab", async () => {
+    registerMethod("n", {
+      gated: true,
+      checksTargetUrl: true,
+      params: tabParams,
+      handler: () => Promise.resolve("ok"),
+    });
+    expect(await route("n", { tabId: 5 })).toBe("ok");
+    expect(reload).not.toHaveBeenCalled();
+    expect(attachIfPossible).not.toHaveBeenCalled();
+  });
+
+  it("does not reload a tab that is not discarded", async () => {
+    vi.mocked(gateTab).mockResolvedValue({ discarded: false } as chrome.tabs.Tab);
+    expect(await route("g", { tabId: 5 })).toBe("ok");
+    expect(order).toEqual(["attach", "handler"]);
   });
 });
