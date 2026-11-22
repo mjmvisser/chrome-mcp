@@ -118,7 +118,7 @@ Checks:
 
 - [x] All tests listed in B-058 pass.
 - [x] The image tier limits in `shared/imageScale.ts` match the current Claude vision documentation.
-- [ ] **Manual (user), on a Retina Mac:**
+- [x] **Manual (user), on a Retina Mac:**
   - A screenshot has the size that `scaleFor` gives for the viewport. A click at a point read from the screenshot hits that element.
   - `cmd+a` then `Backspace` clears a text field. `cmd+z` restores it.
   - The debugging infobar appears. Cancelling it gives `DEBUGGER_DETACHED` once.
@@ -131,6 +131,8 @@ Manual check result (2026-11-22, Chrome 158.0.8127.37 arm64, Mac mini with an ex
 - Pass: screenshot size and click accuracy at scale 1 and 1.368; `cmd+a`, `Backspace`, and `cmd+z`; `DEBUGGER_DETACHED` once after Cancel; same screenshot size after the infobar wait; `Page.crash` (D-089); a covered window on the same Space.
 - Retina part: covered by IN-7 (device pixel ratio 2 in the container) and the run at scale 1.368 on real Chrome. The product owner has no Retina display and accepted this on 2026-11-22. Real Retina hardware is not tested.
 - Fail: capture on another Space, and capture of a covered window right after the infobar appears (B-101, D-093). Other findings: B-102 (D-094), B-103 (D-095). After the fixes, run the capture checks again on another Space and on a covered window.
+
+Recheck after B-101 to B-104 (2026-11-22, same setup): all pass. Capture on another Space shows the current page. Capture of a covered window right after the infobar appears works. A screenshot right after Cancel gives an image, and the next click gets `DEBUGGER_DETACHED` once. With 1Password on, `type` gives `DEBUGGER_BLOCKED` and `read_page` still works. Finding: the call that is running when Chrome ends the session gives `INTERNAL: Detached while handling command` (B-106).
 
 ### M6: Console, network, benchmark
 
