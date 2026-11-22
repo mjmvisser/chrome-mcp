@@ -107,7 +107,8 @@ const CLICKS: Record<InputMouseParams["action"], { button: "left" | "right"; cou
 /**
  * The hit test after the action, or undefined if it fails (TSD-05 section 2). It does not inject
  * the content script: after a click that navigated, the new document has none, so the hit test
- * fails and the old ref is not compared with an element of the new page.
+ * fails and the old ref is not compared with an element of the new page. `inputMouse` drops a
+ * hit test that another content script instance answered (B-105).
  */
 async function hitTestAfter(
   tabId: number,
@@ -128,9 +129,11 @@ export async function inputMouse(params: InputMouseParams): Promise<InputMouseRe
   const { viewport, s } = await viewportScale(tabId);
   let x: number;
   let y: number;
+  let documentId: string | undefined;
   if (ref !== undefined) {
     const resolved = (await sendToContent(tabId, "geom.resolveRef", { ref })) as ResolvedRef;
     ({ x, y } = resolved.center);
+    documentId = resolved.documentId;
   } else if (params.coordinate) {
     [x, y] = toCss(params.coordinate, viewport, s);
   } else {
@@ -141,7 +144,9 @@ export async function inputMouse(params: InputMouseParams): Promise<InputMouseRe
   const { button, count } = CLICKS[params.action];
   await clicks(tabId, x, y, button, count, modifiers);
 
-  const hit = await hitTestAfter(tabId, x, y, ref);
+  let hit = await hitTestAfter(tabId, x, y, ref);
+  // Another document answered (a page restored from the bfcache): the ref is not comparable (B-105).
+  if (hit && documentId !== undefined && hit.documentId !== documentId) hit = undefined;
   const [sx, sy] = cssToScreenshotPoint(x, y, s);
   const result: InputMouseResult = { x: sx, y: sy };
   if (hit) {

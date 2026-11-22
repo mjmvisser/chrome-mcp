@@ -1,7 +1,7 @@
 // Geometry ops for `computer` (TSD-05 section 2). All values are in CSS px.
 import { describe } from "./describe.js";
 import { ContentError } from "./error.js";
-import { refFor, resolve } from "./refs.js";
+import { documentId, refFor, resolve } from "./refs.js";
 
 export interface Viewport {
   innerWidth: number;
@@ -22,11 +22,15 @@ export interface ResolvedRef {
   rect: Rect;
   center: { x: number; y: number };
   description: string;
+  /** The content script instance that resolved the ref (TSD-06 section 2). */
+  documentId: string;
 }
 
 export interface HitTest {
   description: string;
   ref: string;
+  /** The content script instance that answered. */
+  documentId: string;
   /** True if the hit element is the target or inside it. False when no target ref was given. */
   matchesTarget: boolean;
 }
@@ -80,7 +84,7 @@ export function resolveRef(params: { ref: string }): ResolvedRef {
       `The center of ${params.ref} is outside the viewport after the scroll.`,
     );
   }
-  return { rect, center, description: `${describe(el)} [${params.ref}]` };
+  return { rect, center, description: `${describe(el)} [${params.ref}]`, documentId };
 }
 
 /** The deepest element at the point, through open shadow roots. */
@@ -123,6 +127,7 @@ export function hitTest(params: { x: number; y: number; ref?: string }): HitTest
   return {
     description: describe(hit),
     ref: refFor(hit),
+    documentId,
     matchesTarget: target !== undefined && composedContains(target, hit),
   };
 }

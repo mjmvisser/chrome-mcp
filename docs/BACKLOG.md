@@ -112,7 +112,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [ ] B-064 Benchmark script (`npm run bench`) for NFR-3: bridge round trip p50 over 1000 `tabs_context_mcp` calls, screenshot p50 over 20 captures spaced 600 ms apart (outside the 550 ms capture throttle), takeover time over 10 switches. Prints a table. Run in the container for the first two numbers, and on real Chrome for the manual record. (M)
 
 **MVP checkpoint after M6:** all P0 tools work end to end.
-- [ ] B-105 A page restored from the back-forward cache keeps its old content script, so a click that runs `history.back()` can still give a false "covered by" warning. Compare a per-document identity in the hit test. Found in M5 by B-104. (S)
+- [x] B-105 A page restored from the back-forward cache keeps its old content script, so a click that runs `history.back()` can still give a false "covered by" warning. Compare a per-document identity in the hit test. Found in M5 by B-104. (S)
 - [x] B-106 A CDP command that is running when Chrome ends the debugger session gives `INTERNAL: Detached while handling command`, although the action can have taken effect (`type` inserted its text). Map it to the error of the detach reason (`DEBUGGER_BLOCKED` or `DEBUGGER_DETACHED`), with a hint that the action may have run. Found in the M5 manual recheck. (S) Decided in D-100.
 - [ ] B-107 Server processes started by tests still leak: after the M5 agent runs, 2 `dist/index.js` processes had parent pid 1, one with a test `--import` hook. Find the test that does not stop its child (B-026). Found in the M5 manual recheck. (S)
 

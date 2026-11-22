@@ -286,6 +286,32 @@ describe("input.mouse (TSD-06 section 2)", () => {
     expect(result.warning).toBeUndefined();
   });
 
+  it("B-105: a hit test from another document gives no warning and no hit", async () => {
+    contentReplies["geom.resolveRef"] = {
+      rect: { x: 0, y: 0, width: 10, height: 10 },
+      center: { x: 5, y: 5 },
+      description: 'button "Back" [ref_2]',
+      documentId: "doc-a",
+    };
+    // A page restored from the bfcache answers with its own content script.
+    contentReplies["geom.hitTest"] = {
+      description: "div",
+      ref: "ref_7",
+      documentId: "doc-b",
+      matchesTarget: false,
+    };
+    const other = await inputMouse({ tabId: 1, action: "left_click", ref: "ref_2", modifiers: [] });
+    expect(other).toEqual({ x: 5, y: 5 });
+    contentReplies["geom.hitTest"] = {
+      description: "div",
+      ref: "ref_7",
+      documentId: "doc-a",
+      matchesTarget: false,
+    };
+    const same = await inputMouse({ tabId: 1, action: "left_click", ref: "ref_2", modifiers: [] });
+    expect(same.warning).toBe("covered by div [ref_7]");
+  });
+
   it("B-104: after a click that navigated, the hit test does not inject, and the output has no hit", async () => {
     contentReplies["geom.resolveRef"] = {
       rect: { x: 0, y: 0, width: 10, height: 10 },

@@ -6,6 +6,9 @@ const refToEl = new Map<string, WeakRef<Element>>();
 const elToRef = new WeakMap<Element, string>();
 let next = 1;
 
+/** The identity of this content script instance. A restored or new document has another one. */
+export const documentId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+
 /** The ref of `el`. A new element gets the next number. */
 export function refFor(el: Element): string {
   const existing = elToRef.get(el);
