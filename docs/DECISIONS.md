@@ -104,6 +104,10 @@ Rules:
 | D-095 | 2026-11-22 | Screenshots do not attach the debugger on their own | Accepted |
 | D-096 | 2026-11-22 | The `javascript_tool` timer uses the remaining time | Accepted |
 | D-097 | 2026-11-22 | A `javascript_tool` result that is not ready at the deadline gives `TIMEOUT` | Accepted |
+| D-098 | 2026-11-22 | `maxBodyBytes: 0` means no body | Accepted |
+| D-099 | 2026-11-22 | `networkidle` without a debugger session waits for `load` | Accepted |
+| D-100 | 2026-11-22 | A command that ends with the debugger session gives `DEBUGGER_DETACHED` | Accepted |
+| D-101 | 2026-11-22 | Console times are UTC | Accepted |
 
 ---
 
@@ -767,3 +771,27 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** The `js.evaluate` timer (D-096) also limits the mapping of the result (TSD-06 section 6, steps 2-5). If `Runtime.evaluate` returned before the timer fires, but the mapping has not finished, the call returns `TIMEOUT` with the message "The code finished, but its result was not ready within <timeoutMs> ms." The tab is not marked as stuck (D-089).
 - **Alternatives:** Return the result when the mapping ends, after the deadline.
 - **Reason:** The product owner accepted it on 2026-11-22. The server stops its wait at `timeoutMs` + 2 s, so a late result can arrive after the server has returned `TIMEOUT`. The message tells the agent that the code ran, so the agent does not run it again. The renderer is not blocked, because `Runtime.evaluate` returned, so `navigate` must not crash it.
+
+## D-098: `maxBodyBytes: 0` means no body
+
+- **Decision:** In `read_network_requests`, `maxBodyBytes: 0` truncates each body to 0 bytes. With `includeBodies: true`, the output shows only the body marker with the full size, for example `<body omitted, 3120 bytes>` (B-061).
+- **Alternatives:** 0 means no limit for each body. The 40000-character tool output cap still applies.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M6. A byte limit of 0 has this meaning in usual use. The schema maximum of 1000000 stays the only upper limit, so the schema has no special value.
+
+## D-099: `networkidle` without a debugger session waits for `load`
+
+- **Decision:** If `navigate` with `waitUntil: "networkidle"` runs on a tab without a debugger session, it waits for `load` only and returns `waited: "load"`. This occurs when the user cancelled the infobar, when Chrome refuses the debugger (`DEBUGGER_BLOCKED`, D-094), or on a page that refuses a debugger (B-062).
+- **Alternatives:** Fail with the debugger error; wait for `load` and then 500 ms, and report `networkidle`.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M6. The in-flight count (TSD-07 section 3.4) needs the CDP `Network` events. `navigate` must work without a debugger session, so the agent can leave a blocked page (D-082). The `waited` value tells the agent that network idle was not checked.
+
+## D-100: A command that ends with the debugger session gives `DEBUGGER_DETACHED`
+
+- **Decision:** If a CDP command fails because Chrome ended the debugger session during the command (`Detached while handling command`), the call returns `DEBUGGER_DETACHED`. The hint says that the action may have run, and that the agent must examine the page before it repeats the action. This result uses up the one `DEBUGGER_DETACHED` result of the `declined` mark (TSD-04 section 7), so the next gated call attaches again. If a frame of another extension ended the session, that attach gives `DEBUGGER_BLOCKED` with its own hint. The extension does not attach again to find the cause (B-106).
+- **Alternatives:** Attach again at once to find the cause: a refusal gives `DEBUGGER_BLOCKED`, a success gives `DEBUGGER_DETACHED`.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M6. The `onDetach` reason is only `target_closed` or `canceled_by_user`, so it cannot identify a frame of another extension. An attach after a user cancel would show the infobar again without a request from the user. In the M5 manual check, `type` inserted its text and then returned `INTERNAL`, so an agent could insert the text two times.
+
+## D-101: Console times are UTC
+
+- **Decision:** `read_console_messages` formats the `[HH:MM:SS.mmm]` time of each entry in UTC. The header line says `times in UTC` (B-060).
+- **Alternatives:** Format in the local time of the Mac. The extension sends its UTC offset in the `console.read` result.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M6. The server formats the lines in the container, which has no information about the time zone of the Mac. UTC needs no protocol field, and the server log also uses UTC.

@@ -106,7 +106,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 ## M6: Console, network, benchmark
 
 - [ ] B-060 `observe.ts` console buffer and formatting. Tool `read_console_messages`. (M)
-- [ ] B-061 Network buffer, bodies. Tool `read_network_requests`. (M) Decide: does `maxBodyBytes: 0` mean no body or no limit?
+- [ ] B-061 Network buffer, bodies. Tool `read_network_requests`. (M) Decide: does `maxBodyBytes: 0` mean no body or no limit? Decided in D-098.
 - [ ] B-062 In-flight counter and `networkidle` for `navigate`. (S)
 - [ ] B-063 Tests OB-1 to OB-11. (M)
 - [ ] B-064 Benchmark script (`npm run bench`) for NFR-3: bridge round trip p50 over 1000 `tabs_context_mcp` calls, screenshot p50 over 20 captures spaced 600 ms apart (outside the 550 ms capture throttle), takeover time over 10 switches. Prints a table. Run in the container for the first two numbers, and on real Chrome for the manual record. (M)
