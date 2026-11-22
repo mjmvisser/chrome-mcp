@@ -738,7 +738,7 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 
 ## D-094: Frames of other extensions end the debugger session
 
-- **Decision:** An attach that fails with "Cannot access a chrome-extension:// URL of different extension" gives the new error code `DEBUGGER_BLOCKED`. Its hint says that another extension has a frame in the page, and asks the user to turn off that extension's inline menu for the site. `read_page`, `find`, `get_page_text`, `form_input`, and screenshots run without the debugger when the attach fails, as `navigate` does (D-082). Only the actions that need CDP fail.
+- **Decision:** An attach or a CDP command that Chrome refuses with "Cannot access a chrome-extension:// URL of different extension" gives the new error code `DEBUGGER_BLOCKED`. A command can get this refusal after a successful attach, when the frame loads later. Its hint says that another extension has a frame in the page, and asks the user to turn off that extension's inline menu for the site. `read_page`, `find`, `get_page_text`, `form_input`, and screenshots run without the debugger when the attach fails, as `navigate` does (D-082). Only the actions that need CDP fail.
 - **Question:** What does the extension do when another extension puts a frame into an MCP tab?
 - **Facts:** In the M5 manual check on 2026-11-22, a click into a text field made 1Password (8.12.46.29) add its frame to the page. During the next `type` call, Chrome ended the debugger session (`Detached while handling command`). Each later attach failed with `Cannot access a chrome-extension:// URL of different extension`, which the extension maps to `RESTRICTED_URL` with the hint "Navigate to a normal page". With 1Password off, the same steps worked.
 - **Options:**
