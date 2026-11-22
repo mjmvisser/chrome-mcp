@@ -98,6 +98,7 @@ Rules:
 | D-089 | 2026-11-22 | `navigate` crashes a renderer that a timed-out `javascript_tool` call blocks | Accepted |
 | D-090 | 2026-11-22 | The extension holds requests during the `serverProof` check | Accepted |
 | D-091 | 2026-11-22 | The gate reloads a discarded tab before the debugger attach | Accepted |
+| D-092 | 2026-11-22 | EX-4 allows 35 s for the reconnect | Accepted |
 
 ---
 
@@ -707,3 +708,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** If `chrome.tabs.get` gives `discarded: true` for the target tab, the gate reloads the tab before the debugger attach. `navigate` does not attach for a discarded tab, so its own load wakes the tab.
 - **Alternatives:** Fail with a new error code and a hint to run `navigate` `reload`; stop waiting for the CDP domain commands in the attach (TSD-04 section 7).
 - **Reason:** The product owner chose it on 2026-11-22, during M5. On a discarded tab, `chrome.debugger.attach` works, but no CDP command gets an answer until the tab loads, so every tool call on the tab waited until its timeout (B-100, Chromium 1255). Chrome also reloads a discarded tab when the user clicks it. The page state is already lost when Chrome discards the tab.
+
+## D-092: EX-4 allows 35 s for the reconnect
+
+- **Decision:** Test EX-4 passes when the extension reconnects within 35 s after its service worker stops: the 30 s keep-alive alarm period, plus 5 s for the restart and the connection.
+- **Alternatives:** 32 s; keep 30 s and record the test as unstable.
+- **Reason:** The product owner chose it on 2026-11-22, during M5. Only the keep-alive alarm starts a stopped service worker, and 30 s is the shortest alarm period in Chrome 120 and later (NFR-7). With a 30 s limit, one run failed at 30004 ms.

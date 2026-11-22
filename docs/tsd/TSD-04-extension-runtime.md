@@ -300,7 +300,7 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-1 | Allowlist matcher table in 6.2, plus IDNA and port cases | Unit |
 | EX-2 | Restricted URL list | Unit |
 | EX-3 | Badge `ON` after `hello`, `OFF` after server stop | E2E |
-| EX-4 | Worker target closed: it reconnects within 30 s | E2E |
+| EX-4 | Worker target closed: it reconnects within 35 s (the 30 s keep-alive alarm period, plus 5 s for the restart and the connection) | E2E |
 | EX-5 | Tool on a tab outside the MCP tabs returns `TAB_NOT_IN_GROUP` | E2E |
 | EX-6 | Allowlist mode: `navigate` to a non-listed host returns `DOMAIN_NOT_ALLOWED` | E2E |
 | EX-7 | User closes the agent window, then `tabs_context_mcp { createIfEmpty: true }` opens a new agent window and group | E2E |

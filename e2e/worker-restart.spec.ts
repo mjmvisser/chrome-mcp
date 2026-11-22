@@ -9,7 +9,7 @@ function connectionState(page: Page): Promise<string | undefined> {
   });
 }
 
-test("EX-4: the worker target is closed; the extension reconnects within 30 s", async ({
+test("EX-4: the worker target is closed; the extension reconnects within 35 s", async ({
   harness,
 }) => {
   // An extension page reads the state while the worker is stopped. It opens first: a new tab
@@ -42,8 +42,9 @@ test("EX-4: the worker target is closed; the extension reconnects within 30 s", 
     40_000,
   );
   expect(reconnected).toBe(true);
-  // The keep-alive alarm (30 s period) started the worker again (TSD-04 section 3.1).
-  expect(Date.now() - stoppedAt).toBeLessThan(30_000);
+  // The keep-alive alarm (30 s period) started the worker again (TSD-04 section 3.1). The
+  // limit adds 5 s for the restart and the connection after the alarm.
+  expect(Date.now() - stoppedAt).toBeLessThan(35_000);
 
   const result = await harness.callTool("tabs_context_mcp");
   expect(result.isError, result.text).toBe(false);
