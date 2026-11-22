@@ -144,13 +144,15 @@ Checks:
 - [x] `npm run bench` prints the three NFR-3 numbers. The container numbers meet NFR-3. The user records the real Chrome numbers in the B-064 task.
 - [x] MVP review: every P0 row in PRD sections 6.1-6.4 has a passing test or a completed manual check. Gaps go into BACKLOG.md.
 
-MVP review result (2026-11-22): every P0 row in PRD sections 6.1-6.4 has at least one test that is not skipped, except FR-C1. The M6 manual check covers FR-C1: `/mcp` Reconnect started the server from `.mcp.json` as a child of the Claude Code session, and the tools worked. Gap: B-112 (the extension did not reconnect within 30 s after a normal close, FR-C3 and FR-C7). The M1 and M2 manual checks above were never ticked. Automated tests cover their requirements (EX-3, TB-1, BP-8, BP-13).
+MVP review result (2026-11-22): every P0 row in PRD sections 6.1-6.4 has at least one test that is not skipped, except FR-C1. The M6 manual check covers FR-C1: `/mcp` Reconnect started the server from `.mcp.json` as a child of the Claude Code session, and the tools worked. Gap: B-112 (the extension did not reconnect within 30 s after a normal close, FR-C3 and FR-C7). B-112 is fixed, and the recheck below passes. The M1 and M2 manual checks above were never ticked. Automated tests cover their requirements (EX-3, TB-1, BP-8, BP-13).
 
 Manual check result (2026-11-22, Chrome 158 arm64, Mac mini with an external non-Retina display, device pixel ratio 1, fixture site on port 8080):
 
 - Pass: `read_console_messages` on `console.html` gives the log, warning, error, info, and exception entries with UTC times and the page line; `onlyErrors` with `pattern: "^api"` gives one entry; `clear` empties the buffer. `read_network_requests` gives the page lines and the documents, and `includeBodies` with `maxBodyBytes: 200` cuts the bodies with the `bytes` marker. `navigate` with `networkidle` on `networkidle.html` waits for the delayed fetch (`Fetch Done`). The real Chrome benchmark meets NFR-3 (B-064).
 - With 1Password on, CDP actions on `login.html` give `DEBUGGER_BLOCKED` with the hint, and `read_page` and `find` still work (D-094). A session end during a CDP command (B-106, D-100) did not occur, so the unit tests EX-29 are the only check of it.
 - Findings: B-110, B-111, B-112.
+
+Recheck after B-112 (2026-11-22, same setup, D-107): after `npm run bench -- --real` ended, the extension connected to the session server again within 21 s, without the popup. Before the fix, it did not connect within 60 s. The benchmark numbers of this run also meet NFR-3: bridge round trip p50 1.5 ms, screenshot p50 64.3 ms, takeover max 511.0 ms.
 
 ### M7: Media
 
