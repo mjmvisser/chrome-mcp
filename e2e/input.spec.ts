@@ -109,6 +109,18 @@ test("a click on a covered ref warns and names the covering element", async ({ h
   expect(text).toMatch(/\nwarning: covered by \S+ \[ref_\d+\]$/);
 });
 
+test("B-104: a ref click on a link that navigates gives no covered warning", async ({
+  harness,
+}) => {
+  const tabId = await openMcpTab(harness, "navigate-link.html");
+  const ref = await refFor(harness, tabId, /link "Next page"/);
+  const text = await call(harness, { tabId, action: "left_click", ref });
+  expect(text).not.toContain("covered by");
+  await expect
+    .poll(() => harness.context.pages().some((p) => p.url() === harness.fixtureUrl("page2.html")))
+    .toBe(true);
+});
+
 test("a coordinate outside the viewport gives INVALID_ARGUMENT", async ({ harness }) => {
   const tabId = await openMcpTab(harness, "input.html");
   const result = await harness.callTool("computer", {

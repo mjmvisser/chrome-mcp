@@ -1,4 +1,5 @@
 import { GateError } from "./permissions.js";
+import { delay, messageOf } from "./util.js";
 
 /** CDP protocol version for `chrome.debugger.attach` (TSD-04 section 7). */
 const PROTOCOL_VERSION = "1.3";
@@ -34,10 +35,6 @@ const eventHandlers = new Map<string, Set<CdpEventHandler>>();
 const detachHandlers = new Set<DetachHandler>();
 let restored: Promise<void> | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 function isNotAttached(err: unknown): boolean {
   return /not attached/i.test(messageOf(err));
@@ -106,8 +103,6 @@ function attachError(message: string, options?: ErrorOptions): GateError {
   }
   return new GateError("DEBUGGER_ATTACH_FAILED", `The debugger cannot attach: ${message}`);
 }
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Wait until the tab height differs from `before`, for at most 1000 ms (D-086). The first
@@ -229,6 +224,27 @@ export async function send<T = unknown>(
     drop(tabId);
     await attach(tabId);
     return await sendCommand<T>(tabId, method, params);
+  }
+}
+
+/**
+ * Send a cleanup command only if the tab has a session (B-104). It never attaches, so it does
+ * not bring the infobar back after the user cancelled it, and it does not use up the one
+ * `DEBUGGER_DETACHED` result. Without a session, or when Chrome says that the session is gone,
+ * it resolves and sends nothing more. Other CDP errors reject.
+ */
+export async function sendIfAttached(
+  tabId: number,
+  method: string,
+  params?: Record<string, unknown>,
+): Promise<void> {
+  await restoreAttached();
+  if (!attached.has(tabId)) return;
+  try {
+    await sendCommand(tabId, method, params);
+  } catch (err) {
+    if (!isNotAttached(err)) throw err;
+    drop(tabId);
   }
 }
 

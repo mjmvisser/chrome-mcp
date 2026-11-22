@@ -14,6 +14,11 @@ function send(tabId: number, op: string, params: unknown): Promise<ContentReply>
   return chrome.tabs.sendMessage(tabId, { op, params }, { frameId: 0 });
 }
 
+function resultOf(reply: ContentReply): unknown {
+  if (!reply.ok) throw new RouterError(JSONRPC_ERRORS.APPLICATION, reply.message, reply.code);
+  return reply.result;
+}
+
 /**
  * Run `op` in the content script of the tab's top frame (TSD-04 section 9).
  * If no content script listens, inject it and retry once.
@@ -27,6 +32,17 @@ export async function sendToContent(tabId: number, op: string, params?: unknown)
     await ensureContent(tabId);
     reply = await send(tabId, op, params);
   }
-  if (!reply.ok) throw new RouterError(JSONRPC_ERRORS.APPLICATION, reply.message, reply.code);
-  return reply.result;
+  return resultOf(reply);
+}
+
+/**
+ * Run `op` only in a content script that already listens in the top frame. It does not inject,
+ * so after a navigation it rejects: the new document has no content script (TSD-05 section 2).
+ */
+export async function sendToCurrentContent(
+  tabId: number,
+  op: string,
+  params?: unknown,
+): Promise<unknown> {
+  return resultOf(await send(tabId, op, params));
 }

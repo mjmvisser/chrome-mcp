@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sendToContent } from "../src/contentBridge.js";
-import { on, send } from "../src/debugger.js";
+import { sendToContent, sendToCurrentContent } from "../src/contentBridge.js";
+import { on, send, sendIfAttached } from "../src/debugger.js";
 import { inputDrag, inputKey, inputMouse, inputScroll, inputType } from "../src/input.js";
 import type { RouterError } from "../src/router.js";
 
 vi.mock("../src/debugger.js", () => ({
   on: vi.fn(() => () => undefined),
   send: vi.fn(() => Promise.resolve({})),
+  sendIfAttached: vi.fn(() => Promise.resolve()),
 }));
-vi.mock("../src/contentBridge.js", () => ({ sendToContent: vi.fn() }));
+vi.mock("../src/contentBridge.js", () => ({
+  sendToContent: vi.fn(),
+  sendToCurrentContent: vi.fn(),
+}));
 
 const VIEWPORT = {
   innerWidth: 1280,
@@ -21,9 +25,20 @@ const VIEWPORT = {
 let contentReplies: Record<string, unknown>;
 let os: string;
 
-/** The CDP calls, as `[method, params]`. */
+/** The CDP calls of `send` and `sendIfAttached` in call order, as `[method, params]`. */
 const calls = (): [string, Record<string, unknown>][] =>
-  vi.mocked(send).mock.calls.map(([, method, params]) => [method, params ?? {}]);
+  [vi.mocked(send).mock, vi.mocked(sendIfAttached).mock]
+    .flatMap((mock) =>
+      mock.calls.map(
+        ([, method, params], i) =>
+          [mock.invocationCallOrder[i] ?? 0, method, params ?? {}] as const,
+      ),
+    )
+    .sort((a, b) => a[0] - b[0])
+    .map(([, method, params]) => [method, params]);
+
+/** The methods sent with `sendIfAttached`: cleanup commands that never attach (B-104). */
+const cleanups = (): string[] => vi.mocked(sendIfAttached).mock.calls.map(([, method]) => method);
 
 const keyEvents = (): string[] =>
   calls()
@@ -37,14 +52,19 @@ const keyEvents = (): string[] =>
 beforeEach(() => {
   vi.mocked(send).mockReset();
   vi.mocked(send).mockResolvedValue({});
+  vi.mocked(sendIfAttached).mockReset();
+  vi.mocked(sendIfAttached).mockResolvedValue(undefined);
   vi.mocked(on).mockReset();
   vi.mocked(on).mockReturnValue(() => undefined);
   contentReplies = { "geom.viewport": VIEWPORT };
+  const reply = (_tabId: number, op: string): Promise<unknown> => {
+    const value = contentReplies[op];
+    return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
+  };
   vi.mocked(sendToContent).mockReset();
-  vi.mocked(sendToContent).mockImplementation((_tabId, op) => {
-    const reply = contentReplies[op];
-    return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply);
-  });
+  vi.mocked(sendToContent).mockImplementation(reply);
+  vi.mocked(sendToCurrentContent).mockReset();
+  vi.mocked(sendToCurrentContent).mockImplementation(reply);
   os = "linux";
   vi.stubGlobal("chrome", {
     storage: { session: { get: vi.fn(() => Promise.resolve({ imageTier: "standard" })) } },
@@ -237,7 +257,11 @@ describe("input.mouse (TSD-06 section 2)", () => {
       modifiers: [],
     });
     expect(calls()[0]?.[1]).toMatchObject({ x: 60, y: 40 });
-    expect(sendToContent).toHaveBeenCalledWith(1, "geom.hitTest", { x: 60, y: 40, ref: "ref_2" });
+    expect(sendToCurrentContent).toHaveBeenCalledWith(1, "geom.hitTest", {
+      x: 60,
+      y: 40,
+      ref: "ref_2",
+    });
     expect(result).toEqual({
       x: 60,
       y: 40,
@@ -261,6 +285,25 @@ describe("input.mouse (TSD-06 section 2)", () => {
     });
     expect(result.warning).toBeUndefined();
   });
+
+  it("B-104: after a click that navigated, the hit test does not inject, and the output has no hit", async () => {
+    contentReplies["geom.resolveRef"] = {
+      rect: { x: 0, y: 0, width: 10, height: 10 },
+      center: { x: 5, y: 5 },
+      description: 'link "Next" [ref_2]',
+    };
+    contentReplies["geom.hitTest"] = new Error(
+      "Could not establish connection. Receiving end does not exist.",
+    );
+    const result = await inputMouse({
+      tabId: 1,
+      action: "left_click",
+      ref: "ref_2",
+      modifiers: [],
+    });
+    expect(result).toEqual({ x: 5, y: 5 });
+    expect(sendToContent).not.toHaveBeenCalledWith(1, "geom.hitTest", expect.anything());
+  });
 });
 
 describe("input.drag (TSD-06 section 4.3)", () => {
@@ -282,6 +325,8 @@ describe("input.drag (TSD-06 section 4.3)", () => {
     ]);
     expect(calls()[0]?.[1]).toEqual({ enabled: true });
     expect(calls().at(-1)?.[1]).toEqual({ enabled: false });
+    // B-104: the cleanup does not attach again after the user cancelled the infobar.
+    expect(cleanups()).toEqual(["Input.setInterceptDrags"]);
     expect(calls().at(-2)?.[1]).toMatchObject({ x: 110, y: 10, buttons: 0 });
   });
 
@@ -328,6 +373,7 @@ describe("input.drag (TSD-06 section 4.3)", () => {
       "boom",
     );
     expect(calls().at(-1)).toEqual(["Input.setInterceptDrags", { enabled: false }]);
+    expect(cleanups()).toEqual(["Input.setInterceptDrags"]);
   });
 });
 

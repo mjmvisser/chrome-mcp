@@ -47,6 +47,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 | `permissions.ts` | Permission gate and restricted-URL check. |
 | `netRules.ts` | `declarativeNetRequest` session rules (section 6.3). |
 | `debugger.ts` | Attach, detach, send commands, route events (section 7). |
+| `util.ts` | Helpers that more than one module uses: `delay(ms)` and `messageOf(err)`. |
 | `dialogs.ts` | Dialog state per tab, file chooser events (section 8). |
 | `contentBridge.ts` | Inject the content script and send messages to it. |
 | `navigation.ts` | `tabs.navigate` with wait conditions. |
@@ -192,6 +193,7 @@ In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session r
 attach(tabId): Promise<void>               // idempotent; shares one in-flight promise per tab
 attachIfPossible(tabId): Promise<boolean>  // gate step 7 for tabs.navigate and the DOM tools (D-082, D-094); never rejects; true if the tab has a session
 send<T>(tabId, method, params?): Promise<T> // attaches first if needed
+sendIfAttached(tabId, method, params?): Promise<void> // cleanup commands; never attaches
 on(method, handler: (tabId, params) => void): () => void      // returns the unsubscribe function
 onDetached(handler: (tabId, reason) => void): () => void      // Chrome detach and detach(tabId)
 isAttached(tabId): boolean
@@ -199,6 +201,7 @@ detach(tabId), detachAll(): Promise<void>
 ```
 
 - `input.ts`, `capture.ts`, `observe.ts`, and `js.evaluate` use `send` for commands and `on` for events. Event handlers run synchronously. An error in one handler does not stop the others.
+- Cleanup commands use `sendIfAttached`: `Input.setInterceptDrags { enabled: false }` at the end of a drag, `Runtime.releaseObject` in `js.evaluate`, and `Page.crash` for a stuck tab. If the tab has no session, `sendIfAttached` sends nothing and resolves. If Chrome says that the session is gone, it drops the tab state and resolves. A cleanup command thus does not attach again after the user cancels the infobar, and it does not use the one `DEBUGGER_DETACHED` result.
 - Protocol version `"1.3"`.
 - After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`, `Page.setInterceptFileChooserDialog { enabled: true }`. If one of these fails, the extension detaches and returns `DEBUGGER_ATTACH_FAILED`. TSD-07 owns the console and network handlers. Section 8 owns the dialog handlers.
 - The ids of attached tabs are stored in `attachedTabIds`.
@@ -243,6 +246,7 @@ detach(tabId), detachAll(): Promise<void>
 - After an extension reload, Chrome runs the content script in a new isolated world. Verified in Chromium 159 by EX-14, for a new and for the same build id: the new injection does not see `__lcmContent` of the old instance, and `sendMessage` gets "Receiving end does not exist" from the old one. The inject-and-retry below loads the new build. The guard's replace branch does not run on a reload.
 - Messages: `chrome.tabs.sendMessage(tabId, { op, params }, { frameId: 0 })`. The content script returns `{ ok: true, result } | { ok: false, code, message }`.
 - If `sendMessage` fails with "Receiving end does not exist" (new document), inject and retry once.
+- Exception: `sendToCurrentContent(tabId, op, params)` does not inject. The hit test after a click uses it (TSD-06 section 2).
 
 ## 10. Navigation
 

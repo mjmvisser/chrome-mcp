@@ -9,6 +9,7 @@ import {
 import { attachIfPossible, send } from "./debugger.js";
 import { GateError } from "./permissions.js";
 import { storedTier } from "./pageRead.js";
+import { delay, messageOf } from "./util.js";
 
 /** Time between two `captureVisibleTab` calls (TSD-06 section 5.3). Chrome allows 2 calls per second. */
 export const CAPTURE_INTERVAL_MS = 550;
@@ -16,8 +17,6 @@ export const CAPTURE_INTERVAL_MS = 550;
 export const PAINT_WAIT_MS = 100;
 /** The time limit of one `captureVisibleTab` call and of one CDP capture (D-093). An estimate. */
 export const CAPTURE_TIME_LIMIT_MS = 2000;
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 let lastCaptureAt = Number.NEGATIVE_INFINITY;
 let queueTail: Promise<void> = Promise.resolve();
@@ -46,10 +45,6 @@ export function enqueueCapture<T>(task: (throttle: () => Promise<void>) => Promi
 export function resetCaptureQueueForTests(): void {
   lastCaptureAt = Number.NEGATIVE_INFINITY;
   queueTail = Promise.resolve();
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /**

@@ -519,7 +519,10 @@ describe("tabs.navigate", () => {
   it("D-051: the wait gets timeoutMs minus the time in the queue", async () => {
     vi.useFakeTimers();
     onNavigate = () => undefined;
-    const pending = tabsNavigate(params({ timeoutMs: 1000 }), { waitedMs: 600 });
+    const pending = tabsNavigate(params({ timeoutMs: 1000 }), {
+      waitedMs: 600,
+      arrivedAt: Date.now(),
+    });
     let settled = false;
     void pending.then(() => (settled = true));
     await vi.advanceTimersByTimeAsync(399);

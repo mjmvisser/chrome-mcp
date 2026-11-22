@@ -15,8 +15,23 @@ import {
   resetDebuggerForTests,
   restoreAttached,
   send,
+  sendIfAttached,
 } from "../src/debugger.js";
+import { inputDrag } from "../src/input.js";
+import { jsEvaluate } from "../src/js.js";
 import type { GateError } from "../src/permissions.js";
+
+vi.mock("../src/contentBridge.js", () => ({
+  sendToContent: vi.fn(() =>
+    Promise.resolve({
+      innerWidth: 1280,
+      innerHeight: 800,
+      devicePixelRatio: 1,
+      scrollX: 0,
+      scrollY: 0,
+    }),
+  ),
+}));
 
 let session: Record<string, unknown>;
 /** Tabs with a session of this extension, as Chrome sees them. */
@@ -302,6 +317,82 @@ describe("send", () => {
       Promise.reject(new Error("Cannot access a chrome-extension:// URL of different extension")),
     );
     expect(await codeOf(send(7, "Input.dispatchKeyEvent"))).toBe("DEBUGGER_BLOCKED");
+  });
+});
+
+describe("sendIfAttached (B-104)", () => {
+  it("sends the command when the tab has a session", async () => {
+    await attach(7);
+    await sendIfAttached(7, "Runtime.releaseObject", { objectId: "o1" });
+    expect(commands.at(-1)).toEqual({
+      tabId: 7,
+      method: "Runtime.releaseObject",
+      params: { objectId: "o1" },
+    });
+  });
+
+  it("does not attach and sends nothing without a session", async () => {
+    await sendIfAttached(7, "Runtime.releaseObject", { objectId: "o1" });
+    expect(chromeMock.debugger.attach).not.toHaveBeenCalled();
+    expect(commands).toEqual([]);
+  });
+
+  it("keeps the declined mark, so the next call still gets DEBUGGER_DETACHED", async () => {
+    await attach(7);
+    chromeAttached.delete(7);
+    handleDebuggerDetach({ tabId: 7 }, "canceled_by_user");
+    await sendIfAttached(7, "Input.setInterceptDrags", { enabled: false });
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+    expect(await codeOf(attach(7))).toBe("DEBUGGER_DETACHED");
+  });
+
+  it("drops the tab and resolves when the session ended without onDetach", async () => {
+    await attach(7);
+    chromeAttached.delete(7);
+    await sendIfAttached(7, "Runtime.releaseObject", { objectId: "o1" });
+    expect(isAttached(7)).toBe(false);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+  });
+
+  /** End the session of `tabId` as the infobar Cancel button does, during a command. */
+  function cancelDuring(tabId: number, method: string, answer: () => Promise<unknown>): void {
+    const original = chromeMock.debugger.sendCommand.getMockImplementation()!;
+    chromeMock.debugger.sendCommand.mockImplementation((target, m, params) => {
+      if (m !== method) return original(target, m, params);
+      commands.push({ tabId, method: m, params });
+      chromeAttached.delete(tabId);
+      handleDebuggerDetach({ tabId }, "canceled_by_user");
+      return answer();
+    });
+  }
+
+  it("the drag cleanup does not attach again after the user cancels the infobar", async () => {
+    await attach(1);
+    cancelDuring(1, "Input.setInterceptDrags", () =>
+      Promise.reject(new Error("Detached while handling command.")),
+    );
+    await expect(
+      inputDrag({ tabId: 1, from: [10, 10], to: [100, 100], modifiers: [] }),
+    ).rejects.toThrow("Detached while handling command.");
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+    expect(await codeOf(attach(1))).toBe("DEBUGGER_DETACHED");
+  });
+
+  it("the javascript_tool release does not attach again after the user cancels the infobar", async () => {
+    await attach(1);
+    cancelDuring(1, "Runtime.evaluate", () =>
+      Promise.resolve({
+        result: { type: "object", subtype: "node", description: "body", objectId: "o1" },
+      }),
+    );
+    const result = await jsEvaluate(
+      { tabId: 1, code: "document.body", timeoutMs: 1000 },
+      { waitedMs: 0, arrivedAt: Date.now() },
+    );
+    expect(result).toMatchObject({ value: "body" });
+    expect(commands.map((c) => c.method)).not.toContain("Runtime.releaseObject");
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+    expect(await codeOf(attach(1))).toBe("DEBUGGER_DETACHED");
   });
 });
 

@@ -1,6 +1,6 @@
 import { JSONRPC_ERRORS } from "@local-chrome-mcp/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ensureContent, sendToContent } from "../src/contentBridge.js";
+import { ensureContent, sendToContent, sendToCurrentContent } from "../src/contentBridge.js";
 
 const NO_RECEIVER = "Could not establish connection. Receiving end does not exist.";
 
@@ -70,5 +70,21 @@ describe("sendToContent", () => {
       errorCode: "REF_NOT_FOUND",
       message: "ref_3 is gone.",
     });
+  });
+});
+
+describe("sendToCurrentContent (B-104)", () => {
+  it("returns the result of a content script that listens", async () => {
+    sendMessage.mockResolvedValue({ ok: true, result: { ref: "ref_1" } });
+    await expect(sendToCurrentContent(7, "geom.hitTest", { x: 1, y: 2 })).resolves.toEqual({
+      ref: "ref_1",
+    });
+  });
+
+  it("does not inject when no content script listens (a new document)", async () => {
+    sendMessage.mockRejectedValue(new Error(NO_RECEIVER));
+    await expect(sendToCurrentContent(7, "geom.hitTest")).rejects.toThrow(NO_RECEIVER);
+    expect(executeScript).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 });

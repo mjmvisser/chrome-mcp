@@ -3,8 +3,8 @@ import {
   type JsEvaluateParams,
   type JsEvaluateResult,
 } from "@local-chrome-mcp/shared";
-import { on, onDetached, send } from "./debugger.js";
-import { RouterError } from "./router.js";
+import { on, onDetached, send, sendIfAttached } from "./debugger.js";
+import { RouterError, type CallContext } from "./router.js";
 
 /** Output cap of `javascript_tool` in characters (TSD-02 section 3.6). */
 export const MAX_OUTPUT_CHARS = 20000;
@@ -136,11 +136,14 @@ function objectIds(result: EvaluateResult): string[] {
   );
 }
 
-/** `Runtime.releaseObject` for each object id (TSD-06 section 6, step 4). Failures do not matter. */
+/**
+ * `Runtime.releaseObject` for each object id (TSD-06 section 6, step 4). Failures do not matter.
+ * It does not attach again after the user cancelled the infobar (B-104).
+ */
 function release(tabId: number, result: EvaluateResult): Promise<unknown> {
   return Promise.all(
     objectIds(result).map((objectId) =>
-      send(tabId, "Runtime.releaseObject", { objectId }).catch(() => undefined),
+      sendIfAttached(tabId, "Runtime.releaseObject", { objectId }).catch(() => undefined),
     ),
   );
 }
@@ -206,7 +209,8 @@ export function crashIfStuck(tabId: number): Promise<void> {
     off = on("Inspector.targetCrashed", (crashedTabId) => {
       if (crashedTabId === tabId) resolve();
     });
-    send(tabId, "Page.crash").then(
+    // Without a session, nothing runs in the tab that the extension started.
+    sendIfAttached(tabId, "Page.crash").then(
       () => resolve(),
       () => resolve(),
     );
@@ -214,33 +218,50 @@ export function crashIfStuck(tabId: number): Promise<void> {
   return crashed.finally(() => off());
 }
 
-function timeoutError(timeoutMs: number): RouterError {
+function timeoutError(timeoutMs: number, message?: string): RouterError {
   return new RouterError(
     JSONRPC_ERRORS.APPLICATION,
-    `The code did not finish within ${timeoutMs} ms.`,
+    message ?? `The code did not finish within ${timeoutMs} ms.`,
     "TIMEOUT",
   );
 }
 
 /**
- * `js.evaluate` (TSD-06 section 6). After `timeoutMs` the call fails with `TIMEOUT`, and a late
- * result is dropped. The CDP `timeout` stops synchronous code; Chrome then answers with an
- * error, which also maps to `TIMEOUT`. Code that runs after an `await` keeps running: Chrome
- * refuses `Runtime.terminateExecution` from an extension. Until `Runtime.evaluate` returns, the
- * tab counts as stuck, and `tabs.navigate` crashes its renderer first (D-089).
+ * `js.evaluate` (TSD-06 section 6). The timer runs for `timeoutMs` minus the time since the
+ * call arrived at the extension (D-096). If no time is left, the code does not run. When the
+ * timer fires, the call fails with `TIMEOUT`, and a late result is dropped. The CDP `timeout`
+ * stops synchronous code; Chrome then answers with an error, which also maps to `TIMEOUT`. Code
+ * that runs after an `await` keeps running: Chrome refuses `Runtime.terminateExecution` from an
+ * extension. If the timer fires before `Runtime.evaluate` returns, the tab counts as stuck
+ * until it returns, and `tabs.navigate` crashes its renderer first (D-089).
  */
-export async function jsEvaluate(params: JsEvaluateParams): Promise<JsEvaluateResult> {
+export async function jsEvaluate(
+  params: JsEvaluateParams,
+  context: CallContext,
+): Promise<JsEvaluateResult> {
   const { tabId, code, timeoutMs } = params;
+  const remainingMs = timeoutMs - (Date.now() - context.arrivedAt);
+  if (remainingMs <= 0) throw timeoutError(timeoutMs);
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let returned = false;
   let timedOut = false;
   const call = {};
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       timedOut = true;
+      if (returned) {
+        reject(
+          timeoutError(
+            timeoutMs,
+            `The code finished, but its result was not ready within ${timeoutMs} ms.`,
+          ),
+        );
+        return;
+      }
       markStuck(tabId, call);
       reject(timeoutError(timeoutMs));
-    }, timeoutMs);
+    }, remainingMs);
   });
   const evaluated = send<EvaluateResult>(tabId, "Runtime.evaluate", {
     expression: code,
@@ -248,9 +269,10 @@ export async function jsEvaluate(params: JsEvaluateParams): Promise<JsEvaluateRe
     returnByValue: false,
     userGesture: true,
     replMode: true,
-    timeout: timeoutMs,
+    timeout: remainingMs,
   }).then(
     (result) => {
+      returned = true;
       if (timedOut) {
         unmarkStuck(tabId, call);
         void release(tabId, result);
@@ -259,12 +281,17 @@ export async function jsEvaluate(params: JsEvaluateParams): Promise<JsEvaluateRe
       return result;
     },
     (err: unknown) => {
+      returned = true;
       if (timedOut) unmarkStuck(tabId, call);
-      throw Date.now() - started >= timeoutMs ? timeoutError(timeoutMs) : err;
+      throw Date.now() - started >= remainingMs ? timeoutError(timeoutMs) : err;
     },
   );
   try {
-    return await mapEvaluateResult(tabId, await Promise.race([evaluated, deadline]));
+    // The mapping can pass the deadline too. It then releases the objects when it ends.
+    return await Promise.race([
+      evaluated.then((result) => mapEvaluateResult(tabId, result)),
+      deadline,
+    ]);
   } finally {
     clearTimeout(timer);
   }

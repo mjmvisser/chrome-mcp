@@ -103,6 +103,7 @@ Rules:
 | D-094 | 2026-11-22 | Frames of other extensions end the debugger session | Accepted |
 | D-095 | 2026-11-22 | Screenshots do not attach the debugger on their own | Accepted |
 | D-096 | 2026-11-22 | The `javascript_tool` timer uses the remaining time | Accepted |
+| D-097 | 2026-11-22 | A `javascript_tool` result that is not ready at the deadline gives `TIMEOUT` | Proposed |
 
 ---
 
@@ -760,3 +761,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** The extension timer for `js.evaluate` runs for `timeoutMs` minus the time since the call arrived at the extension: the wait in the tab queue, the gate, the reload of a discarded tab, and the attach with its infobar wait. If no time is left, the call returns `TIMEOUT` and does not evaluate the code.
 - **Alternatives:** Keep the timer at the full `timeoutMs` from the start of the handler, and write the gap into TSD-06 section 6.
 - **Reason:** The product owner chose it on 2026-11-22, after the M5 code review. With the full `timeoutMs`, page code could start after the server had already returned `TIMEOUT`, and change the page after the agent saw the failure. D-051 has the same rule for queued calls, and `navigate` already uses the remaining time.
+
+## D-097: A `javascript_tool` result that is not ready at the deadline gives `TIMEOUT`
+
+- **Decision:** The `js.evaluate` timer (D-096) also limits the mapping of the result (TSD-06 section 6, steps 2-5). If `Runtime.evaluate` returned before the timer fires, but the mapping has not finished, the call returns `TIMEOUT` with the message "The code finished, but its result was not ready within <timeoutMs> ms." The tab is not marked as stuck (D-089).
+- **Alternatives:** Return the result when the mapping ends, after the deadline.
+- **Reason:** The server stops its wait at `timeoutMs` + 2 s, so a late result can arrive after the server has returned `TIMEOUT`. The message tells the agent that the code ran, so the agent does not run it again. The renderer is not blocked, because `Runtime.evaluate` returned, so `navigate` must not crash it.

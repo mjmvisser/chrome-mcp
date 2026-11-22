@@ -25,6 +25,8 @@ export class RouterError extends Error {
 export interface CallContext {
   /** Time in ms that the call waited in the per-tab queue (D-051). */
   waitedMs: number;
+  /** The time (ms since epoch) at which the call arrived at the extension (D-096). */
+  arrivedAt: number;
 }
 
 /**
@@ -123,6 +125,7 @@ async function run(
   def: MethodDef,
   params: unknown,
   deadline: number | undefined,
+  arrivedAt: number,
   waitedMs = 0,
 ): Promise<unknown> {
   const tabId = tabIdOf(params);
@@ -142,7 +145,7 @@ async function run(
       await (use === "ifPossible" ? attachIfPossible(tabId) : attach(tabId));
     }
   }
-  return def.handler(params, { waitedMs });
+  return def.handler(params, { waitedMs, arrivedAt });
 }
 
 /** The time (ms since epoch) at which the server gives up on the call (D-051). */
@@ -206,11 +209,14 @@ export function route(method: string, params: unknown): Promise<unknown> {
           "TIMEOUT",
         );
       }
-      return Promise.race([run(method, def, parsed.data, deadline, waitedMs), watch.promise]);
+      return Promise.race([
+        run(method, def, parsed.data, deadline, arrivedAt, waitedMs),
+        watch.promise,
+      ]);
     });
     return Promise.race([queued, watch.promise]).finally(watch.cancel);
   }
-  return run(method, def, parsed.data, deadline);
+  return run(method, def, parsed.data, deadline, arrivedAt);
 }
 
 /** Forget all methods and queues. Tests call it between cases. */

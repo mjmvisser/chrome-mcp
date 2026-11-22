@@ -25,10 +25,11 @@ import {
   type MouseModifier,
 } from "@local-chrome-mcp/shared";
 import type { HitTest, Rect, ResolvedRef, Viewport } from "./content/geom.js";
-import { sendToContent } from "./contentBridge.js";
-import { on, send } from "./debugger.js";
+import { sendToContent, sendToCurrentContent } from "./contentBridge.js";
+import { on, send, sendIfAttached } from "./debugger.js";
 import { storedTier } from "./pageRead.js";
 import { RouterError } from "./router.js";
+import { delay } from "./util.js";
 
 /** Time between the drag steps (TSD-06 section 4.3). */
 export const DRAG_STEP_MS = 16;
@@ -46,8 +47,6 @@ const MOUSE_MODIFIER_BITS: Record<MouseModifier, number> = {
   cmd: MODIFIER_BITS.Meta,
   shift: MODIFIER_BITS.Shift,
 };
-
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function invalid(message: string): RouterError {
   return new RouterError(JSONRPC_ERRORS.APPLICATION, message, "INVALID_ARGUMENT");
@@ -105,7 +104,11 @@ const CLICKS: Record<InputMouseParams["action"], { button: "left" | "right"; cou
   hover: { button: "left", count: 0 },
 };
 
-/** The hit test after the action, or undefined if it fails (the click navigated, TSD-05 section 2). */
+/**
+ * The hit test after the action, or undefined if it fails (TSD-05 section 2). It does not inject
+ * the content script: after a click that navigated, the new document has none, so the hit test
+ * fails and the old ref is not compared with an element of the new page.
+ */
 async function hitTestAfter(
   tabId: number,
   x: number,
@@ -113,7 +116,7 @@ async function hitTestAfter(
   ref: string | undefined,
 ): Promise<HitTest | undefined> {
   try {
-    return (await sendToContent(tabId, "geom.hitTest", { x, y, ref })) as HitTest;
+    return (await sendToCurrentContent(tabId, "geom.hitTest", { x, y, ref })) as HitTest;
   } catch {
     return undefined;
   }
@@ -185,7 +188,10 @@ export async function inputDrag(params: InputDragParams): Promise<InputDragResul
     return { mode: "mouse" };
   } finally {
     off();
-    await send(tabId, "Input.setInterceptDrags", { enabled: false }).catch(() => undefined);
+    // A cleanup must not attach again after the user cancelled the infobar (B-104).
+    await sendIfAttached(tabId, "Input.setInterceptDrags", { enabled: false }).catch(
+      () => undefined,
+    );
   }
 }
 
@@ -222,7 +228,7 @@ function ownBit(def: KeyDefinition): number {
  * Press one combo (TSD-06 section 3.2). A modifier's own `rawKeyDown` includes its own bit, and
  * its `keyUp` does not, as Puppeteer does.
  */
-export async function pressCombo(tabId: number, combo: KeyCombo, mac: boolean): Promise<void> {
+async function pressCombo(tabId: number, combo: KeyCombo, mac: boolean): Promise<void> {
   let mask = 0;
   for (const name of combo.modifiers) {
     mask |= MODIFIER_BITS[name];

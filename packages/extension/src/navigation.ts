@@ -116,7 +116,7 @@ async function checkCommitted(tabId: number, url: string): Promise<GateError | u
  */
 export async function tabsNavigate(
   params: TabsNavigateParams,
-  context: CallContext = { waitedMs: 0 },
+  context: CallContext = { waitedMs: 0, arrivedAt: Date.now() },
 ): Promise<TabsNavigateResult> {
   if (params.waitUntil === "networkidle") {
     // B-062 (M6) implements it.

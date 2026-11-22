@@ -371,7 +371,7 @@ describe("TSD-04 section 8: interruptions", () => {
 
 describe("D-051: queue deadline", () => {
   const slowParams = z.object({ tabId: z.number(), label: z.string(), timeoutMs: z.number() });
-  let handled: { label: string; waitedMs: number }[];
+  let handled: { label: string; waitedMs: number; arrivedAt: number }[];
   let release: (() => void)[];
 
   beforeEach(() => {
@@ -385,7 +385,7 @@ describe("D-051: queue deadline", () => {
         gated: true,
         params: slowParams,
         handler: (p, context) => {
-          handled.push({ label: p.label, waitedMs: context.waitedMs });
+          handled.push({ label: p.label, ...context });
           return new Promise<unknown>((resolve) => release.push(() => resolve("done")));
         },
       });
@@ -408,7 +408,8 @@ describe("D-051: queue deadline", () => {
     expect(gateTab).toHaveBeenCalledTimes(1);
   });
 
-  it("a navigate that starts in time gets the time it waited", async () => {
+  it("a navigate that starts in time gets the time it waited and its arrival time (D-096)", async () => {
+    const arrivedAt = Date.now();
     const first = route("tabs.navigate", { tabId: 1, label: "a", timeoutMs: 1000 });
     const second = route("tabs.navigate", { tabId: 1, label: "b", timeoutMs: 1000 });
     await tick();
@@ -417,8 +418,8 @@ describe("D-051: queue deadline", () => {
     await first;
     await tick();
     expect(handled).toEqual([
-      { label: "a", waitedMs: 0 },
-      { label: "b", waitedMs: 2999 },
+      { label: "a", waitedMs: 0, arrivedAt },
+      { label: "b", waitedMs: 2999, arrivedAt },
     ]);
     release[1]?.();
     await second;

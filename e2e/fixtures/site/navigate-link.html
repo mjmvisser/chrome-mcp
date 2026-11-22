@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture Navigate Link</title>
+  </head>
+  <body>
+    <h1>Fixture Navigate Link</h1>
+    <!-- The click starts the navigation, then blocks the page for 1000 ms. The new document then
+         commits before the extension sends the hit test after the click (B-104). -->
+    <p><a id="next" href="page2.html">Next page</a></p>
+    <script>
+      document.getElementById("next").addEventListener("click", (event) => {
+        event.preventDefault();
+        location.href = event.currentTarget.href;
+        const end = Date.now() + 1000;
+        while (Date.now() < end) {}
+      });
+    </script>
+  </body>
+</html>

@@ -24,7 +24,7 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 
 The service worker converts between CSS px and screenshot px (TSD-06 section 1). The content script works in CSS px only.
 
-If the click navigated the page, the hit test after it has no receiver. That is not an error: the click result omits the hit description.
+If the click navigated the page, the hit test after it has no receiver. The service worker does not inject the content script for this hit test (TSD-06 section 2). That is not an error: the click result omits the hit description.
 
 ## 3. Ref registry
 

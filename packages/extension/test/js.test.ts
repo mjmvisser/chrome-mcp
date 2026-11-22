@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { on, onDetached, send } from "../src/debugger.js";
+import { on, onDetached, send, sendIfAttached } from "../src/debugger.js";
 import {
   capOutput,
   crashIfStuck,
@@ -11,23 +11,40 @@ import {
   MAX_OUTPUT_CHARS,
   safeStringify,
 } from "../src/js.js";
-import type { RouterError } from "../src/router.js";
+import type { CallContext, RouterError } from "../src/router.js";
 
 vi.mock("../src/debugger.js", () => ({
   send: vi.fn(),
+  sendIfAttached: vi.fn(),
   on: vi.fn(() => () => undefined),
   onDetached: vi.fn(),
 }));
 
-/** The CDP calls, as `[method, params]`. */
+/** The CDP calls of `send` and `sendIfAttached` in call order, as `[method, params]`. */
 const calls = (): [string, Record<string, unknown>][] =>
-  vi.mocked(send).mock.calls.map(([, method, params]) => [method, params ?? {}]);
+  [vi.mocked(send).mock, vi.mocked(sendIfAttached).mock]
+    .flatMap((mock) =>
+      mock.calls.map(
+        ([, method, params], i) =>
+          [mock.invocationCallOrder[i] ?? 0, method, params ?? {}] as const,
+      ),
+    )
+    .sort((a, b) => a[0] - b[0])
+    .map(([, method, params]) => [method, params]);
+
+/** The methods sent with `sendIfAttached`: cleanup commands that never attach (B-104). */
+const cleanups = (): string[] => vi.mocked(sendIfAttached).mock.calls.map(([, method]) => method);
+
+/** A call that arrived at the extension now (D-096). */
+const now = (): CallContext => ({ waitedMs: 0, arrivedAt: Date.now() });
 
 const stringify = (value: unknown): string => safeStringify.call(value, MAX_DEPTH, MAX_ARRAY_ITEMS);
 
 beforeEach(() => {
   vi.mocked(send).mockReset();
   vi.mocked(send).mockResolvedValue({});
+  vi.mocked(sendIfAttached).mockReset();
+  vi.mocked(sendIfAttached).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -228,8 +245,9 @@ describe("mapEvaluateResult (TSD-06 section 6)", () => {
 
 describe("jsEvaluate", () => {
   it("calls Runtime.evaluate with the TSD-06 options", async () => {
+    vi.useFakeTimers({ now: 0 });
     vi.mocked(send).mockResolvedValue({ result: { type: "number", value: 5 } });
-    const result = await jsEvaluate({ tabId: 3, code: "5", timeoutMs: 1000 });
+    const result = await jsEvaluate({ tabId: 3, code: "5", timeoutMs: 1000 }, now());
     expect(result).toEqual({ type: "number", value: "5" });
     expect(calls()).toEqual([
       [
@@ -256,7 +274,7 @@ describe("jsEvaluate", () => {
           })
         : Promise.resolve({}),
     );
-    const call = jsEvaluate({ tabId: 3, code: "await x", timeoutMs: 500 });
+    const call = jsEvaluate({ tabId: 3, code: "await x", timeoutMs: 500 }, now());
     const failed = expect(call).rejects.toMatchObject({
       errorCode: "TIMEOUT",
       message: "The code did not finish within 500 ms.",
@@ -271,6 +289,58 @@ describe("jsEvaluate", () => {
       "Runtime.evaluate",
       "Runtime.releaseObject",
     ]);
+    expect(cleanups()).toEqual(["Runtime.releaseObject"]);
+  });
+
+  it("D-096: the timer and the CDP timeout get the time that is left since the call arrived", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    vi.mocked(send).mockImplementation(() => new Promise(() => undefined));
+    const call = jsEvaluate(
+      { tabId: 3, code: "await x", timeoutMs: 500 },
+      { waitedMs: 200, arrivedAt: 700 },
+    );
+    const failed = expect(call).rejects.toMatchObject({
+      errorCode: "TIMEOUT",
+      message: "The code did not finish within 500 ms.",
+    });
+    let settled = false;
+    call.catch(() => (settled = true));
+    expect(calls()[0]?.[1]).toMatchObject({ timeout: 200 });
+    await vi.advanceTimersByTimeAsync(199);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await failed;
+  });
+
+  it("D-096: with no time left, the call fails with TIMEOUT and the code does not run", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    await expect(
+      jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 }, { waitedMs: 0, arrivedAt: 500 }),
+    ).rejects.toMatchObject({ errorCode: "TIMEOUT" });
+    expect(calls()).toEqual([]);
+  });
+
+  it("B-104: a result that serializes past the deadline gives TIMEOUT and does not mark the tab stuck", async () => {
+    vi.useFakeTimers({ now: 0 });
+    vi.mocked(send).mockImplementation((_tabId, method) => {
+      const after = (ms: number, value: unknown): Promise<unknown> =>
+        new Promise((resolve) => setTimeout(() => resolve(value), ms));
+      if (method === "Runtime.evaluate") {
+        return after(400, { result: { type: "object", className: "Object", objectId: "o1" } });
+      }
+      return after(300, { result: { type: "string", value: "{}" } });
+    });
+    const call = jsEvaluate({ tabId: 21, code: "({})", timeoutMs: 500 }, now());
+    const failed = expect(call).rejects.toMatchObject({
+      errorCode: "TIMEOUT",
+      message: "The code finished, but its result was not ready within 500 ms.",
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    await failed;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cleanups()).toEqual(["Runtime.releaseObject"]);
+    await crashIfStuck(21);
+    expect(cleanups()).toEqual(["Runtime.releaseObject"]);
   });
 
   it("maps a CDP error at the deadline (the CDP timeout stopped sync code) to TIMEOUT", async () => {
@@ -283,7 +353,7 @@ describe("jsEvaluate", () => {
           }, 500);
         }),
     );
-    const call = jsEvaluate({ tabId: 3, code: "while(true){}", timeoutMs: 500 });
+    const call = jsEvaluate({ tabId: 3, code: "while(true){}", timeoutMs: 500 }, now());
     const failed = expect(call).rejects.toMatchObject({ errorCode: "TIMEOUT" });
     await vi.advanceTimersByTimeAsync(500);
     await failed;
@@ -291,7 +361,7 @@ describe("jsEvaluate", () => {
 
   it("passes a CDP error before the deadline through", async () => {
     vi.mocked(send).mockRejectedValue(new Error("No tab with given id"));
-    await expect(jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 })).rejects.toThrow(
+    await expect(jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 }, now())).rejects.toThrow(
       "No tab with given id",
     );
   });
@@ -307,11 +377,14 @@ describe("crashIfStuck (D-089)", () => {
         ? new Promise((resolve) => {
             answer = resolve;
           })
-        : method === "Page.crash"
-          ? new Promise(() => undefined) // Chrome answers when the next navigation starts.
-          : Promise.resolve({}),
+        : Promise.resolve({}),
     );
-    const call = jsEvaluate({ tabId, code: "await x; while (true) {}", timeoutMs: 500 });
+    vi.mocked(sendIfAttached).mockImplementation((_tabId, method) =>
+      method === "Page.crash"
+        ? new Promise(() => undefined) // Chrome answers when the next navigation starts.
+        : Promise.resolve(),
+    );
+    const call = jsEvaluate({ tabId, code: "await x; while (true) {}", timeoutMs: 500 }, now());
     const failed = expect(call).rejects.toMatchObject({ errorCode: "TIMEOUT" });
     await vi.advanceTimersByTimeAsync(500);
     await failed;
@@ -338,7 +411,7 @@ describe("crashIfStuck (D-089)", () => {
     const crashed = crashIfStuck(11).then(() => {
       resolved = true;
     });
-    expect(vi.mocked(send)).toHaveBeenLastCalledWith(11, "Page.crash");
+    expect(vi.mocked(sendIfAttached)).toHaveBeenLastCalledWith(11, "Page.crash");
     for (const handler of [...crashHandlers]) handler(99, {});
     await vi.advanceTimersByTimeAsync(0);
     expect(resolved).toBe(false);
@@ -351,7 +424,7 @@ describe("crashIfStuck (D-089)", () => {
 
   it("resolves when Chrome answers Page.crash with an error first", async () => {
     await timeOut(16);
-    vi.mocked(send).mockRejectedValue(new Error("Target crashed"));
+    vi.mocked(sendIfAttached).mockRejectedValue(new Error("Target crashed"));
     await crashIfStuck(16);
     expect(crashes()).toBe(1);
     expect(crashHandlers.size).toBe(0);
