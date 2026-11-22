@@ -179,7 +179,7 @@ Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` 
 
 ## 6. `javascript_tool` (D-012)
 
-1. `Runtime.evaluate` with `{ expression: code, awaitPromise: true, returnByValue: false, userGesture: true, replMode: true, timeout: remainingMs }`. `remainingMs` is `timeoutMs` minus the time since the call arrived at the extension (D-096). If `remainingMs` is 0 or less, the call returns `TIMEOUT` and does not evaluate the code.
+1. `Runtime.evaluate` with `{ expression: code, awaitPromise: true, returnByValue: false, userGesture: true, replMode: true, timeout: remainingMs }`. `remainingMs` is `timeoutMs` minus the time since the call arrived at the extension (D-096). If `remainingMs` is 0 or less, the call returns `TIMEOUT` and does not evaluate the code. The message says that the code did not run, and the extension sends its own hint (TSD-01 `data.hint`): the tab is not blocked, so call `javascript_tool` again.
 2. If `exceptionDetails`: return `isError` with `exception.description` (it includes the stack), or else `exceptionDetails.text`.
 3. Map the `RemoteObject`:
 
@@ -197,8 +197,8 @@ Notes:
 - This flow evaluates the code once. A second evaluation to get a different serialization would repeat side effects.
 - The CDP `timeout` stops only synchronous code. Chrome then answers `Runtime.evaluate` with the protocol error `Internal error`, and the tab works again. A wait for a promise, and code that runs after an `await`, are not limited. Verified in Chromium 1255 by IN-18.
 - The extension-side timer for `js.evaluate` fires after `remainingMs` (D-096). The time in the tab queue, the gate, the reload of a discarded tab, and the attach with its infobar wait thus count against `timeoutMs`. When the timer fires, the call returns `TIMEOUT`, and the extension drops the late CDP result. The bridge timeout is `timeoutMs` + 2 s.
-- The timer also limits steps 2-5. If `Runtime.evaluate` returned but the mapping of its result has not finished when the timer fires, the call returns `TIMEOUT` with the message "The code finished, but its result was not ready within <timeoutMs> ms." (D-097). The tab is not marked as stuck. The mapping continues and releases the objects when it ends.
-- Chrome refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume: true }` from an extension ("not allowed for untrusted clients"). Thus a busy loop after an `await` continues to block the tab, and later calls on the tab return `TIMEOUT`. The server adds a hint to reload the tab with `navigate` `reload`.
+- The timer also limits steps 2-5. If `Runtime.evaluate` returned but the mapping of its result has not finished when the timer fires, the call returns `TIMEOUT` with the message "The code finished, but its result was not ready within <timeoutMs> ms." (D-097). The tab is not marked as stuck. The extension sends its own hint: the code ran, so the agent must not run it again for the same effect, and can return a smaller value. The mapping continues and releases the objects when it ends.
+- Chrome refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume: true }` from an extension ("not allowed for untrusted clients"). Thus a busy loop after an `await` continues to block the tab, and later calls on the tab return `TIMEOUT`. If the extension sends no hint with the `TIMEOUT`, the server adds a hint to reload the tab with `navigate` `reload`.
 - When the extension-side timer fires before `Runtime.evaluate` of that call returns, the extension marks the tab as stuck. The mark stays until `Runtime.evaluate` of that call returns, or the debugger session of the tab ends. `tabs.navigate` on a stuck tab crashes its renderer first (D-089, TSD-04 section 10).
 - A dialog opened by the code (`alert(1)`) resolves the call with `dialog` set.
 

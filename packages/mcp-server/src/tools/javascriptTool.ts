@@ -20,7 +20,9 @@ export const javascriptTool: ToolHandler<"javascript_tool"> = async (args, ctx) 
       { timeoutMs: methodTimeoutMs("js.evaluate", { timeoutMs: args.timeoutMs }) },
     );
   } catch (error) {
-    if (error instanceof BridgeError && error.code === "TIMEOUT") {
+    // The extension sends its own hint when the tab is not blocked (the code did not run, or
+    // only its result was late). Else code after an `await` can still block the tab.
+    if (error instanceof BridgeError && error.code === "TIMEOUT" && error.hint === undefined) {
       throw new BridgeError("TIMEOUT", error.message, TIMEOUT_HINT);
     }
     throw error;

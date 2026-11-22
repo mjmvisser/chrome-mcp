@@ -50,6 +50,13 @@ describe("javascript_tool", () => {
     await expect(
       javascriptTool({ tabId: 3, code: "x", timeoutMs: 100 }, timeout.ctx),
     ).rejects.toMatchObject({ code: "TIMEOUT", message: "too slow", hint: TIMEOUT_HINT });
+    // The extension sends its own hint when the tab is not blocked; the server keeps it.
+    const hinted = ctxWith(() =>
+      Promise.reject(new BridgeError("TIMEOUT", "did not run", "The tab is not blocked.")),
+    );
+    await expect(
+      javascriptTool({ tabId: 3, code: "x", timeoutMs: 100 }, hinted.ctx),
+    ).rejects.toMatchObject({ code: "TIMEOUT", hint: "The tab is not blocked." });
     const other = ctxWith(() => Promise.reject(new BridgeError("TAB_NOT_FOUND", "gone")));
     await expect(
       javascriptTool({ tabId: 3, code: "x", timeoutMs: 100 }, other.ctx),

@@ -495,8 +495,11 @@ describe("connection", () => {
         ? Promise.reject(new RouterError(-32602, "bad params"))
         : method === "named"
           ? Promise.reject(new RouterError(-32000, "no tab", "TAB_NOT_FOUND"))
-          : Promise.reject(new Error("plain")),
+          : method === "hinted"
+            ? Promise.reject(new RouterError(-32000, "late", "TIMEOUT", "Try again."))
+            : Promise.reject(new Error("plain")),
     );
+    ws.receive({ jsonrpc: "2.0", id: 23, method: "hinted" });
     ws.receive({ jsonrpc: "2.0", id: 20, method: "rpc" });
     ws.receive({ jsonrpc: "2.0", id: 21, method: "named" });
     ws.receive({ jsonrpc: "2.0", id: 22, method: "other" });
@@ -515,6 +518,11 @@ describe("connection", () => {
       jsonrpc: "2.0",
       id: 22,
       error: { code: -32000, message: "plain", data: { code: "INTERNAL" } },
+    });
+    expect(ws.sent).toContainEqual({
+      jsonrpc: "2.0",
+      id: 23,
+      error: { code: -32000, message: "late", data: { code: "TIMEOUT", hint: "Try again." } },
     });
   });
 

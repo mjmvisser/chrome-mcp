@@ -275,9 +275,11 @@ describe("jsEvaluate", () => {
         : Promise.resolve({}),
     );
     const call = jsEvaluate({ tabId: 3, code: "await x", timeoutMs: 500 }, now());
+    // No hint: the server adds its reload hint, because the tab can be blocked (D-089).
     const failed = expect(call).rejects.toMatchObject({
       errorCode: "TIMEOUT",
       message: "The code did not finish within 500 ms.",
+      hint: undefined,
     } satisfies Partial<RouterError>);
     await vi.advanceTimersByTimeAsync(499);
     expect(calls().map(([method]) => method)).toEqual(["Runtime.evaluate"]);
@@ -316,7 +318,12 @@ describe("jsEvaluate", () => {
     vi.useFakeTimers({ now: 1000 });
     await expect(
       jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 }, { waitedMs: 0, arrivedAt: 500 }),
-    ).rejects.toMatchObject({ errorCode: "TIMEOUT" });
+    ).rejects.toMatchObject({
+      errorCode: "TIMEOUT",
+      message:
+        "The code did not run: the call waited 500 ms before it could start, and its timeoutMs is 500 ms.",
+      hint: expect.stringContaining("The tab is not blocked.") as unknown,
+    });
     expect(calls()).toEqual([]);
   });
 
@@ -334,6 +341,7 @@ describe("jsEvaluate", () => {
     const failed = expect(call).rejects.toMatchObject({
       errorCode: "TIMEOUT",
       message: "The code finished, but its result was not ready within 500 ms.",
+      hint: expect.stringContaining("Do not run it again") as unknown,
     });
     await vi.advanceTimersByTimeAsync(500);
     await failed;

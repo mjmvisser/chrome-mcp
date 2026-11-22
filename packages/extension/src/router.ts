@@ -15,6 +15,8 @@ export class RouterError extends Error {
     readonly rpcCode: number,
     message: string,
     readonly errorCode?: ErrorCode,
+    /** Replaces the server's default hint for the error code. */
+    readonly hint?: string,
   ) {
     super(message);
     this.name = "RouterError";

@@ -218,11 +218,17 @@ export function crashIfStuck(tabId: number): Promise<void> {
   return crashed.finally(() => off());
 }
 
-function timeoutError(timeoutMs: number, message?: string): RouterError {
+/**
+ * `TIMEOUT` for `js.evaluate`. Without a `hint`, the server adds its hint to reload the tab,
+ * because code after an `await` can still block it (D-089). Cases where the tab is not blocked
+ * give their own hint.
+ */
+function timeoutError(timeoutMs: number, message?: string, hint?: string): RouterError {
   return new RouterError(
     JSONRPC_ERRORS.APPLICATION,
     message ?? `The code did not finish within ${timeoutMs} ms.`,
     "TIMEOUT",
+    hint,
   );
 }
 
@@ -241,7 +247,14 @@ export async function jsEvaluate(
 ): Promise<JsEvaluateResult> {
   const { tabId, code, timeoutMs } = params;
   const remainingMs = timeoutMs - (Date.now() - context.arrivedAt);
-  if (remainingMs <= 0) throw timeoutError(timeoutMs);
+  if (remainingMs <= 0) {
+    const waitedMs = Date.now() - context.arrivedAt;
+    throw timeoutError(
+      timeoutMs,
+      `The code did not run: the call waited ${waitedMs} ms before it could start, and its timeoutMs is ${timeoutMs} ms.`,
+      "The tab is not blocked. Call javascript_tool again, with a larger timeoutMs if the tab is busy.",
+    );
+  }
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let returned = false;
@@ -255,6 +268,7 @@ export async function jsEvaluate(
           timeoutError(
             timeoutMs,
             `The code finished, but its result was not ready within ${timeoutMs} ms.`,
+            "The code ran, and the tab is not blocked. Do not run it again for the same effect. Return a smaller value.",
           ),
         );
         return;

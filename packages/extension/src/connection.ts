@@ -409,12 +409,15 @@ async function onMessage(ws: WebSocket, id: number, data: unknown): Promise<void
   if (note.success && note.data.method === "pong" && current?.id === id) armPongTimer();
 }
 
-function failure(id: number, code: number, message: string, errorCode?: ErrorCode): unknown {
-  return {
-    jsonrpc: "2.0",
-    id,
-    error: { code, message, ...(errorCode ? { data: { code: errorCode } } : {}) },
-  };
+function failure(
+  id: number,
+  code: number,
+  message: string,
+  errorCode?: ErrorCode,
+  hint?: string,
+): unknown {
+  const data = errorCode ? { data: { code: errorCode, ...(hint ? { hint } : {}) } } : {};
+  return { jsonrpc: "2.0", id, error: { code, message, ...data } };
 }
 
 async function onRequest(
@@ -432,10 +435,16 @@ async function onRequest(
       reply = { jsonrpc: "2.0", id, result: (await handler(method, params)) ?? null };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      const e = err as { rpcCode?: unknown; errorCode?: unknown; code?: unknown } | null;
+      const e = err as {
+        rpcCode?: unknown;
+        errorCode?: unknown;
+        code?: unknown;
+        hint?: unknown;
+      } | null;
       if (typeof e?.rpcCode === "number") {
         const named = ErrorCodeSchema.safeParse(e.errorCode);
-        reply = failure(id, e.rpcCode, message, named.success ? named.data : undefined);
+        const hint = typeof e.hint === "string" ? e.hint : undefined;
+        reply = failure(id, e.rpcCode, message, named.success ? named.data : undefined, hint);
       } else {
         const code = ErrorCodeSchema.safeParse(e?.code);
         reply = failure(
