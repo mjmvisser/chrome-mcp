@@ -29,7 +29,8 @@ Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `ts
 3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 18 tools.
 4. Connect the stdio transport.
 5. Start `Ownership` (TSD-01 section 8). Try to bind.
-6. Shut down on stdin `end`, `SIGINT`, or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
+6. Shut down when stdin ends, when the MCP transport closes, or on `SIGINT` or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
+   The transport closes on a stdin or stdout error without a stdin `end`. The server must shut down in this case too. Else the bridge listener keeps the process running.
 
 The data directory default is computed from the location of `dist/index.js` (three levels up to the repository root, then `.local-chrome-mcp`). It does not depend on the working directory, because Claude Code can start the server from any directory.
 

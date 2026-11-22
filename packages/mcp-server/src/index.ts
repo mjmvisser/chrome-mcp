@@ -70,6 +70,9 @@ async function main(): Promise<void> {
 
   const mcp = new McpServer({ name: "local-chrome-mcp", version: packageVersion() });
   mcpRef.server = mcp;
+  // The transport also closes on a stdin or stdout error. It then pauses stdin, so no
+  // stdin "end" follows, and the bridge listener would keep the process alive (B-107).
+  mcp.server.onclose = () => shutdown("transport closed");
   const toolEnv: ToolEnv = { config, log };
   registerTools(mcp, toolEnv);
   await mcp.connect(new StdioServerTransport());

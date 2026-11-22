@@ -70,7 +70,7 @@ async function startListening(): Promise<Running> {
       LOCAL_CHROME_MCP_DATA_DIR: dataDir,
       LOCAL_CHROME_MCP_TOKEN: TOKEN,
     },
-    stdio: ["pipe", "ignore", "pipe"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
   children.add(child);
   const exit = new Promise<{ code: number | null; at: number }>((resolve) => {
@@ -146,6 +146,33 @@ describe("MS-8 graceful shutdown", () => {
     const start = performance.now();
     child.stdin?.end();
     expect(await closed).toBe(1000);
+    const result = await exit;
+    expect(result.code).toBe(0);
+    expect(result.at - start).toBeLessThan(1000);
+  });
+});
+
+describe("B-107 the server exits when the MCP transport closes without a stdin end", () => {
+  it("exits 0 within 1 s when a write to stdout fails", async () => {
+    const { child, exit } = await startListening();
+    const stdout = child.stdout;
+    if (!stdout || !child.stdin) throw new Error("no stdio pipes");
+    // A parent that closed its read end of stdout but keeps stdin open: the write fails with
+    // EPIPE or ECONNRESET, the transport closes, and stdin never reports an end.
+    stdout.destroy();
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "b-107", version: "0.0.0" },
+        },
+      }) + "\n",
+    );
+    const start = performance.now();
     const result = await exit;
     expect(result.code).toBe(0);
     expect(result.at - start).toBeLessThan(1000);
