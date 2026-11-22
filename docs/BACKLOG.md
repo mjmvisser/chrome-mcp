@@ -112,6 +112,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [ ] B-064 Benchmark script (`npm run bench`) for NFR-3: bridge round trip p50 over 1000 `tabs_context_mcp` calls, screenshot p50 over 20 captures spaced 600 ms apart (outside the 550 ms capture throttle), takeover time over 10 switches. Prints a table. Run in the container for the first two numbers, and on real Chrome for the manual record. (M)
 
 **MVP checkpoint after M6:** all P0 tools work end to end.
+- [ ] B-105 A page restored from the back-forward cache keeps its old content script, so a click that runs `history.back()` can still give a false "covered by" warning. Compare a per-document identity in the hit test. Found in M5 by B-104. (S)
 
 ## M7: Media
 
