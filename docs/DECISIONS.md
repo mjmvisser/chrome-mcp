@@ -102,6 +102,7 @@ Rules:
 | D-093 | 2026-11-22 | Capture of an agent window that macOS does not paint | Accepted |
 | D-094 | 2026-11-22 | Frames of other extensions end the debugger session | Accepted |
 | D-095 | 2026-11-22 | Screenshots do not attach the debugger on their own | Accepted |
+| D-096 | 2026-11-22 | The `javascript_tool` timer uses the remaining time | Accepted |
 
 ---
 
@@ -753,3 +754,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** `capture.screenshot` and `capture.zoom` do not attach the debugger in the gate, and they do not use up the one `DEBUGGER_DETACHED` result after the user cancels the infobar. They use the debugger only for the CDP fallback of D-093, and only if an attach is possible.
 - **Alternatives:** Keep the gate attach for screenshots, and document that a screenshot can return `DEBUGGER_DETACHED`.
 - **Reason:** The product owner chose it on 2026-11-22, after the M5 manual check (B-103). A screenshot only reads the page. After the user cancelled the infobar, a screenshot returned `DEBUGGER_DETACHED` and no image, and the next CDP action then attached without the warning.
+
+## D-096: The `javascript_tool` timer uses the remaining time
+
+- **Decision:** The extension timer for `js.evaluate` runs for `timeoutMs` minus the time since the call arrived at the extension: the wait in the tab queue, the gate, the reload of a discarded tab, and the attach with its infobar wait. If no time is left, the call returns `TIMEOUT` and does not evaluate the code.
+- **Alternatives:** Keep the timer at the full `timeoutMs` from the start of the handler, and write the gap into TSD-06 section 6.
+- **Reason:** The product owner chose it on 2026-11-22, after the M5 code review. With the full `timeoutMs`, page code could start after the server had already returned `TIMEOUT`, and change the page after the agent saw the failure. D-051 has the same rule for queued calls, and `navigate` already uses the remaining time.

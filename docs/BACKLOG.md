@@ -101,6 +101,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [x] B-101 Capture of an agent window that macOS does not paint: on another Space it fails with `image readback failed`; while covered, the first captures after the debugging infobar appears hang and hold the global capture queue. Fix it as D-093 says, with tests. Found in the M5 manual check. (M)
 - [x] B-102 A frame of another extension (1Password) ends the debugger session, and each later attach fails with a wrong `RESTRICTED_URL` error. Fix it as D-094 says, with tests. Found in the M5 manual check. (S)
 - [x] B-103 `screenshot` goes through the gate debugger attach, so after the user cancels the infobar, a screenshot gets the one `DEBUGGER_DETACHED` result and no image. Fix it as D-095 says, with tests. Found in the M5 manual check. (S)
+- [ ] B-104 M5 code review fixes: cleanup CDP commands must not attach the debugger again after the user cancels the infobar (`input.ts` drag cleanup, `js.ts` release); a `javascript_tool` call that succeeded must not mark the tab as stuck; a click that navigates must not report a false "covered by" warning; the `javascript_tool` timer uses the remaining time (D-096); remove the unused exports and duplicate helpers that M5 added. With regression tests. (M)
 
 ## M6: Console, network, benchmark
 
