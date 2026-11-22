@@ -64,9 +64,9 @@ async function setViewport(
 
 /**
  * Headless Chromium has an 800 x 600 screen, and Chrome keeps a window at least 50% on the
- * screen. A large screen lets `resize_window` set the viewports of IN-6 and IN-7. The debugger
- * infobar appears some time after the first attach and makes the viewport smaller, so these
- * tests turn it off.
+ * screen. A large screen lets `resize_window` set the viewports of IN-6 and IN-7. With the
+ * debugger infobar, the tab height from `chrome.tabs.get` and `innerHeight` sometimes differ by
+ * 1 px, and the exact sizes of these tests fail. So these tests turn the infobar off (B-097).
  */
 const LARGE_SCREEN = ["--screen-info={3840x2160}", "--silent-debugger-extension-api"];
 

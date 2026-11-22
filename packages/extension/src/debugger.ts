@@ -3,6 +3,11 @@ import { GateError } from "./permissions.js";
 /** CDP protocol version for `chrome.debugger.attach` (TSD-04 section 7). */
 const PROTOCOL_VERSION = "1.3";
 
+/** The longest wait for the debugging infobar after the first attach (D-086). */
+export const INFOBAR_WAIT_MS = 1000;
+/** Time between two reads of the tab height while the extension waits for the infobar. */
+export const INFOBAR_POLL_MS = 50;
+
 /** `detachAll()` runs after this time with no bridge connection (TSD-04 section 7). */
 export const BRIDGE_IDLE_DETACH_MS = 60_000;
 
@@ -92,19 +97,37 @@ function attachError(message: string): GateError {
   return new GateError("DEBUGGER_ATTACH_FAILED", `The debugger cannot attach: ${message}`);
 }
 
+const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Wait until the tab height differs from `before`, for at most 1000 ms (D-086). The first
+ * debugger session shows the infobar, which makes the viewport shorter.
+ */
+async function waitForInfobar(tabId: number, before: number | undefined): Promise<void> {
+  const end = Date.now() + INFOBAR_WAIT_MS;
+  while (Date.now() < end) {
+    await delay(Math.min(INFOBAR_POLL_MS, end - Date.now()));
+    if ((await chrome.tabs.get(tabId)).height !== before) return;
+  }
+}
+
 async function attachNow(tabId: number): Promise<void> {
+  // Chrome shows the infobar when the first debugger session of the extension starts.
+  const first = attached.size === 0;
+  const heightBefore = first ? (await chrome.tabs.get(tabId)).height : undefined;
+  let adopted = false;
   try {
     await chrome.debugger.attach({ tabId }, PROTOCOL_VERSION);
   } catch (err) {
     const message = messageOf(err);
     // The session can be this extension's own, from a worker that lost its state.
-    const ours =
+    adopted =
       /already attached/i.test(message) &&
       (await probe(tabId).then(
         () => true,
         () => false,
       ));
-    if (!ours) throw attachError(message);
+    if (!adopted) throw attachError(message);
   }
   try {
     await enableDomains(tabId);
@@ -114,6 +137,8 @@ async function attachNow(tabId: number): Promise<void> {
   }
   attached.add(tabId);
   await persist();
+  // An adopted session already has its infobar.
+  if (first && !adopted) await waitForInfobar(tabId, heightBefore);
 }
 
 /**

@@ -134,7 +134,7 @@ test("EX-11: a popup that starts on a blocked host ends on the block page", asyn
   expect(after.text).toContain("blocked.test");
 });
 
-test("tabs_create_mcp on a redirect to a blocked host never loads the blocked page", async ({
+test("EX-10: tabs_create_mcp on a redirect to a blocked host never loads the blocked page; the next call gives DOMAIN_NOT_ALLOWED", async ({
   harness,
 }) => {
   await recordNavigation(harness);
@@ -157,6 +157,9 @@ test("tabs_create_mcp on a redirect to a blocked host never loads the blocked pa
   await expect
     .poll(() => harness.worker.evaluate((id) => chrome.tabs.get(id).then((t) => t.url), tabId))
     .toContain("blocked.html?host=blocked.test");
+  const next = await harness.callTool("get_page_text", { tabId });
+  expect(next.isError).toBe(true);
+  expect(next.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
 });
 
 test("EX-20: an allowed page still loads a cross-origin iframe from a blocked host", async ({
@@ -219,6 +222,25 @@ test("EX-10: a click on a link to a blocked host leaves the tab on the block pag
     .poll(() => harness.worker.evaluate((id) => chrome.tabs.get(id).then((t) => t.url), tabId))
     .toContain("blocked.html?host=blocked.test");
   const next = await harness.callTool("get_page_text", { tabId });
+  expect(next.isError).toBe(true);
+  expect(next.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
+});
+
+test("EX-10: javascript_tool setting location to a blocked host leaves the tab on the block page; the next call gives DOMAIN_NOT_ALLOWED", async ({
+  harness,
+}) => {
+  const { tabId } = await openMcpTab(harness, harness.fixtureUrl("page2.html"));
+  await expectRulesCover(harness, tabId);
+  const target = harness.fixtureUrl("index.html", "blocked.test");
+  const evaluated = await harness.callTool("javascript_tool", {
+    tabId,
+    code: `location.href = ${JSON.stringify(target)}`,
+  });
+  expect(evaluated.isError, evaluated.text).toBe(false);
+  await expect
+    .poll(() => harness.worker.evaluate((id) => chrome.tabs.get(id).then((t) => t.url), tabId))
+    .toContain("blocked.html?host=blocked.test");
+  const next = await harness.callTool("javascript_tool", { tabId, code: "document.title" });
   expect(next.isError).toBe(true);
   expect(next.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
 });

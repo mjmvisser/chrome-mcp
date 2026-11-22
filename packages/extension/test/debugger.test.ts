@@ -3,6 +3,7 @@ import {
   attach,
   attachIfPossible,
   BRIDGE_IDLE_DETACH_MS,
+  INFOBAR_WAIT_MS,
   bridgeConnectionChanged,
   detach,
   detachAll,
@@ -26,9 +27,14 @@ let commands: { tabId: number; method: string; params?: unknown }[];
 /** Commands that never answer (a tab with an open dialog). */
 let hanging: Set<string>;
 let chromeMock: ReturnType<typeof makeChrome>;
+/** The tab height that `chrome.tabs.get` gives: the infobar makes it shorter. */
+let tabHeight: () => number;
 
 function makeChrome() {
   return {
+    tabs: {
+      get: vi.fn((id: number) => Promise.resolve({ id, height: tabHeight() })),
+    },
     storage: {
       session: {
         get: vi.fn((key: string) => Promise.resolve(key in session ? { [key]: session[key] } : {})),
@@ -94,6 +100,7 @@ beforeEach(() => {
   attachFailure = undefined;
   commands = [];
   hanging = new Set();
+  tabHeight = () => (chromeAttached.size > 0 ? 745 : 800);
   chromeMock = makeChrome();
   vi.stubGlobal("chrome", chromeMock);
 });
@@ -144,6 +151,57 @@ describe("attach", () => {
     expect(await codeOf(attach(5))).toBe("DEBUGGER_ATTACH_FAILED");
     expect(chromeMock.debugger.detach).toHaveBeenCalledWith({ tabId: 5 });
     expect(isAttached(5)).toBe(false);
+  });
+});
+
+describe("EX-23: wait for the infobar after the first attach (D-086)", () => {
+  it("continues as soon as the tab height changes", async () => {
+    vi.useFakeTimers({ now: 0 });
+    let infobar = false;
+    tabHeight = () => (infobar ? 745 : 800);
+    let done = false;
+    const call = attach(5).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(done).toBe(false);
+    infobar = true;
+    await vi.advanceTimersByTimeAsync(50);
+    expect(done).toBe(true);
+    expect(Date.now()).toBeLessThan(300);
+    await call;
+  });
+
+  it("continues after 1000 ms when the height does not change", async () => {
+    vi.useFakeTimers({ now: 0 });
+    tabHeight = () => 800;
+    let done = false;
+    const call = attach(5).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(INFOBAR_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+    await call;
+  });
+
+  it("does not wait when another tab already has a session", async () => {
+    await attach(5);
+    vi.useFakeTimers({ now: 0 });
+    tabHeight = () => 745;
+    const reads = chromeMock.tabs.get.mock.calls.length;
+    await attach(6);
+    expect(Date.now()).toBe(0);
+    expect(chromeMock.tabs.get.mock.calls.length).toBe(reads);
+  });
+
+  it("does not wait for an adopted session", async () => {
+    vi.useFakeTimers({ now: 0 });
+    chromeAttached.add(5);
+    tabHeight = () => 745;
+    await attach(5);
+    expect(Date.now()).toBe(0);
   });
 });
 

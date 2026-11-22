@@ -8,6 +8,7 @@ import {
   InputScrollParamsSchema,
   InputScrollToParamsSchema,
   InputTypeParamsSchema,
+  JsEvaluateParamsSchema,
   PageFindParamsSchema,
   PageReadParamsSchema,
   PageTextParamsSchema,
@@ -42,6 +43,7 @@ import {
 } from "./debugger.js";
 import { dialogHandle, initDialogs } from "./dialogs.js";
 import { inputDrag, inputKey, inputMouse, inputScroll, inputScrollTo, inputType } from "./input.js";
+import { jsEvaluate } from "./js.js";
 import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
@@ -160,6 +162,7 @@ registerMethod("input.scrollTo", {
   params: InputScrollToParamsSchema,
   handler: inputScrollTo,
 });
+registerMethod("js.evaluate", { gated: true, params: JsEvaluateParamsSchema, handler: jsEvaluate });
 
 // `capture.screenshot` skips the tab queue and works while a dialog is open (TSD-04 section 6).
 registerMethod("capture.screenshot", {

@@ -358,3 +358,22 @@ export const CaptureZoomResultSchema = z.object({
   height: z.number().int(),
 });
 export type CaptureZoomResult = z.infer<typeof CaptureZoomResultSchema>;
+
+/** `js.evaluate` (TSD-06 section 6). The bridge timeout is `timeoutMs` + 2 s. */
+export const JsEvaluateParamsSchema = z.object({
+  tabId: z.number().int(),
+  code: z.string().min(1),
+  timeoutMs: z.number().int().min(100).max(60000),
+});
+export type JsEvaluateParams = z.infer<typeof JsEvaluateParamsSchema>;
+
+/**
+ * `type` is the class name of an object, else the CDP type. `value` is already capped at
+ * 20000 characters and ends with the truncation marker when it was longer. `exception` is the
+ * exception text with the stack.
+ */
+export const JsEvaluateResultSchema = z.union([
+  z.strictObject({ type: z.string(), value: z.string() }),
+  z.strictObject({ exception: z.string() }),
+]);
+export type JsEvaluateResult = z.infer<typeof JsEvaluateResultSchema>;

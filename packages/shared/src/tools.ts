@@ -156,7 +156,7 @@ export const toolDefinitions = {
     needsBridge: "always",
     inputSchema: z.object({
       tabId,
-      code: z.string(),
+      code: z.string().min(1),
       timeoutMs: z.number().int().min(100).max(60000).default(10000),
     }),
   },

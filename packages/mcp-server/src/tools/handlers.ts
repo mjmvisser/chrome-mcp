@@ -5,6 +5,7 @@ import { errorResult } from "./format.js";
 import { find } from "./find.js";
 import { formInput } from "./formInput.js";
 import { getPageText } from "./getPageText.js";
+import { javascriptTool } from "./javascriptTool.js";
 import { navigate } from "./navigate.js";
 import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
@@ -23,7 +24,7 @@ export const handlers: ToolHandlers = {
   read_page: readPage,
   find,
   get_page_text: getPageText,
-  javascript_tool: notImplemented,
+  javascript_tool: javascriptTool,
   computer,
   form_input: formInput,
   upload_image: notImplemented,

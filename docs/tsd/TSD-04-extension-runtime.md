@@ -205,6 +205,7 @@ detach(tabId), detachAll(): Promise<void>
 - If `send` gets a "not attached" error, the session ended while the worker was stopped. Chrome did not run the command. `send` drops the tab state, attaches again, and sends the command one more time.
 - If `chrome.debugger.attach` fails with "already attached", the session can be this extension's own, from a worker that lost its state. The probe above decides: an answer means the session is adopted.
 - `detachAll()` runs after 60 s with no bridge connection. The connection state listener starts the timer when the state leaves `connected` and stops it on `connected`.
+- Infobar wait (D-086): Chrome shows the debugging infobar when the first debugger session of the extension starts. The infobar appears some time after the attach and makes the viewport approximately 55 CSS px shorter. If no other tab has a session, `attach` reads the tab height from `chrome.tabs.get` before the attach. After the attach, it reads the height every 50 ms until the height changes, for at most 1000 ms. An adopted session does not wait.
 - Attach failures map to `DEBUGGER_ATTACH_FAILED` (another client, or a page type that refuses) or `RESTRICTED_URL` (the Chrome error text starts with "Cannot access").
 
 ## 8. Dialogs and file chooser (D-026)
@@ -282,7 +283,7 @@ Token generation: 32 bytes from `crypto.getRandomValues`, base64url without padd
 
 ## 13. Tests
 
-Playwright cannot stop a service worker directly. EX-4 closes the worker target through a browser CDP session (`Target.closeTarget`). An extension-initiated detach does not fire `onDetach`, and headless Chromium shows no infobar, so EX-8 is a unit test with a mocked `chrome.debugger`, and the manual checklist covers the real infobar.
+Playwright cannot stop a service worker directly. EX-4 closes the worker target through a browser CDP session (`Target.closeTarget`). A stopped worker writes nothing, so an extension page that was open before the stop waits for the next `connected` state in `storage.session`. An extension-initiated detach does not fire `onDetach`, and Playwright cannot click the infobar "Cancel" button, so EX-8 is a unit test with a mocked `chrome.debugger`, and the manual checklist covers the real infobar.
 
 | ID | Test | Level |
 |---|---|---|
@@ -308,6 +309,7 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-20 | Allowlist mode: an allowed fixture page with a cross-origin iframe from a blocked host still loads the iframe | E2E |
 | EX-21 | `detachAll` after 60 s without the bridge | Unit (fake timers) |
 | EX-22 | Attach refused: returns `DEBUGGER_ATTACH_FAILED` | Unit (mocked `chrome.debugger`) |
+| EX-23 | Infobar wait: the first attach continues when the tab height changes, or after 1000 ms; an attach while another tab has a session, or an adopted session, does not wait | Unit (fake timers) |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
 | NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |

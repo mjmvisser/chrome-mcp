@@ -171,17 +171,19 @@ Chrome limits `captureVisibleTab` to `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` 
 
 | Result | Output |
 |---|---|
-| `undefined`, primitives | The value (`type: number`, `value: 42`) |
-| `subtype` is `node`, `function`, `error`, `regexp`, `date`, `promise`, `proxy`, `weakmap`, `weakset` | `description` |
+| `undefined`, primitives | The value as JSON (`type: number`, then `42`). `NaN`, `Infinity`, `-0`, and `BigInt` give `unserializableValue` (`10n`). |
+| `type` is `function` or `symbol`. `subtype` is `node`, `error`, `regexp`, `date`, `promise`, `proxy`, `weakmap`, `weakset` | `description` (`document.body` gives `body`) |
 | Other objects and arrays | `Runtime.callFunctionOn(objectId, safeStringify)`, where `safeStringify` handles cycles (`[Circular]`), depth 6, 2000 array items, and `BigInt` |
 
 4. `Runtime.releaseObject` for each `objectId`.
-5. Output: `type: <type>` then the value. Cap 20000 characters.
+5. Output: `type: <type>`, then the value. `<type>` is the CDP `className` of an object (`HTMLBodyElement`), `null` for `null`, or else the CDP `type` (D-088). Cap 20000 characters.
 
 Notes:
 
 - This flow evaluates the code once. A second evaluation to get a different serialization would repeat side effects.
-- The CDP `timeout` probably limits only synchronous execution, not the wait for a promise (not verified; IN-18 checks it). The bridge timeout (`timeoutMs` + 2 s) is the real limit. When the extension-side timer for `js.evaluate` fires, it calls `Runtime.terminateExecution` so a busy loop does not block the tab, and drops the late CDP result.
+- The CDP `timeout` stops only synchronous code. Chrome then answers `Runtime.evaluate` with the protocol error `Internal error`, and the tab works again. A wait for a promise, and code that runs after an `await`, are not limited. Verified in Chromium 1255 by IN-18.
+- The extension-side timer for `js.evaluate` fires after `timeoutMs`. The call then returns `TIMEOUT`, and the extension drops the late CDP result. The bridge timeout is `timeoutMs` + 2 s.
+- Chrome refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume: true }` from an extension ("not allowed for untrusted clients"). Thus a busy loop after an `await` continues to block the tab, and later calls on the tab return `TIMEOUT` (D-087). The server adds a hint to reload the tab with `navigate` `reload`.
 - A dialog opened by the code (`alert(1)`) resolves the call with `dialog` set.
 
 ## 7. Dialog answer
@@ -209,13 +211,13 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-3 | Click by ref on a button: fixture counter goes up by 1, and `event.isTrusted` is true | E2E |
 | IN-4 | `double_click` selects a word. `triple_click` selects a paragraph. `right_click` fires `contextmenu`. `hover` fires `mouseenter`. Modifier `shift` on click sets `event.shiftKey`. | E2E |
 | IN-5 | `scaleFor` table: 1280 × 800, 1512 × 900, 1920 × 1080, 3000 × 2000 for both tiers. Each result fits both limits. When `s > 1`, `s × 0.999` does not fit. | Unit |
-| IN-6 | Viewport 1920 × 1080: the screenshot size equals `scaleFor` output. A click at a known screenshot point hits the expected element. Chromium runs with `--screen-info={3840x2160}` and `--silent-debugger-extension-api`, so the window can be that large and the debugger infobar does not change the viewport. | E2E |
+| IN-6 | Viewport 1920 × 1080: the screenshot size equals `scaleFor` output. A click at a known screenshot point hits the expected element. Chromium runs with `--screen-info={3840x2160}`, so the window can be that large. It also runs with `--silent-debugger-extension-api`: with the debugger infobar, the tab height from `chrome.tabs.get` and `innerHeight` sometimes differ by 1 px, and the exact sizes fail. | E2E |
 | IN-7 | Chromium launched with `--force-device-scale-factor=2` and `viewport: null`, and the IN-6 flags: screenshot size equals the viewport CSS size (scale 1 at 1280 × 800). `zoom` on a 100 × 50 region returns 200 × 100. | E2E |
 | IN-8 | `left_click_drag` on an HTML5 drag-and-drop fixture moves the item (`mode: dnd`). On a pointer-events slider, it moves the slider (`mode: mouse`). | E2E |
 | IN-9 | `type` with a newline into a `textarea` gives two lines | E2E |
 | IN-10 | `javascript_tool` on a page with CSP `script-src 'self'` returns `document.title` | E2E |
 | IN-11 | `javascript_tool` with `await new Promise(r => setTimeout(() => r(5), 100))` returns 5 | E2E |
-| IN-12 | `javascript_tool` returning `document.body` gives `HTMLBodyElement`. A cyclic object gives `[Circular]`. | E2E |
+| IN-12 | `javascript_tool` returning `document.body` gives `type: HTMLBodyElement`, then `body`. A cyclic object gives `[Circular]`. | E2E |
 | IN-13 | Five screenshots in a row do not hit the Chrome rate limit error | E2E |
 | IN-14 | `javascript_tool` with `throw new Error("x")` returns `isError` with the message and a stack | E2E |
 | IN-15 | `key` `Enter` submits a form; `Tab` moves focus; `Escape` closes a fixture modal | E2E |
@@ -226,6 +228,6 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | DL-3 | `navigate` away from a page with a `beforeunload` handler: the call returns the dialog; `handle_dialog accept: true` completes the navigation | E2E |
 | DL-4 | Trusted click on a file input: no native chooser opens; the output says to use `upload_image` | E2E |
 | DL-5 | `upload_image` with a host `path` and no file access returns `FILE_ACCESS_REQUIRED` | E2E |
-| IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works | E2E |
+| IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works. A busy loop after an `await` with `timeoutMs: 500` returns `TIMEOUT` within 2.5 s (D-087); the test does not check the tab after it. | E2E |
 | IN-19 | Agent window minimized: `screenshot` returns `WINDOW_MINIMIZED` | E2E |
 | IN-20 | Viewport from `chrome.tabs.get` ÷ zoom equals `innerWidth` × `innerHeight` (±1 px) at zoom 100% and 125% | E2E |
