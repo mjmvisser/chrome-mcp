@@ -99,6 +99,8 @@ Rules:
 | D-090 | 2026-11-22 | The extension holds requests during the `serverProof` check | Accepted |
 | D-091 | 2026-11-22 | The gate reloads a discarded tab before the debugger attach | Accepted |
 | D-092 | 2026-11-22 | EX-4 allows 35 s for the reconnect | Accepted |
+| D-093 | 2026-11-22 | Capture of an agent window that macOS does not paint | Open |
+| D-094 | 2026-11-22 | Frames of other extensions end the debugger session | Open |
 
 ---
 
@@ -714,3 +716,27 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** Test EX-4 passes when the extension reconnects within 35 s after its service worker stops: the 30 s keep-alive alarm period, plus 5 s for the restart and the connection.
 - **Alternatives:** 32 s; keep 30 s and record the test as unstable.
 - **Reason:** The product owner chose it on 2026-11-22, during M5. Only the keep-alive alarm starts a stopped service worker, and 30 s is the shortest alarm period in Chrome 120 and later (NFR-7). With a 30 s limit, one run failed at 30004 ms.
+
+## D-093: Capture of an agent window that macOS does not paint
+
+- **Question:** How does `capture.screenshot` get a current image when macOS does not paint the agent window?
+- **Facts:** The M5 manual check on 2026-11-22 used Chrome 158.0.8127.37 (arm64) with a static page:
+  - With the agent window on another Space, `captureVisibleTab` fails at once with `image readback failed`. The agent window opened on another Space when `tabs_context_mcp` created it.
+  - With the window covered on the same Space, captures work, also right after a click changed the page.
+  - With the window covered, the first captures after the debugging infobar appears hang. Each call returns `TIMEOUT` after 10000 ms, and the global capture queue (TSD-06 section 5.3) holds every later capture. When the user uncovers the window, the next capture works at once.
+  - The B-038 spike (D-053) passed on another Space with a page that showed a clock with seconds. A page that paints all the time probably gives Chrome a new frame. This is not verified.
+- **Options:**
+  - CDP `Page.captureScreenshot { fromSurface: true }` for the agent window, the alternative in D-053.
+  - A time limit on each `captureVisibleTab` call, so that one hung capture does not hold the queue, and a hint to show the agent window.
+  - Create the agent window on the current Space, if Chrome allows it.
+- **Status:** Open. It affects D-053 and TSD-06 section 5. The product owner decides.
+
+## D-094: Frames of other extensions end the debugger session
+
+- **Question:** What does the extension do when another extension puts a frame into an MCP tab?
+- **Facts:** In the M5 manual check on 2026-11-22, a click into a text field made 1Password (8.12.46.29) add its frame to the page. During the next `type` call, Chrome ended the debugger session (`Detached while handling command`). Each later attach failed with `Cannot access a chrome-extension:// URL of different extension`, which the extension maps to `RESTRICTED_URL` with the hint "Navigate to a normal page". With 1Password off, the same steps worked.
+- **Options:**
+  - A separate error code and hint that name the cause and tell the user to turn off the other extension for the site.
+  - Attach only for the calls that need CDP, so that DOM tools still work.
+  - Record the limit in the README and make no code change.
+- **Status:** Open. Password managers are common, so this can stop all CDP tools for many users. The product owner decides.

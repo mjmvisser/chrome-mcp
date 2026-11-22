@@ -126,6 +126,12 @@ Checks:
   - A screenshot taken while VS Code covers the agent window shows the current page.
   - `Page.crash` (D-089): after `javascript_tool` with `await new Promise(r => setTimeout(r, 50)); while (true) {}` and `timeoutMs: 500`, `navigate` `reload` ends with `load`, and a later `javascript_tool` on the tab works.
 
+Manual check result (2026-11-22, Chrome 158.0.8127.37 arm64, Mac mini with an external non-Retina display, so device pixel ratio 1):
+
+- Pass: screenshot size and click accuracy at scale 1 and 1.368; `cmd+a`, `Backspace`, and `cmd+z`; `DEBUGGER_DETACHED` once after Cancel; same screenshot size after the infobar wait; `Page.crash` (D-089); a covered window on the same Space.
+- Not done: the Retina part. The product owner has no Retina display. IN-7 covers device pixel ratio 2 in the container.
+- Fail: capture on another Space, and capture of a covered window right after the infobar appears (B-101, D-093). Other findings: B-102 (D-094), B-103.
+
 ### M6: Console, network, benchmark
 
 Tasks: B-060 to B-064.
