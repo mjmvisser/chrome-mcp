@@ -7,6 +7,7 @@ import { formInput } from "./formInput.js";
 import { getPageText } from "./getPageText.js";
 import { javascriptTool } from "./javascriptTool.js";
 import { navigate } from "./navigate.js";
+import { readConsoleMessages } from "./readConsoleMessages.js";
 import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
 import { tabsContextMcp } from "./tabsContext.js";
@@ -30,7 +31,7 @@ export const handlers: ToolHandlers = {
   upload_image: notImplemented,
   navigate,
   resize_window: resizeWindow,
-  read_console_messages: notImplemented,
+  read_console_messages: readConsoleMessages,
   read_network_requests: notImplemented,
   gif_creator: notImplemented,
   shortcuts_list: notImplemented,

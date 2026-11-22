@@ -377,3 +377,37 @@ export const JsEvaluateResultSchema = z.union([
   z.strictObject({ exception: z.string() }),
 ]);
 export type JsEvaluateResult = z.infer<typeof JsEvaluateResultSchema>;
+
+/** `console.read` (TSD-07 section 2.4). `pattern` is a regular expression, matched without case. */
+export const ConsoleReadParamsSchema = z.object({
+  tabId: z.number().int(),
+  pattern: z.string().optional(),
+  onlyErrors: z.boolean().default(false),
+  limit: z.number().int().min(1).max(1000).default(100),
+  clear: z.boolean().default(false),
+});
+export type ConsoleReadParams = z.infer<typeof ConsoleReadParamsSchema>;
+
+/**
+ * One console entry (TSD-07 section 2.3). `ts` is ms since epoch. `line` and `column` are
+ * 1-based. `pageUrl` is the URL of the page when the entry was captured.
+ */
+export const ConsoleEntrySchema = z.object({
+  ts: z.number(),
+  level: z.enum(["log", "info", "warn", "error", "debug"]),
+  kind: z.enum(["console", "exception", "browser"]),
+  text: z.string(),
+  url: z.string().optional(),
+  line: z.number().int().optional(),
+  column: z.number().int().optional(),
+  pageUrl: z.string(),
+});
+export type ConsoleEntry = z.infer<typeof ConsoleEntrySchema>;
+
+/** Entries oldest first. `captureSince` is the start of capture on the tab, in ms since epoch. */
+export const ConsoleReadResultSchema = z.object({
+  entries: z.array(ConsoleEntrySchema),
+  dropped: z.number().int(),
+  captureSince: z.number(),
+});
+export type ConsoleReadResult = z.infer<typeof ConsoleReadResultSchema>;

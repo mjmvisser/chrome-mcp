@@ -108,6 +108,7 @@ Rules:
 | D-099 | 2026-11-22 | `networkidle` without a debugger session waits for `load` | Accepted |
 | D-100 | 2026-11-22 | A command that ends with the debugger session gives `DEBUGGER_DETACHED` | Accepted |
 | D-101 | 2026-11-22 | Console times are UTC | Accepted |
+| D-102 | 2026-11-22 | Console and network output show the page URL when it changes | Accepted |
 
 ---
 
@@ -795,3 +796,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** `read_console_messages` formats the `[HH:MM:SS.mmm]` time of each entry in UTC. The header line says `times in UTC` (B-060).
 - **Alternatives:** Format in the local time of the Mac. The extension sends its UTC offset in the `console.read` result.
 - **Reason:** The product owner chose it on 2026-11-22, at the start of M6. The server formats the lines in the container, which has no information about the time zone of the Mac. UTC needs no protocol field, and the server log also uses UTC.
+
+## D-102: Console and network output show the page URL when it changes
+
+- **Decision:** In the output of `read_console_messages` and `read_network_requests`, the server writes the line `page: <url>` before the first entry, and before each entry whose `pageUrl` differs from the entry before it. The entry line formats of TSD-07 do not change (B-060, B-061).
+- **Alternatives:** Do not show `pageUrl`; add the page URL to each entry line.
+- **Reason:** The product owner chose it on 2026-11-22, during M6. The buffers stay after a navigation (TSD-07 section 1), so the agent must see which page logged an entry or sent a request. One line for each change of page uses less of the 40000-character output cap than a URL on each line.

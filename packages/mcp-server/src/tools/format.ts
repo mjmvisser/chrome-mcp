@@ -41,3 +41,21 @@ export function capText(text: string, maxChars: number, howToSeeMore: string): s
   const head = text.slice(0, maxChars);
   return `${head}\n${truncationMarker(text.length - maxChars, "characters", howToSeeMore)}`;
 }
+
+/**
+ * One line per entry, with a `page: <url>` line before the first entry and before each entry
+ * whose `pageUrl` differs from the entry before it (D-102).
+ */
+export function withPageLines<T extends { pageUrl: string }>(
+  entries: T[],
+  formatEntry: (entry: T) => string,
+): string[] {
+  const lines: string[] = [];
+  let page: string | undefined;
+  for (const entry of entries) {
+    if (entry.pageUrl !== page) lines.push(`page: ${entry.pageUrl}`);
+    page = entry.pageUrl;
+    lines.push(formatEntry(entry));
+  }
+  return lines;
+}

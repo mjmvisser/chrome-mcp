@@ -1,6 +1,7 @@
 import {
   CaptureScreenshotParamsSchema,
   CaptureZoomParamsSchema,
+  ConsoleReadParamsSchema,
   DialogHandleParamsSchema,
   InputDragParamsSchema,
   InputKeyParamsSchema,
@@ -45,6 +46,7 @@ import { dialogHandle, initDialogs } from "./dialogs.js";
 import { inputDrag, inputKey, inputMouse, inputScroll, inputScrollTo, inputType } from "./input.js";
 import { initJs, jsEvaluate } from "./js.js";
 import { tabsNavigate } from "./navigation.js";
+import { consoleRead, initObserve } from "./observe.js";
 import {
   handleCommitted,
   handleNavigationError,
@@ -102,6 +104,7 @@ chrome.debugger.onEvent.addListener(handleDebuggerEvent);
 chrome.debugger.onDetach.addListener(handleDebuggerDetach);
 initDialogs();
 initJs();
+initObserve();
 setStateListener((state) => {
   bridgeConnectionChanged(state === "connected");
 });
@@ -172,6 +175,12 @@ registerMethod("input.scrollTo", {
   handler: inputScrollTo,
 });
 registerMethod("js.evaluate", { gated: true, params: JsEvaluateParamsSchema, handler: jsEvaluate });
+// The gate attaches the debugger, so a first read on a tab starts the capture (TSD-07 section 1).
+registerMethod("console.read", {
+  gated: true,
+  params: ConsoleReadParamsSchema,
+  handler: consoleRead,
+});
 
 // `capture.screenshot` skips the tab queue and works while a dialog is open (TSD-04 section 6).
 // Screenshots attach the debugger only for the CDP fallback (D-093, D-095).

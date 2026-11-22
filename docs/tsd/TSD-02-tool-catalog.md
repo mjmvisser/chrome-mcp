@@ -298,7 +298,7 @@ Output: `Set [ref_N] <role> "<name>" = <final value as JSON>`, for example `Set 
 }
 ```
 
-Output: `[12:03:44.120] error  Uncaught TypeError: x is undefined (app.js:41:7)`, one line per entry. The first call on a tab notes when capture started.
+Output: a header line, then `[12:03:44.120] error Uncaught TypeError: x is undefined (app.js:41:7)`, one line per entry. A `page: <url>` line comes before the first entry and at each change of page (D-102). Times are in UTC (D-101). The first call on a tab notes when capture started (TSD-07 section 2.4).
 
 ### 3.13 `read_network_requests`
 
