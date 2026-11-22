@@ -112,6 +112,7 @@ Rules:
 | D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Proposed |
 | D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Proposed |
 | D-105 | 2026-11-22 | `clear` keeps the network requests that are still pending | Accepted |
+| D-106 | 2026-11-22 | Iframe document requests do not hold `networkidle` | Accepted |
 
 ---
 
@@ -823,3 +824,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** `read_network_requests` with `clear: true` removes only the requests that finished or failed. A request that is still pending stays in the buffer. The next read shows it again, with its result if it ended (B-061).
 - **Alternatives:** `clear` removes all requests, also the pending ones, and TSD-07 states that their results are lost.
 - **Reason:** The product owner chose it on 2026-11-22, after the M6 code review. A read shows a pending request with `…` for the status and the duration. If `clear` removed it, its later events would find no entry, and the agent would never see the result.
+
+## D-106: Iframe document requests do not hold `networkidle`
+
+- **Decision:** The in-flight count (TSD-07 section 3.4) does not count a `Document` request of an iframe. In the network buffer, such a request counts as ended when its response arrives: `clear` removes it (D-105), and the output shows its status. If `loadingFinished` arrives later, the entry gets its duration and size. The requests that a cross-site iframe makes stay invisible, and TSD-07 states this limit.
+- **Alternatives:** Only a backlog task, and `networkidle` ends at `timeoutMs` on pages with a cross-site iframe; attach to the iframe targets with `Target.setAutoAttach` to capture their requests (a larger change to the debugger manager).
+- **Reason:** The product owner chose it on 2026-11-22, after the M6 code review. In Chromium 1255, a tab debugger session gets the response of a cross-site iframe's document request but no `loadingFinished`, because the iframe runs in another process. Thus `navigate` with `networkidle` ended at `timeoutMs` (default 30 s) on any page with a cross-site iframe, for example an advertisement or a video. The main-frame `onCompleted` already waits for the iframes to load.

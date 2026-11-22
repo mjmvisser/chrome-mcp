@@ -78,6 +78,8 @@ interface RequestWillBeSentParams {
   requestId: string;
   /** The loader of the document that made the request. */
   loaderId: string;
+  /** The frame of the request. The main frame id is the id of the tab's debugger target. */
+  frameId?: string;
   request: { url: string; method: string; hasPostData?: boolean };
   /** Monotonic time in s. */
   timestamp: number;
@@ -106,7 +108,7 @@ interface LoadingFailedParams {
 }
 
 interface FrameNavigatedParams {
-  frame: { parentId?: string; url: string; loaderId: string };
+  frame: { id: string; parentId?: string; url: string; loaderId: string };
 }
 
 /** An entry whose `pageUrl` is unknown until the first `chrome.tabs.get` of the tab resolves. */
@@ -131,6 +133,17 @@ interface StoredRequest {
   finished: boolean;
   /** A redirect closed this entry. Its bodies are not asked for (TSD-07 section 3.3). */
   redirected: boolean;
+  /** `responseReceived` arrived. It ends the document request of an iframe (D-106). */
+  responded: boolean;
+  frameId: string | undefined;
+  document: boolean;
+}
+
+/** A request in flight (TSD-07 section 3.4). */
+interface InFlightRequest {
+  loaderId: string;
+  frameId: string | undefined;
+  document: boolean;
 }
 
 /**
@@ -154,10 +167,12 @@ interface TabCapture {
   networkOpen: Map<string, StoredRequest>;
   networkDropped: number;
   /**
-   * The requests in flight, by `requestId`, with their `loaderId` (TSD-07 section 3.4). It does
-   * not use the buffer, so a dropped entry or a `clear` does not change the count.
+   * The requests in flight, by `requestId` (TSD-07 section 3.4). It does not use the buffer, so
+   * a dropped entry or a `clear` does not change the count.
    */
-  inFlight: Map<string, string>;
+  inFlight: Map<string, InFlightRequest>;
+  /** The frame id of the main frame. Undefined until it is known. */
+  mainFrameId: string | undefined;
 }
 
 const captures = new Map<number, TabCapture>();
@@ -181,6 +196,7 @@ function captureOf(tabId: number): TabCapture {
     networkOpen: new Map(),
     networkDropped: 0,
     inFlight: new Map(),
+    mainFrameId: undefined,
   };
   captures.set(tabId, capture);
   return capture;
@@ -397,19 +413,45 @@ const NEVER_FINISH_TYPES = new Set(["WebSocket", "EventSource"]);
 /** Callbacks that run when the in-flight count of a tab changes, by tab. */
 const inFlightListeners = new Map<number, Set<() => void>>();
 
-/** Change the in-flight requests of a tab, and tell the listeners if the count changed. */
-function updateInFlight(tabId: number, change: (inFlight: Map<string, string>) => void): void {
-  const inFlight = captures.get(tabId)?.inFlight;
-  if (!inFlight) return;
-  const before = inFlight.size;
-  change(inFlight);
-  if (inFlight.size === before) return;
+/**
+ * A `Document` request of a frame that is not the main frame (D-106). An unknown main frame
+ * or an unknown request frame gives false.
+ */
+function isIframeDocument(
+  capture: TabCapture,
+  request: { document: boolean; frameId: string | undefined },
+): boolean {
+  return (
+    request.document &&
+    capture.mainFrameId !== undefined &&
+    request.frameId !== undefined &&
+    request.frameId !== capture.mainFrameId
+  );
+}
+
+/** The requests in flight that count: all but the document requests of iframes. */
+function countOf(capture: TabCapture): number {
+  let count = 0;
+  for (const request of capture.inFlight.values()) {
+    if (!isIframeDocument(capture, request)) count += 1;
+  }
+  return count;
+}
+
+/** Change the capture state of a tab, and tell the listeners if the in-flight count changed. */
+function updateInFlight(tabId: number, change: (capture: TabCapture) => void): void {
+  const capture = captures.get(tabId);
+  if (!capture) return;
+  const before = countOf(capture);
+  change(capture);
+  if (countOf(capture) === before) return;
   for (const listener of [...(inFlightListeners.get(tabId) ?? [])]) listener();
 }
 
 /** The number of requests in flight in the tab (TSD-07 section 3.4). */
 export function inFlightCount(tabId: number): number {
-  return captures.get(tabId)?.inFlight.size ?? 0;
+  const capture = captures.get(tabId);
+  return capture ? countOf(capture) : 0;
 }
 
 /**
@@ -452,8 +494,15 @@ export function handleRequestWillBeSent(tabId: number, params: unknown): void {
   const capture = captureOf(tabId);
   // The count includes the requests that the buffer ignores: they also end with
   // `loadingFinished` or `loadingFailed`. A redirect keeps the `requestId`, so it adds nothing.
+  const isDocument = p.type === "Document";
   if (!NEVER_FINISH_TYPES.has(p.type ?? "")) {
-    updateInFlight(tabId, (inFlight) => inFlight.set(p.requestId, p.loaderId));
+    updateInFlight(tabId, (c) =>
+      c.inFlight.set(p.requestId, {
+        loaderId: p.loaderId,
+        frameId: p.frameId,
+        document: isDocument,
+      }),
+    );
   }
   const previous = capture.networkOpen.get(p.requestId);
   if (p.redirectResponse && previous) {
@@ -477,6 +526,9 @@ export function handleRequestWillBeSent(tabId: number, params: unknown): void {
     hasPostData: p.request.hasPostData === true,
     finished: false,
     redirected: false,
+    responded: false,
+    frameId: p.frameId,
+    document: isDocument,
   };
   capture.network.push(stored);
   capture.networkOpen.set(p.requestId, stored);
@@ -491,12 +543,14 @@ export function handleRequestWillBeSent(tabId: number, params: unknown): void {
 export function handleResponseReceived(tabId: number, params: unknown): void {
   const p = params as ResponseReceivedParams;
   const stored = captures.get(tabId)?.networkOpen.get(p.requestId);
-  if (stored) applyResponse(stored, p.response);
+  if (!stored) return;
+  applyResponse(stored, p.response);
+  stored.responded = true;
 }
 
 export function handleLoadingFinished(tabId: number, params: unknown): void {
   const p = params as LoadingFinishedParams;
-  updateInFlight(tabId, (inFlight) => inFlight.delete(p.requestId));
+  updateInFlight(tabId, (c) => c.inFlight.delete(p.requestId));
   const capture = captures.get(tabId);
   const stored = capture?.networkOpen.get(p.requestId);
   if (!capture || !stored) return;
@@ -508,7 +562,7 @@ export function handleLoadingFinished(tabId: number, params: unknown): void {
 
 export function handleLoadingFailed(tabId: number, params: unknown): void {
   const p = params as LoadingFailedParams;
-  updateInFlight(tabId, (inFlight) => inFlight.delete(p.requestId));
+  updateInFlight(tabId, (c) => c.inFlight.delete(p.requestId));
   const capture = captures.get(tabId);
   const stored = capture?.networkOpen.get(p.requestId);
   if (!capture || !stored) return;
@@ -519,19 +573,38 @@ export function handleLoadingFailed(tabId: number, params: unknown): void {
 }
 
 /**
- * A main-frame navigation changes the page URL of later entries. Buffers stay. The requests of
- * the old document and its frames leave the in-flight count, because Chrome does not always
- * send an end event for them. The requests of the new document have its `loaderId`.
+ * A main-frame navigation changes the page URL of later entries and gives the main frame id.
+ * Buffers stay. The requests of the old document and its frames leave the in-flight count,
+ * because Chrome does not always send an end event for them. The requests of the new document
+ * have its `loaderId`.
  */
 export function handleFrameNavigated(tabId: number, params: unknown): void {
   const { frame } = params as FrameNavigatedParams;
   if (frame.parentId !== undefined) return;
   captureOf(tabId).pageUrl = frame.url;
-  updateInFlight(tabId, (inFlight) => {
-    for (const [requestId, loaderId] of inFlight) {
-      if (loaderId !== frame.loaderId) inFlight.delete(requestId);
+  updateInFlight(tabId, (c) => {
+    c.mainFrameId = frame.id;
+    for (const [requestId, request] of c.inFlight) {
+      if (request.loaderId !== frame.loaderId) c.inFlight.delete(requestId);
     }
   });
+}
+
+/**
+ * Learn the main frame id at the end of the attach: it is the id of the tab's debugger target.
+ * A main-frame `Page.frameNavigated` that came first keeps its value.
+ */
+function lookUpMainFrame(tabId: number, capture: TabCapture): void {
+  chrome.debugger.getTargets().then(
+    (targets) => {
+      const id = targets.find((t) => t.tabId === tabId && t.type === "page")?.id;
+      if (id === undefined || captures.get(tabId) !== capture) return;
+      updateInFlight(tabId, (c) => {
+        c.mainFrameId ??= id;
+      });
+    },
+    () => undefined,
+  );
 }
 
 /**
@@ -548,7 +621,9 @@ export function initObserve(): void {
   on("Network.loadingFailed", handleLoadingFailed);
   on("Page.frameNavigated", handleFrameNavigated);
   onAttached((tabId) => {
-    void pageUrlReady(tabId, captureOf(tabId));
+    const capture = captureOf(tabId);
+    void pageUrlReady(tabId, capture);
+    lookUpMainFrame(tabId, capture);
   });
   onDetached((tabId) => {
     captures.delete(tabId);
@@ -671,9 +746,17 @@ async function bodiesOf(
   return bodies;
 }
 
-/** The request finished, failed, or was closed by a redirect. */
-function isEnded(stored: StoredRequest): boolean {
-  return stored.finished || stored.redirected || stored.entry.failed === true;
+/**
+ * The request finished, failed, or was closed by a redirect. The document request of an
+ * iframe also ends at its response (D-106).
+ */
+function isEnded(capture: TabCapture, stored: StoredRequest): boolean {
+  return (
+    stored.finished ||
+    stored.redirected ||
+    stored.entry.failed === true ||
+    (stored.responded && isIframeDocument(capture, stored))
+  );
 }
 
 /**
@@ -694,7 +777,7 @@ export async function networkRead(params: NetworkReadParams): Promise<NetworkRea
     ...s,
     entry: { ...s.entry, pageUrl: s.entry.pageUrl ?? "" },
   }));
-  const ended = new Set(capture.network.filter(isEnded));
+  const ended = new Set(capture.network.filter((s) => isEnded(capture, s)));
   const dropped = capture.networkDropped;
   const requests: NetworkEntry[] = [];
   for (const s of copies) {
@@ -704,6 +787,12 @@ export async function networkRead(params: NetworkReadParams): Promise<NetworkRea
   }
   if (clear) {
     capture.network = capture.network.filter((s) => !ended.has(s));
+    // An iframe document request can still wait for `loadingFinished`.
+    for (const s of ended) {
+      if (capture.networkOpen.get(s.entry.requestId) === s) {
+        capture.networkOpen.delete(s.entry.requestId);
+      }
+    }
     capture.networkDropped -= dropped;
   }
   return { requests, dropped, captureSince: capture.captureSince };

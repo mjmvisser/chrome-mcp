@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NetworkReadParams } from "@local-chrome-mcp/shared";
-import { onDetached, send } from "../src/debugger.js";
+import { onAttached, onDetached, send } from "../src/debugger.js";
 import {
   bodyText,
   handleFrameNavigated,
@@ -40,11 +40,13 @@ function request(
     redirectStatus: number;
     initiator: unknown;
     loaderId: string;
+    frameId: string;
   }> = {},
 ): void {
   handleRequestWillBeSent(TAB, {
     requestId,
     loaderId: extra.loaderId ?? "L1",
+    frameId: extra.frameId,
     request: { url, method: extra.method ?? "GET", hasPostData: extra.hasPostData },
     timestamp: extra.timestamp ?? 10,
     wallTime: WALL,
@@ -98,6 +100,7 @@ beforeEach(() => {
   vi.mocked(send).mockReset();
   vi.stubGlobal("chrome", {
     tabs: { get: vi.fn(() => Promise.resolve({ url: "http://a.test/start" })) },
+    debugger: { getTargets: vi.fn(() => Promise.resolve([])) },
   });
 });
 
@@ -357,6 +360,79 @@ describe("clear (TSD-07 section 3.3, D-105)", () => {
     vi.mocked(send).mockRejectedValue(detached);
     await expect(networkRead(params({ clear: true, includeBodies: true }))).rejects.toBe(detached);
     expect((await networkRead(params())).requests.map((r) => r.url)).toEqual(["http://a.test/a"]);
+  });
+});
+
+describe("iframe document requests (D-106)", () => {
+  const MAIN = "MAIN";
+  const mainFrame = (): void =>
+    handleFrameNavigated(TAB, { frame: { id: MAIN, url: "http://a.test/start", loaderId: "L1" } });
+  const doc = (requestId: string, frameId: string, loaderId = requestId): void =>
+    request(requestId, `http://a.test/${requestId}.html`, { type: "Document", frameId, loaderId });
+
+  it("the in-flight count skips the document request of an iframe, not its other requests", () => {
+    mainFrame();
+    doc("frame", "F2");
+    expect(inFlightCount(TAB)).toBe(0);
+    request("img", "http://a.test/i.png", { type: "Image", frameId: "F2" });
+    expect(inFlightCount(TAB)).toBe(1);
+    doc("next", MAIN);
+    expect(inFlightCount(TAB)).toBe(2);
+  });
+
+  it("counts the request while the main frame is unknown, and learns it from the debugger target at the end of the attach", async () => {
+    vi.stubGlobal("chrome", {
+      tabs: { get: vi.fn(() => Promise.resolve({ url: "http://a.test/start" })) },
+      debugger: {
+        getTargets: vi.fn(() =>
+          Promise.resolve([
+            { tabId: 99, type: "page", id: "OTHER" },
+            { tabId: TAB, type: "page", id: MAIN },
+          ]),
+        ),
+      },
+    });
+    initObserve();
+    doc("frame", "F2");
+    expect(inFlightCount(TAB)).toBe(1);
+    const onIdle = vi.fn();
+    const stop = whenNetworkIdle(TAB, 0, onIdle);
+    vi.mocked(onAttached).mock.calls.at(-1)?.[0](TAB);
+    await vi.waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1));
+    expect(inFlightCount(TAB)).toBe(0);
+    stop();
+  });
+
+  it("the entry ends at its response: the read shows the status, clear removes it", async () => {
+    mainFrame();
+    doc("frame", "F2");
+    const pending = await networkRead(params({ clear: true }));
+    expect(pending.requests.map((r) => r.status)).toEqual([undefined]);
+    respond("frame", 200, "text/html");
+    const ended = await networkRead(params({ clear: true }));
+    expect(ended.requests.map((r) => [r.status, r.durationMs, r.encodedBytes])).toEqual([
+      [200, undefined, undefined],
+    ]);
+    // A loadingFinished after the clear does not bring the entry back.
+    finish("frame");
+    expect((await networkRead(params())).requests).toEqual([]);
+  });
+
+  it("a later loadingFinished fills the duration and size; a main-frame document still waits for it", async () => {
+    mainFrame();
+    doc("frame", "F2");
+    respond("frame", 200, "text/html");
+    finish("frame", 10.5, 900);
+    doc("next", MAIN, "L1");
+    respond("next", 200, "text/html");
+    const first = await networkRead(params({ clear: true }));
+    expect(
+      first.requests.map((r) => [r.requestId, r.status, r.durationMs, r.encodedBytes]),
+    ).toEqual([
+      ["frame", 200, 500, 900],
+      ["next", 200, undefined, undefined],
+    ]);
+    expect((await networkRead(params())).requests.map((r) => r.requestId)).toEqual(["next"]);
   });
 });
 

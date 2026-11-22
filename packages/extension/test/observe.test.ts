@@ -55,6 +55,7 @@ beforeEach(() => {
   vi.mocked(onDetached).mockClear();
   vi.stubGlobal("chrome", {
     tabs: { get: vi.fn(() => Promise.resolve({ url: "http://a.test/start" })) },
+    debugger: { getTargets: vi.fn(() => Promise.resolve([])) },
   });
 });
 

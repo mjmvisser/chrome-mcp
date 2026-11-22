@@ -127,7 +127,7 @@ test("a first read attaches and notes the capture start; the requests of a new p
   ]);
 });
 
-test("a tab session misses the requests of a cross-site iframe; networkidle then times out", async ({
+test("a cross-site iframe: its requests are missed, its document request ends at the response, and networkidle ends (D-106)", async ({
   harness,
 }) => {
   const tabId = await openNetworkTab(harness);
@@ -148,16 +148,19 @@ test("a tab session misses the requests of a cross-site iframe; networkidle then
     targetInfos: { type: string; url: string }[];
   };
   expect(targetInfos.some((t) => t.type === "iframe" && t.url === frameUrl)).toBe(true);
-  // The tab session sees the document request and its response, but not its end. The fetch
-  // of the iframe is missing.
-  expect(requestLines(await read(harness, tabId))).toEqual([`GET 200 Document … - ${frameUrl}`]);
-  // The document request of a cross-site iframe never ends in the tab session, so a page with
-  // such an iframe does not become idle.
+  // The tab session sees the document request and its response, but not its end, so the
+  // duration and the size are unknown. The fetch of the iframe is missing.
+  expect(requestLines(await read(harness, tabId, { clear: true }))).toEqual([
+    `GET 200 Document … - ${frameUrl}`,
+  ]);
+  // The response ended the entry, so clear removed it.
+  expect(await read(harness, tabId)).toMatch(/^requests: 0; /);
+  // The document request of the iframe does not hold the in-flight count.
   const idle = await harness.callTool("navigate", {
     tabId,
     url: harness.fixtureUrl("iframe-blocked.html"),
     waitUntil: "networkidle",
-    timeoutMs: 3000,
+    timeoutMs: 10000,
   });
-  expect(idle.text).toMatch(/ "Iframe Blocked" \(timeout, \d+ ms\)$/);
+  expect(idle.text).toMatch(/ "Iframe Blocked" \(networkidle, \d+ ms\)$/);
 });

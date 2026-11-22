@@ -90,11 +90,17 @@ page: https://app.acme.test/home
 
 Data URLs and requests from extensions are ignored. A request is from an extension if its URL, `initiator.url`, or the URL of the first frame of `initiator.stack` starts with `chrome-extension:`.
 
-Limit: the tab session does not get all Network events of an out-of-process iframe. Site isolation puts a cross-site iframe in a different process. Verified in Chromium 1255 (E2E test "a tab session misses the requests of a cross-site iframe"):
+Limit: the tab session does not get all Network events of an out-of-process iframe. Site isolation puts a cross-site iframe in a different process. Verified in Chromium 1255 (E2E test "a cross-site iframe"):
 
-- The document request of the iframe has `requestWillBeSent` and `responseReceived`, but no `loadingFinished`. Its entry stays pending, and `clear` does not remove it (section 3.3).
-- The requests that the iframe makes are missing.
-- The in-flight count (section 3.4) keeps the document request until the next main-frame navigation. Thus `navigate` with `networkidle` on a page with a cross-site iframe ends with `waited: timeout`.
+- The document request of the iframe has `requestWillBeSent` and `responseReceived`, but no `loadingFinished`. A same-site iframe gets `loadingFinished`.
+- The requests that a cross-site iframe makes are missing. The buffer does not show them.
+
+The document request of an iframe thus ends at its response (D-106):
+
+- An iframe document request is a request with `type: "Document"` whose `frameId` is not the main frame id. Verified in Chromium 1255: the `frameId` of a main-frame document request is the id of the tab's debugger target, and an iframe document request has the id of its own frame.
+- The main frame id comes from `chrome.debugger.getTargets()` at the end of the attach: the `id` of the `page` target with the `tabId`. Each main-frame `Page.frameNavigated` also gives it as `frame.id`. Until the main frame id is known, no request is an iframe document request.
+- `responseReceived` ends the entry of an iframe document request. The entry shows the status. It has no duration and no size, so the output shows `…` for the duration and `-` for the size. A later `loadingFinished` fills both, if the entry is still in the buffer.
+- An ended entry without `loadingFinished` is not `finished`, so it gets no response body.
 
 ### 3.2 Entry
 
@@ -113,7 +119,7 @@ Limit: the tab session does not get all Network events of an out-of-process ifra
 
 - Ring buffer: 1000 entries per tab. `dropped` counts the overflow.
 - Filter order: `urlPattern` (`new RegExp(urlPattern, "i")` on `url`; an invalid pattern gives `INVALID_ARGUMENT`), then the last `limit` entries.
-- `clear: true` runs after the body commands. It removes the entries that had ended when the read started: finished, failed, or closed by a redirect (D-105). It subtracts the `dropped` value of the result from `dropped`. `captureSince` does not change.
+- `clear: true` runs after the body commands. It removes the entries that had ended when the read started: finished, failed, closed by a redirect (D-105), or an iframe document request with a response (D-106, section 3.1). It subtracts the `dropped` value of the result from `dropped`. `captureSince` does not change.
   - A pending entry stays in the buffer. The next read shows it again, with its result if it ended.
   - `clear` also removes the ended entries that `urlPattern` or `limit` kept out of the result.
   - The entries of events that arrive during the body commands stay for the next read.
@@ -130,7 +136,7 @@ Limit: the tab session does not get all Network events of an out-of-process ifra
 
 Output line: `<METHOD> <status or ERR> <resourceType> <duration>ms <size> <url>`.
 
-- A request without a status shows `…` for the status. A request without a duration shows `…` for the duration, without `ms`. A pending request thus shows `…` for both.
+- A request without a status shows `…` for the status. A request without a duration shows `…` for the duration, without `ms`. A pending request thus shows `…` for both. An iframe document request that ended at its response shows its status, `…` for the duration, and `-` for the size.
 - A failed request shows `ERR <errorText>` for the status.
 - `<size>` is `encodedBytes`: `<n>B` below 1000 bytes, `<n/1000>kB` with one decimal below 999950 bytes, else `<n/1000000>MB` with one decimal. An unknown size is `-`.
 - With `includeBodies`, the bodies follow the line: `  request body: <text>`, then `  response body: <text>`. Each later line of a body starts with 4 spaces.
@@ -163,6 +169,7 @@ Implementation rules:
 - The count is a set of open requests by `requestId`. A redirect hop keeps the `requestId`, so it adds nothing. An end event for an unknown `requestId` changes nothing.
 - The count does not use the buffer. A dropped entry or a `clear` does not change it.
 - The count includes data URLs and requests from extensions, which the buffer ignores. These requests also end with `loadingFinished` or `loadingFailed`.
+- The count does not include an iframe document request (section 3.1, D-106). The document request of a cross-site iframe never ends in the tab session, so it would keep the count above 0. The main-frame `onCompleted` already waits for the iframes to load. The other requests of an iframe count. While the main frame id is unknown, an iframe document request counts. When the main frame id becomes known, the count can change.
 - A main-frame `Page.frameNavigated` removes each request whose `loaderId` differs from the `loaderId` of the new document. Chrome does not always send an end event for a request of the old document. The requests of the new document keep their place, also when they arrive before `Page.frameNavigated`.
 - The end of the debugger session deletes the count, with the buffers.
 - `whenNetworkIdle(tabId, quietMs, onIdle)` calls `onIdle` after the count was 0 for `quietMs`. A change of the count starts the time again.
