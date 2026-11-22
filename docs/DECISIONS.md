@@ -97,6 +97,7 @@ Rules:
 | D-088 | 2026-11-21 | `javascript_tool` output for objects names the class | Accepted |
 | D-089 | 2026-11-22 | `navigate` crashes a renderer that a timed-out `javascript_tool` call blocks | Accepted |
 | D-090 | 2026-11-22 | The extension holds requests during the `serverProof` check | Accepted |
+| D-091 | 2026-11-22 | The gate reloads a discarded tab before the debugger attach | Accepted |
 
 ---
 
@@ -691,7 +692,7 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 
 ## D-089: `navigate` crashes a renderer that a timed-out `javascript_tool` call blocks
 
-- **Decision:** The CDP `timeout` stops synchronous code. Code that runs after an `await` is not stopped, and the call returns `TIMEOUT` with a hint to reload the tab with `navigate` `reload`. If a `js.evaluate` on the tab timed out and its `Runtime.evaluate` has not returned, `navigate` sends CDP `Page.crash` without waiting for the reply, then navigates. The tab id, the MCP group, and the debugger session stay.
+- **Decision:** The CDP `timeout` stops synchronous code. Code that runs after an `await` is not stopped, and the call returns `TIMEOUT` with a hint to reload the tab with `navigate` `reload`. If a `js.evaluate` on the tab timed out and its `Runtime.evaluate` has not returned, `navigate` sends CDP `Page.crash`, then waits for the CDP event `Inspector.targetCrashed` or the `Page.crash` reply, at most until the end of its `timeoutMs`, then navigates. Chromium answers `Page.crash` only when the next navigation starts. A navigation that starts before the crash ends with an error, and the page does not load. The tab id, the MCP group, and the debugger session stay.
 - **Alternatives:** Change the hint only (open a new tab and ask the user to close the blocked tab); add a tool that closes a tab; crash and reload automatically on the `TIMEOUT`.
 - **Reason:** The product owner chose it on 2026-11-22, during M5. Chromium refuses `Runtime.terminateExecution` from an extension (D-087). A reload or a same-site navigation uses the blocked renderer and does not finish. `Page.crash` is allowed for extensions and frees the tab: the reload took 88 ms in Chromium 1255 (B-099). Trade-offs: the crash stops all pages in that renderer process, and the tab shows the crash page until the reload. Not verified in Chrome on macOS; the M5 manual check covers it.
 
@@ -700,3 +701,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** A server request that arrives after the `hello` result, while the extension checks the `serverProof` of the same socket, waits for the check. If the check passes, the request runs. If it fails, the socket closes with 1008 and the request gets no answer. A request before the `hello` result still gets -32600.
 - **Alternatives:** The server retries a request that got -32600 "Hello is not complete".
 - **Reason:** The product owner chose it on 2026-11-22, during M5. The server counts the bridge as ready when it sends the `hello` result, so a waiting tool call can arrive before the check ends and fail with `INTERNAL` (B-098). The extension still runs no request before the check passes (D-040). A retry in the server would conflict with TSD-01 section 9, which says that requests are not retried automatically.
+
+## D-091: The gate reloads a discarded tab before the debugger attach
+
+- **Decision:** If `chrome.tabs.get` gives `discarded: true` for the target tab, the gate reloads the tab before the debugger attach. `navigate` does not attach for a discarded tab, so its own load wakes the tab.
+- **Alternatives:** Fail with a new error code and a hint to run `navigate` `reload`; stop waiting for the CDP domain commands in the attach (TSD-04 section 7).
+- **Reason:** The product owner chose it on 2026-11-22, during M5. On a discarded tab, `chrome.debugger.attach` works, but no CDP command gets an answer until the tab loads, so every tool call on the tab waited until its timeout (B-100, Chromium 1255). Chrome also reloads a discarded tab when the user clicks it. The page state is already lost when Chrome discards the tab.
