@@ -112,16 +112,17 @@ Checks:
 
 ### M5: CDP input, capture, JavaScript, dialogs
 
-Tasks: B-050 to B-059, and the M4 follow-ups B-027 to B-029 and B-065 to B-068.
+Tasks: B-050 to B-059, B-097 to B-100, and the M4 follow-ups B-027 to B-029 and B-065 to B-068.
 
 Checks:
 
-- [ ] All tests listed in B-058 pass.
-- [ ] The image tier limits in `shared/imageScale.ts` match the current Claude vision documentation.
+- [x] All tests listed in B-058 pass.
+- [x] The image tier limits in `shared/imageScale.ts` match the current Claude vision documentation.
 - [ ] **Manual (user), on a Retina Mac:**
   - A screenshot has the size that `scaleFor` gives for the viewport. A click at a point read from the screenshot hits that element.
   - `cmd+a` then `Backspace` clears a text field. `cmd+z` restores it.
   - The debugging infobar appears. Cancelling it gives `DEBUGGER_DETACHED` once.
+  - The first screenshot after the first click on a page has the same size as a second screenshot (the infobar wait, D-086).
   - A screenshot taken while VS Code covers the agent window shows the current page.
   - `Page.crash` (D-089): after `javascript_tool` with `await new Promise(r => setTimeout(r, 50)); while (true) {}` and `timeoutMs: 500`, `navigate` `reload` ends with `load`, and a later `javascript_tool` on the tab works.
 
