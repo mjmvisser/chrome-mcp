@@ -852,7 +852,8 @@ describe("BP-18, D-107: connect deadline and keep-alive check", () => {
     expect(getConnectionState().state).toBe("connecting");
     await advance(1);
     expect(ws.closed).toBe(true);
-    expect(getConnectionState().state).toBe("disconnected");
+    expect(ws.closeCode).toBe(1000);
+    expect(getConnectionState()).toMatchObject({ state: "disconnected", lastCloseCode: 1000 });
     await advance(500 - 1); // first backoff step, jitter factor 1.0
     expect(FakeWebSocket.instances).toHaveLength(1);
     await advance(1);
@@ -873,40 +874,86 @@ describe("BP-18, D-107: connect deadline and keep-alive check", () => {
     expect(FakeWebSocket.instances).toHaveLength(2);
   });
 
-  it("counts deadline failures toward the popup hint", async () => {
+  for (const [name, opens] of [
+    ["before open", false],
+    ["in the handshake, after open (D-109)", true],
+  ] as const) {
+    it(`counts deadline failures toward the popup hint: attempts that hang ${name}`, async () => {
+      setSettings({});
+      await connectNow();
+      for (let i = 0; i < 3; i++) {
+        expect(getConnectionState().lastError).toBeUndefined();
+        if (opens) {
+          FakeWebSocket.instances.at(-1)!.open();
+          await flush();
+          expect(getConnectionState().state).toBe("handshaking");
+        }
+        await advance(CONNECT_DEADLINE_MS);
+        await advance(BACKOFF_DELAYS_MS[i]!);
+      }
+      expect(FakeWebSocket.instances).toHaveLength(4);
+      expect(getConnectionState().lastError).toBe(CANNOT_CONNECT_TEXT);
+    });
+  }
+
+  it("a verified hello resets the failure count, an open does not (D-109)", async () => {
     setSettings({});
     await connectNow();
-    for (let i = 0; i < 3; i++) {
-      expect(getConnectionState().lastError).toBeUndefined();
-      await advance(CONNECT_DEADLINE_MS);
+    await advance(CONNECT_DEADLINE_MS); // failure 1
+    await advance(BACKOFF_DELAYS_MS[0]!);
+    FakeWebSocket.instances.at(-1)!.open();
+    await flush();
+    await advance(CONNECT_DEADLINE_MS); // failure 2, after open
+    await advance(BACKOFF_DELAYS_MS[1]!);
+    const ws = FakeWebSocket.instances.at(-1)!;
+    ws.open();
+    await flush();
+    ws.receiveHello();
+    await flush();
+    expect(getConnectionState().state).toBe("connected");
+    ws.serverClose(1006);
+    await flush();
+    for (let i = 0; i < 2; i++) {
       await advance(BACKOFF_DELAYS_MS[i]!);
+      await advance(CONNECT_DEADLINE_MS); // failures 1 and 2 after the reset
+      expect(getConnectionState().lastError).toBeUndefined();
     }
-    expect(getConnectionState().lastError).toBe(CANNOT_CONNECT_TEXT);
+    expect(FakeWebSocket.instances).toHaveLength(5);
   });
 
   const triggers: [string, () => Promise<void>][] = [
     ["the alarm", () => handleAlarm(KEEPALIVE_ALARM)],
     ["a popup open", () => connectUnlessReplaced()],
-    [
-      "a settings change",
-      () => handleSettingsChange({ port: 18765, token }, { port: 19001, token }),
-    ],
   ];
   for (const [name, trigger] of triggers) {
-    it(`${name} starts a new attempt after the deadline closed a hung one`, async () => {
+    it(`${name} starts no attempt while one hangs, and a new one after the deadline`, async () => {
       setSettings({});
       await connectNow();
-      await trigger(); // A hung attempt blocks the alarm and the popup before the deadline.
-      await flush();
-      const before = FakeWebSocket.instances.length;
-      await advance(CONNECT_DEADLINE_MS);
-      expect(FakeWebSocket.instances.at(-1)!.closed).toBe(true);
       await trigger();
       await flush();
-      expect(FakeWebSocket.instances).toHaveLength(before + 1);
-      expect(FakeWebSocket.instances.at(-1)!.closed).toBe(false);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(FakeWebSocket.instances[0]!.closed).toBe(false);
+      await advance(CONNECT_DEADLINE_MS);
+      expect(FakeWebSocket.instances[0]!.closed).toBe(true);
+      await trigger();
+      await flush();
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      expect(FakeWebSocket.instances[1]!.closed).toBe(false);
     });
   }
+
+  it("a settings change replaces a hung attempt at once, before the deadline", async () => {
+    setSettings({});
+    await connectNow();
+    await advance(1000);
+    setSettings({ port: 19001 });
+    await handleSettingsChange({ port: 18765, token }, { port: 19001, token });
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    expect(FakeWebSocket.instances[0]!.closed).toBe(true);
+    expect(FakeWebSocket.instances[1]!.closed).toBe(false);
+    expect(FakeWebSocket.instances[1]!.url).toBe("ws://127.0.0.1:19001/");
+  });
 
   it("a verified hello clears the deadline", async () => {
     setSettings({});
@@ -916,16 +963,19 @@ describe("BP-18, D-107: connect deadline and keep-alive check", () => {
     expect(getConnectionState().state).toBe("connected");
   });
 
-  it("a close clears the deadline: it does not close the next socket", async () => {
+  it("a close clears the deadline timer", async () => {
     setSettings({});
     await connectNow();
+    expect(vi.getTimerCount()).toBe(1); // the deadline
     await advance(1000);
     FakeWebSocket.instances[0]!.serverClose(1006);
+    await flush();
+    expect(vi.getTimerCount()).toBe(1); // only the backoff timer
     await advance(500); // the backoff opens socket 2 at 1.5 s; its deadline is at 11.5 s
     const next = FakeWebSocket.instances[1]!;
-    await advance(CONNECT_DEADLINE_MS - 1500);
+    await advance(CONNECT_DEADLINE_MS - 1);
     expect(next.closed).toBe(false);
-    await advance(1500);
+    await advance(1);
     expect(next.closed).toBe(true);
   });
 

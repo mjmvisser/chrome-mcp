@@ -12,6 +12,7 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/observe.ts` · Tools: 
 - Buffers live in service worker memory per tab (SDD section 5). An attached debugger keeps the worker alive (Chrome ≥ 118), so buffers are lost only after `detachAll` (60 s without the bridge) lets the worker stop. The output then shows a new `captureSince` time.
 - Buffers clear on tab close and on debugger detach. They do **not** clear on navigation, so the agent can see errors from a page that redirected. Each entry records the page URL at capture time.
 - The page URL comes from `chrome.tabs.get` at the end of the attach, and from each main-frame `Page.frameNavigated` event. Same-document navigations do not change it. After `Page.enable`, each commit sends `Page.frameNavigated`, so the `chrome.tabs.get` value is not older than the events. A service worker that adopted a session calls `chrome.tabs.get` at the first read.
+- The main frame id lookup (section 3.1) starts at the same times: at the end of the attach, or at the first read of `read_network_requests` after a service worker adopted a session. The read waits for both lookups.
 
 ## 2. Console
 
@@ -95,10 +96,11 @@ Limit: the tab session does not get all Network events of an out-of-process ifra
 - The document request of the iframe has `requestWillBeSent` and `responseReceived`, but no `loadingFinished`. A same-site iframe gets `loadingFinished`.
 - The requests that a cross-site iframe makes are missing. The buffer does not show them.
 
-The document request of an iframe thus ends at its response (D-106):
+The document request of an iframe thus ends at its response (D-108):
 
 - An iframe document request is a request with `type: "Document"` whose `frameId` is not the main frame id. Verified in Chromium 1255: the `frameId` of a main-frame document request is the id of the tab's debugger target, and an iframe document request has the id of its own frame.
-- The main frame id comes from `chrome.debugger.getTargets()` at the end of the attach: the `id` of the `page` target with the `tabId`. Each main-frame `Page.frameNavigated` also gives it as `frame.id`. Until the main frame id is known, no request is an iframe document request.
+- The main frame id comes from `chrome.debugger.getTargets()`: the `id` of the `page` target with the `tabId`. The lookup runs once per capture state, at the times that section 1 gives. Each main-frame `Page.frameNavigated` also gives the main frame id as `frame.id`, and replaces the value of the lookup. Until the main frame id is known, no request is an iframe document request.
+- If more than one `page` target has the `tabId`, the extension uses the first one in the list. Not verified: whether Chrome can give more than one, for example for a prerendered page.
 - `responseReceived` ends the entry of an iframe document request. The entry shows the status. It has no duration and no size, so the output shows `…` for the duration and `-` for the size. A later `loadingFinished` fills both, if the entry is still in the buffer.
 - An ended entry without `loadingFinished` is not `finished`, so it gets no response body.
 
@@ -119,7 +121,7 @@ The document request of an iframe thus ends at its response (D-106):
 
 - Ring buffer: 1000 entries per tab. `dropped` counts the overflow.
 - Filter order: `urlPattern` (`new RegExp(urlPattern, "i")` on `url`; an invalid pattern gives `INVALID_ARGUMENT`), then the last `limit` entries.
-- `clear: true` runs after the body commands. It removes the entries that had ended when the read started: finished, failed, closed by a redirect (D-105), or an iframe document request with a response (D-106, section 3.1). It subtracts the `dropped` value of the result from `dropped`. `captureSince` does not change.
+- `clear: true` runs after the body commands. It removes the entries that had ended when the read started: finished, failed, closed by a redirect (D-105), or an iframe document request with a response (D-108, section 3.1). It subtracts the `dropped` value of the result from `dropped`. `captureSince` does not change.
   - A pending entry stays in the buffer. The next read shows it again, with its result if it ended.
   - `clear` also removes the ended entries that `urlPattern` or `limit` kept out of the result.
   - The entries of events that arrive during the body commands stay for the next read.
@@ -169,7 +171,7 @@ Implementation rules:
 - The count is a set of open requests by `requestId`. A redirect hop keeps the `requestId`, so it adds nothing. An end event for an unknown `requestId` changes nothing.
 - The count does not use the buffer. A dropped entry or a `clear` does not change it.
 - The count includes data URLs and requests from extensions, which the buffer ignores. These requests also end with `loadingFinished` or `loadingFailed`.
-- The count does not include an iframe document request (section 3.1, D-106). The document request of a cross-site iframe never ends in the tab session, so it would keep the count above 0. The main-frame `onCompleted` already waits for the iframes to load. The other requests of an iframe count. While the main frame id is unknown, an iframe document request counts. When the main frame id becomes known, the count can change.
+- An iframe document request (section 3.1) leaves the count when its response arrives (D-108). The document request of a cross-site iframe gets no `loadingFinished` in the tab session, so it would keep the count above 0. The other requests of an iframe count until they end. While the main frame id is unknown, an iframe document request counts until it ends. When the main frame id becomes known, the count can change.
 - A main-frame `Page.frameNavigated` removes each request whose `loaderId` differs from the `loaderId` of the new document. Chrome does not always send an end event for a request of the old document. The requests of the new document keep their place, also when they arrive before `Page.frameNavigated`.
 - The end of the debugger session deletes the count, with the buffers.
 - `whenNetworkIdle(tabId, quietMs, onIdle)` calls `onIdle` after the count was 0 for `quietMs`. A change of the count starts the time again.

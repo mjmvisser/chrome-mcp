@@ -363,24 +363,13 @@ describe("clear (TSD-07 section 3.3, D-105)", () => {
   });
 });
 
-describe("iframe document requests (D-106)", () => {
+describe("iframe document requests (D-108)", () => {
   const MAIN = "MAIN";
   const mainFrame = (): void =>
     handleFrameNavigated(TAB, { frame: { id: MAIN, url: "http://a.test/start", loaderId: "L1" } });
   const doc = (requestId: string, frameId: string, loaderId = requestId): void =>
     request(requestId, `http://a.test/${requestId}.html`, { type: "Document", frameId, loaderId });
-
-  it("the in-flight count skips the document request of an iframe, not its other requests", () => {
-    mainFrame();
-    doc("frame", "F2");
-    expect(inFlightCount(TAB)).toBe(0);
-    request("img", "http://a.test/i.png", { type: "Image", frameId: "F2" });
-    expect(inFlightCount(TAB)).toBe(1);
-    doc("next", MAIN);
-    expect(inFlightCount(TAB)).toBe(2);
-  });
-
-  it("counts the request while the main frame is unknown, and learns it from the debugger target at the end of the attach", async () => {
+  const stubTargets = (): void => {
     vi.stubGlobal("chrome", {
       tabs: { get: vi.fn(() => Promise.resolve({ url: "http://a.test/start" })) },
       debugger: {
@@ -392,8 +381,54 @@ describe("iframe document requests (D-106)", () => {
         ),
       },
     });
+  };
+
+  it("an iframe document request counts until its response; the other iframe requests count until they end", () => {
+    mainFrame();
+    doc("frame", "F2");
+    expect(inFlightCount(TAB)).toBe(1);
+    respond("frame", 200, "text/html");
+    expect(inFlightCount(TAB)).toBe(0);
+    request("img", "http://a.test/i.png", { type: "Image", frameId: "F2" });
+    respond("img", 200, "image/png");
+    expect(inFlightCount(TAB)).toBe(1);
+    doc("next", MAIN, "L1");
+    respond("next", 200, "text/html");
+    expect(inFlightCount(TAB)).toBe(2);
+  });
+
+  for (const [name, finishes] of [
+    ["a same-site iframe added after the load holds networkidle until its response", true],
+    ["a cross-site iframe (a response, no loadingFinished) lets networkidle end", false],
+  ] as const) {
+    it(name, () => {
+      vi.useFakeTimers();
+      try {
+        mainFrame();
+        const onIdle = vi.fn();
+        const stop = whenNetworkIdle(TAB, 500, onIdle);
+        vi.advanceTimersByTime(400);
+        doc("frame", "F2");
+        vi.advanceTimersByTime(1000);
+        expect(onIdle).not.toHaveBeenCalled();
+        respond("frame", 200, "text/html");
+        vi.advanceTimersByTime(499);
+        expect(onIdle).not.toHaveBeenCalled();
+        if (finishes) finish("frame");
+        vi.advanceTimersByTime(1);
+        expect(onIdle).toHaveBeenCalledTimes(1);
+        stop();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+
+  it("counts the request while the main frame is unknown, and learns it from the debugger target at the end of the attach", async () => {
+    stubTargets();
     initObserve();
     doc("frame", "F2");
+    respond("frame", 200, "text/html");
     expect(inFlightCount(TAB)).toBe(1);
     const onIdle = vi.fn();
     const stop = whenNetworkIdle(TAB, 0, onIdle);
@@ -401,6 +436,19 @@ describe("iframe document requests (D-106)", () => {
     await vi.waitFor(() => expect(onIdle).toHaveBeenCalledTimes(1));
     expect(inFlightCount(TAB)).toBe(0);
     stop();
+  });
+
+  it("a re-adopted session (no attach) looks up the main frame at the first read", async () => {
+    stubTargets();
+    doc("frame", "F2");
+    respond("frame", 200, "text/html");
+    expect(inFlightCount(TAB)).toBe(1);
+    const first = await networkRead(params({ clear: true }));
+    expect(chrome.debugger.getTargets).toHaveBeenCalledTimes(1);
+    expect(first.requests.map((r) => r.requestId)).toEqual(["frame"]);
+    expect(inFlightCount(TAB)).toBe(0);
+    expect((await networkRead(params())).requests).toEqual([]);
+    expect(chrome.debugger.getTargets).toHaveBeenCalledTimes(1);
   });
 
   it("the entry ends at its response: the read shows the status, clear removes it", async () => {

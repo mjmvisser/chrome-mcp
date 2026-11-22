@@ -112,8 +112,10 @@ Rules:
 | D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Proposed |
 | D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Proposed |
 | D-105 | 2026-11-22 | `clear` keeps the network requests that are still pending | Accepted |
-| D-106 | 2026-11-22 | Iframe document requests do not hold `networkidle` | Accepted |
+| D-106 | 2026-11-22 | Iframe document requests do not hold `networkidle` | Superseded by D-108 |
 | D-107 | 2026-11-22 | A connection attempt has a 10 s deadline, and each worker start checks the keep-alive alarm | Accepted |
+| D-108 | 2026-11-22 | Iframe document requests count until their response | Accepted |
+| D-109 | 2026-11-22 | The connection failure count resets only on a verified `hello` | Accepted |
 
 ---
 
@@ -828,6 +830,8 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 
 ## D-106: Iframe document requests do not hold `networkidle`
 
+Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response).
+
 - **Decision:** The in-flight count (TSD-07 section 3.4) does not count a `Document` request of an iframe. In the network buffer, such a request counts as ended when its response arrives: `clear` removes it (D-105), and the output shows its status. If `loadingFinished` arrives later, the entry gets its duration and size. The requests that a cross-site iframe makes stay invisible, and TSD-07 states this limit.
 - **Alternatives:** Only a backlog task, and `networkidle` ends at `timeoutMs` on pages with a cross-site iframe; attach to the iframe targets with `Target.setAutoAttach` to capture their requests (a larger change to the debugger manager).
 - **Reason:** The product owner chose it on 2026-11-22, after the M6 code review. In Chromium 1255, a tab debugger session gets the response of a cross-site iframe's document request but no `loadingFinished`, because the iframe runs in another process. Thus `navigate` with `networkidle` ended at `timeoutMs` (default 30 s) on any page with a cross-site iframe, for example an advertisement or a video. The main-frame `onCompleted` already waits for the iframes to load.
@@ -837,3 +841,15 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** If the extension has not verified the `hello` result of a socket within 10 s after it created the socket, it closes the socket. The attempt counts as a failure, and the backoff continues (TSD-01 section 7). At each service worker start, the extension creates the keep-alive alarm if it does not exist (TSD-04 section 3.1). The 10 s value is an estimate: a handshake through the local port forward takes less than 1 s (B-112).
 - **Alternatives:** The deadline only; the 30 s alarm closes an attempt that is older than 30 s (recovery in up to 60 s); a test of the VS Code host forward before the decision.
 - **Reason:** The product owner chose it on 2026-11-22, after the M6 manual check. After the benchmark servers stopped, the extension did not connect again for more than 60 s, until the user opened the popup. An attempt has no time limit, and the alarm, the backoff, and the popup do nothing while an attempt exists. A stand-in for the port forward that keeps the socket open reproduced this in the container. That the VS Code host forward does the same is not verified. Chrome documents that alarms can be lost, so the check at the worker start covers the other possible cause.
+
+## D-108: Iframe document requests count until their response
+
+- **Decision:** A `Document` request of an iframe counts in the in-flight count (TSD-07 section 3.4) until its response arrives. Then it leaves the count. In the network buffer, it counts as ended when its response arrives: `clear` removes it (D-105), and the output shows its status. If `loadingFinished` arrives later, the entry gets its duration and size. The requests that a cross-site iframe makes stay invisible, and TSD-07 states this limit. This replaces D-106 (B-109).
+- **Alternatives:** Keep D-106, which does not count iframe document requests at all, and state its trade-off.
+- **Reason:** The product owner chose it on 2026-11-22, after the review of B-109. Under D-106, a same-site iframe that a page adds after the load could end `networkidle` while its document still loaded. A cross-site iframe's document request gets its response but no `loadingFinished` (Chromium 1255), so the rule still stops it from holding `networkidle` until `timeoutMs`. The count and the buffer use the same rule.
+
+## D-109: The connection failure count resets only on a verified `hello`
+
+- **Decision:** The extension resets the count of failed connection attempts only when it verifies the `hello` result, not when the socket opens. Thus 3 attempts that end at the D-107 deadline after the socket opened also show the popup hint "Cannot connect" (TSD-01 section 7). This extends D-107 (B-112).
+- **Alternatives:** Keep the reset at `open`, and state that the 3-failure rule counts only attempts that fail before `open`.
+- **Reason:** The product owner chose it on 2026-11-22, after the review of B-112. A server or a port forward that accepts the upgrade but never answers `hello` made the extension fail every 10 s with no hint, so the user could not see why the badge stayed `OFF`.

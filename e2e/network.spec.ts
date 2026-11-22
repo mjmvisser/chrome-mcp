@@ -127,7 +127,7 @@ test("a first read attaches and notes the capture start; the requests of a new p
   ]);
 });
 
-test("a cross-site iframe: its requests are missed, its document request ends at the response, and networkidle ends (D-106)", async ({
+test("a cross-site iframe: its requests are missed, its document request ends at the response, and networkidle ends (D-108)", async ({
   harness,
 }) => {
   const tabId = await openNetworkTab(harness);
@@ -163,4 +163,38 @@ test("a cross-site iframe: its requests are missed, its document request ends at
     timeoutMs: 10000,
   });
   expect(idle.text).toMatch(/ "Iframe Blocked" \(networkidle, \d+ ms\)$/);
+});
+
+test("without a navigation, the main frame id comes from the debugger target: a cross-site iframe document request ends at its response (D-108)", async ({
+  harness,
+}) => {
+  // tabs_create_mcp does not attach. The first read attaches, and no main-frame
+  // Page.frameNavigated follows, so only chrome.debugger.getTargets gives the main frame id.
+  const created = await harness.callTool("tabs_create_mcp", {
+    url: harness.fixtureUrl("network.html"),
+  });
+  const tabId = Number(/^Created tabId (\d+) /.exec(created.text)?.[1]);
+  expect(await read(harness, tabId)).toMatch(/^requests: 0; /);
+  const page = harness.context.pages().find((p) => p.url() === harness.fixtureUrl("network.html"));
+  expect(page).toBeDefined();
+  // The main frame id is the id of the tab's target.
+  const cdp = await harness.context.newCDPSession(page as Page);
+  const { frameTree } = (await cdp.send("Page.getFrameTree")) as {
+    frameTree: { frame: { id: string } };
+  };
+  const { targetInfo } = (await cdp.send("Target.getTargetInfo")) as {
+    targetInfo: { targetId: string };
+  };
+  expect(frameTree.frame.id).toBe(targetInfo.targetId);
+  const frameUrl = harness.fixtureUrl("network-frame.html", "frame.test");
+  await run(
+    harness,
+    tabId,
+    `await new Promise((resolve) => { const f = document.createElement("iframe"); f.onload = resolve; f.src = ${JSON.stringify(frameUrl)}; document.body.append(f); })`,
+  );
+  expect(requestLines(await read(harness, tabId, { clear: true }))).toEqual([
+    `GET 200 Document … - ${frameUrl}`,
+  ]);
+  // With an unknown main frame id, the entry would not end, and clear would keep it.
+  expect(await read(harness, tabId)).toMatch(/^requests: 0; /);
 });

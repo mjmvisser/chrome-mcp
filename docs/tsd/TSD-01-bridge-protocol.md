@@ -171,11 +171,14 @@ A control connection accepts only this method. Other methods get -32601. It clos
 - Backoff delays: 0.5 s, 1 s, 2 s, 4 s, 8 s, 16 s, 30 s, then 30 s. Each delay gets ±20% random jitter.
 - The backoff resets after a successful `hello`.
 - A popup open, a settings change, or an alarm while disconnected triggers an immediate attempt.
-- HTTP 401 or 403 during the upgrade: the browser reports only a close with code 1006. The extension cannot read the status, so after 3 consecutive failures before `open`, the popup shows "Cannot connect: check the port, the token, and the VS Code port forward".
-- Connect deadline (D-107): if the extension has not verified the `hello` result of a socket within 10 s after `new WebSocket`, it closes the socket. The attempt counts as a failure for the popup hint, and the backoff continues. The 10 s value is an estimate.
+- HTTP 401 or 403 during the upgrade: the browser reports only a close with code 1006. The extension cannot read the status, so after 3 failures, the popup shows "Cannot connect: check the port, the token, and the VS Code port forward".
+  - A failure is a close before `open`, an attempt that ends at the connect deadline, or a socket or auth subprotocol that the extension cannot create.
+  - A verified `hello` result resets the count (D-109). A settings change also resets it. An `open` does not reset it.
+  - In the 5 s fast reconnect window after 4001 (section 6), the popup does not show the hint.
+- Connect deadline (D-107): if the extension has not verified the `hello` result of a socket within 10 s after `new WebSocket`, it closes the socket with 1000. The attempt counts as a failure for the popup hint, also when the socket opened (D-109), and the backoff continues. The 10 s value is an estimate.
   - The deadline includes the `serverProof` check (D-090). A request that waits for that check gets no answer when the deadline closes the socket.
   - The deadline is longer than the 5 s fast reconnect window after 4001 (section 6). An attempt that hangs in that window thus ends after the window, and the next delay is a backoff step.
-  - While an attempt exists, the alarm, the backoff timer, and a popup open do not start another attempt. Only a close or the deadline ends an attempt.
+  - While an attempt exists, the alarm, the backoff timer, and a popup open do not start another attempt. These events end an attempt: a close, the deadline, a settings change (it closes the socket and starts a new attempt at once), a failed `serverProof` check (1008), a `hello` error, and an invalid `hello` result.
 - Not verified: the VS Code host port forward accepts each connection on the host. When no server listens in the container, it can keep the browser socket open with no reply. Chrome then keeps the WebSocket in the connecting state, so the deadline is necessary (B-112). A stand-in forward in BP-18 does this.
 
 ## 8. Ownership and takeover (server)

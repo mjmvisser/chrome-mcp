@@ -34,7 +34,10 @@ export const FAST_RECONNECT_INTERVAL_MS = 250;
 export const FAST_RECONNECT_WINDOW_MS = 5000;
 /** Close code for a failed server proof (RFC 6455 policy violation). */
 const CLOSE_POLICY = 1008;
-/** D-107: a socket whose hello result is not verified within this time is closed. An estimate. */
+/**
+ * D-107: the extension closes a socket whose hello result it has not verified within this time.
+ * An estimate.
+ */
 export const CONNECT_DEADLINE_MS = 10_000;
 export const CANNOT_CONNECT_TEXT =
   "Cannot connect: check the port, the token, and the VS Code port forward";
@@ -276,7 +279,7 @@ function openSocket(settings: Settings, authProtocol: string, nonce: string): bo
   ws.addEventListener("open", () => {
     if (!isCurrent()) return;
     opened = true;
-    failures = 0;
+    // The failure count stays: only a verified hello resets it (D-109).
     void setState("handshaking");
     void sendHello(ws, id);
   });
@@ -331,6 +334,7 @@ function startHeartbeat(ws: WebSocket, id: number): void {
  */
 function onDeadline(): void {
   detach();
+  status.lastCloseCode = CLOSE_CODES.NORMAL;
   failures += 1;
   const error =
     failures >= FAILURES_BEFORE_HINT && Date.now() >= fastUntil ? CANNOT_CONNECT_TEXT : undefined;

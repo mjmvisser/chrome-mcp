@@ -65,6 +65,10 @@ test("BP-18: an attempt that hangs in a port forward ends at the deadline; the r
       const stored = await chrome.storage.local.get("settings");
       await chrome.storage.local.set({ settings: { ...(stored.settings as object), port } });
     }, forward.port);
+    // Until the settings change runs `reconnectNow`, the state is that of the direct socket. The
+    // extension writes "connecting" in the same task as `new WebSocket`, so a read after the
+    // accept cannot get the old state.
+    await expect.poll(() => forward.accepted.length).toBeGreaterThan(0);
     await expect.poll(() => connectionState(harness)).toBe("connected");
 
     // The server closes the socket with 1000 and exits. The next attempt hangs in the forward.

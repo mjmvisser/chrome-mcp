@@ -133,7 +133,7 @@ interface StoredRequest {
   finished: boolean;
   /** A redirect closed this entry. Its bodies are not asked for (TSD-07 section 3.3). */
   redirected: boolean;
-  /** `responseReceived` arrived. It ends the document request of an iframe (D-106). */
+  /** `responseReceived` arrived. It ends the document request of an iframe (D-108). */
   responded: boolean;
   frameId: string | undefined;
   document: boolean;
@@ -144,6 +144,8 @@ interface InFlightRequest {
   loaderId: string;
   frameId: string | undefined;
   document: boolean;
+  /** `responseReceived` arrived. It ends the document request of an iframe (D-108). */
+  responded: boolean;
 }
 
 /**
@@ -173,6 +175,11 @@ interface TabCapture {
   inFlight: Map<string, InFlightRequest>;
   /** The frame id of the main frame. Undefined until it is known. */
   mainFrameId: string | undefined;
+  /**
+   * Resolves when the main frame id lookup is done (TSD-07 section 3.1). Undefined until the
+   * lookup starts.
+   */
+  mainFrameReady: Promise<void> | undefined;
 }
 
 const captures = new Map<number, TabCapture>();
@@ -197,6 +204,7 @@ function captureOf(tabId: number): TabCapture {
     networkDropped: 0,
     inFlight: new Map(),
     mainFrameId: undefined,
+    mainFrameReady: undefined,
   };
   captures.set(tabId, capture);
   return capture;
@@ -414,7 +422,7 @@ const NEVER_FINISH_TYPES = new Set(["WebSocket", "EventSource"]);
 const inFlightListeners = new Map<number, Set<() => void>>();
 
 /**
- * A `Document` request of a frame that is not the main frame (D-106). An unknown main frame
+ * A `Document` request of a frame that is not the main frame (D-108). An unknown main frame
  * or an unknown request frame gives false.
  */
 function isIframeDocument(
@@ -429,11 +437,14 @@ function isIframeDocument(
   );
 }
 
-/** The requests in flight that count: all but the document requests of iframes. */
+/**
+ * The requests in flight that count: all but the document requests of iframes that have their
+ * response (D-108).
+ */
 function countOf(capture: TabCapture): number {
   let count = 0;
   for (const request of capture.inFlight.values()) {
-    if (!isIframeDocument(capture, request)) count += 1;
+    if (!(request.responded && isIframeDocument(capture, request))) count += 1;
   }
   return count;
 }
@@ -501,6 +512,7 @@ export function handleRequestWillBeSent(tabId: number, params: unknown): void {
         loaderId: p.loaderId,
         frameId: p.frameId,
         document: isDocument,
+        responded: false,
       }),
     );
   }
@@ -542,6 +554,10 @@ export function handleRequestWillBeSent(tabId: number, params: unknown): void {
 
 export function handleResponseReceived(tabId: number, params: unknown): void {
   const p = params as ResponseReceivedParams;
+  updateInFlight(tabId, (c) => {
+    const request = c.inFlight.get(p.requestId);
+    if (request) request.responded = true;
+  });
   const stored = captures.get(tabId)?.networkOpen.get(p.requestId);
   if (!stored) return;
   applyResponse(stored, p.response);
@@ -591,11 +607,13 @@ export function handleFrameNavigated(tabId: number, params: unknown): void {
 }
 
 /**
- * Learn the main frame id at the end of the attach: it is the id of the tab's debugger target.
- * A main-frame `Page.frameNavigated` that came first keeps its value.
+ * Start the main frame id lookup once, and give the promise that resolves when it is done. The
+ * main frame id is the id of the tab's debugger target. The lookup starts at the end of the
+ * attach. A worker that re-adopted a session starts it at the first read. A main-frame
+ * `Page.frameNavigated` that came first keeps its value.
  */
-function lookUpMainFrame(tabId: number, capture: TabCapture): void {
-  chrome.debugger.getTargets().then(
+function lookUpMainFrame(tabId: number, capture: TabCapture): Promise<void> {
+  capture.mainFrameReady ??= chrome.debugger.getTargets().then(
     (targets) => {
       const id = targets.find((t) => t.tabId === tabId && t.type === "page")?.id;
       if (id === undefined || captures.get(tabId) !== capture) return;
@@ -605,6 +623,7 @@ function lookUpMainFrame(tabId: number, capture: TabCapture): void {
     },
     () => undefined,
   );
+  return capture.mainFrameReady;
 }
 
 /**
@@ -623,7 +642,7 @@ export function initObserve(): void {
   onAttached((tabId) => {
     const capture = captureOf(tabId);
     void pageUrlReady(tabId, capture);
-    lookUpMainFrame(tabId, capture);
+    void lookUpMainFrame(tabId, capture);
   });
   onDetached((tabId) => {
     captures.delete(tabId);
@@ -748,7 +767,7 @@ async function bodiesOf(
 
 /**
  * The request finished, failed, or was closed by a redirect. The document request of an
- * iframe also ends at its response (D-106).
+ * iframe also ends at its response (D-108).
  */
 function isEnded(capture: TabCapture, stored: StoredRequest): boolean {
   return (
@@ -770,7 +789,7 @@ export async function networkRead(params: NetworkReadParams): Promise<NetworkRea
   const { tabId, urlPattern, limit, clear, includeBodies, maxBodyBytes } = params;
   const regex = regexOf("urlPattern", urlPattern);
   const capture = captureOf(tabId);
-  await pageUrlReady(tabId, capture);
+  await Promise.all([pageUrlReady(tabId, capture), lookUpMainFrame(tabId, capture)]);
   let stored = capture.network;
   if (regex) stored = stored.filter((s) => regex.test(s.entry.url));
   const copies = stored.slice(-limit).map((s) => ({
