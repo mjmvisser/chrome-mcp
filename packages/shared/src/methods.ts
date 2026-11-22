@@ -411,3 +411,46 @@ export const ConsoleReadResultSchema = z.object({
   captureSince: z.number(),
 });
 export type ConsoleReadResult = z.infer<typeof ConsoleReadResultSchema>;
+
+/** `network.read` (TSD-07 section 3.3). `urlPattern` is a regular expression, matched without case. */
+export const NetworkReadParamsSchema = z.object({
+  tabId: z.number().int(),
+  urlPattern: z.string().optional(),
+  limit: z.number().int().min(1).max(1000).default(100),
+  clear: z.boolean().default(false),
+  includeBodies: z.boolean().default(false),
+  maxBodyBytes: z.number().int().min(0).max(1000000).default(10000),
+});
+export type NetworkReadParams = z.infer<typeof NetworkReadParamsSchema>;
+
+/**
+ * One request (TSD-07 section 3.2). `startTime` is ms since epoch. `pageUrl` is the URL of the
+ * page when the request started. `requestBody` and `responseBody` are present only with
+ * `includeBodies`, already cut to `maxBodyBytes` or replaced by a marker.
+ */
+export const NetworkEntrySchema = z.object({
+  requestId: z.string(),
+  url: z.string(),
+  method: z.string(),
+  resourceType: z.string(),
+  status: z.number().int().optional(),
+  mimeType: z.string().optional(),
+  startTime: z.number(),
+  durationMs: z.number().int().optional(),
+  encodedBytes: z.number().int().optional(),
+  fromCache: z.boolean().optional(),
+  failed: z.boolean().optional(),
+  errorText: z.string().optional(),
+  pageUrl: z.string(),
+  requestBody: z.string().optional(),
+  responseBody: z.string().optional(),
+});
+export type NetworkEntry = z.infer<typeof NetworkEntrySchema>;
+
+/** Requests oldest first. `captureSince` is the start of capture on the tab, in ms since epoch. */
+export const NetworkReadResultSchema = z.object({
+  requests: z.array(NetworkEntrySchema),
+  dropped: z.number().int(),
+  captureSince: z.number(),
+});
+export type NetworkReadResult = z.infer<typeof NetworkReadResultSchema>;

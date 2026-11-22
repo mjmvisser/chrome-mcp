@@ -109,6 +109,7 @@ Rules:
 | D-100 | 2026-11-22 | A command that ends with the debugger session gives `DEBUGGER_DETACHED` | Accepted |
 | D-101 | 2026-11-22 | Console times are UTC | Accepted |
 | D-102 | 2026-11-22 | Console and network output show the page URL when it changes | Accepted |
+| D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Proposed |
 
 ---
 
@@ -802,3 +803,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** In the output of `read_console_messages` and `read_network_requests`, the server writes the line `page: <url>` before the first entry, and before each entry whose `pageUrl` differs from the entry before it. The entry line formats of TSD-07 do not change (B-060, B-061).
 - **Alternatives:** Do not show `pageUrl`; add the page URL to each entry line.
 - **Reason:** The product owner chose it on 2026-11-22, during M6. The buffers stay after a navigation (TSD-07 section 1), so the agent must see which page logged an entry or sent a request. One line for each change of page uses less of the 40000-character output cap than a URL on each line.
+
+## D-103: The truncation marker unit `bytes` for network bodies
+
+- **Decision:** A body that `maxBodyBytes` cuts in `read_network_requests` ends with `[truncated: <n> more bytes; use a larger maxBodyBytes]`. TSD-02 section 1 adds `bytes` to the units of the one marker format (B-061).
+- **Alternatives:** A second marker format for bodies; the unit `characters`, which gives a wrong count for text that is not ASCII.
+- **Reason:** `maxBodyBytes` counts UTF-8 bytes (TSD-07 section 3.3), so the marker must count the same unit. One marker format for all tools stays.

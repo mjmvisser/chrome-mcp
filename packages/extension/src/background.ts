@@ -10,6 +10,7 @@ import {
   InputScrollToParamsSchema,
   InputTypeParamsSchema,
   JsEvaluateParamsSchema,
+  NetworkReadParamsSchema,
   PageFindParamsSchema,
   PageReadParamsSchema,
   PageTextParamsSchema,
@@ -46,7 +47,7 @@ import { dialogHandle, initDialogs } from "./dialogs.js";
 import { inputDrag, inputKey, inputMouse, inputScroll, inputScrollTo, inputType } from "./input.js";
 import { initJs, jsEvaluate } from "./js.js";
 import { tabsNavigate } from "./navigation.js";
-import { consoleRead, initObserve } from "./observe.js";
+import { consoleRead, initObserve, networkRead } from "./observe.js";
 import {
   handleCommitted,
   handleNavigationError,
@@ -180,6 +181,11 @@ registerMethod("console.read", {
   gated: true,
   params: ConsoleReadParamsSchema,
   handler: consoleRead,
+});
+registerMethod("network.read", {
+  gated: true,
+  params: NetworkReadParamsSchema,
+  handler: networkRead,
 });
 
 // `capture.screenshot` skips the tab queue and works while a dialog is open (TSD-04 section 6).

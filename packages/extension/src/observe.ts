@@ -1,13 +1,23 @@
-import type { ConsoleEntry, ConsoleReadParams, ConsoleReadResult } from "@local-chrome-mcp/shared";
-import { on, onDetached } from "./debugger.js";
+import type {
+  ConsoleEntry,
+  ConsoleReadParams,
+  ConsoleReadResult,
+  NetworkEntry,
+  NetworkReadParams,
+  NetworkReadResult,
+} from "@local-chrome-mcp/shared";
+import { on, onDetached, send } from "./debugger.js";
 import type { RemoteObject } from "./js.js";
 import { GateError } from "./permissions.js";
+import { RouterError } from "./router.js";
 import { messageOf } from "./util.js";
 
 /** Console entries kept per tab (TSD-07 section 4). */
 export const MAX_CONSOLE_ENTRIES = 1000;
 /** Text cap of one console entry in characters (TSD-07 section 4). */
 export const MAX_TEXT_CHARS = 2000;
+/** Network entries kept per tab (TSD-07 section 4). */
+export const MAX_NETWORK_ENTRIES = 1000;
 
 /** The CDP `ObjectPreview` fields that this module reads. */
 interface ObjectPreview {
@@ -56,6 +66,43 @@ interface LogEntryAddedParams {
   entry: { level: string; text: string; timestamp: number; url?: string; lineNumber?: number };
 }
 
+interface CdpResponse {
+  status: number;
+  mimeType: string;
+  encodedDataLength: number;
+  fromDiskCache?: boolean;
+  fromPrefetchCache?: boolean;
+}
+
+interface RequestWillBeSentParams {
+  requestId: string;
+  request: { url: string; method: string; hasPostData?: boolean };
+  /** Monotonic time in s. */
+  timestamp: number;
+  /** Time since epoch in s. */
+  wallTime: number;
+  type?: string;
+  redirectResponse?: CdpResponse;
+  initiator?: { url?: string; stack?: StackTrace };
+}
+
+interface ResponseReceivedParams {
+  requestId: string;
+  response: CdpResponse;
+}
+
+interface LoadingFinishedParams {
+  requestId: string;
+  timestamp: number;
+  encodedDataLength: number;
+}
+
+interface LoadingFailedParams {
+  requestId: string;
+  timestamp: number;
+  errorText: string;
+}
+
 interface FrameNavigatedParams {
   frame: { parentId?: string; url: string };
 }
@@ -69,6 +116,21 @@ interface Stored {
   key?: string | undefined;
 }
 
+/** A request entry whose `pageUrl` is unknown until the first page URL is known. */
+type PendingRequest = Omit<NetworkEntry, "pageUrl" | "requestBody" | "responseBody"> & {
+  pageUrl?: string;
+};
+
+interface StoredRequest {
+  entry: PendingRequest;
+  /** CDP `timestamp` of `requestWillBeSent`, in s. The durations use it. */
+  startMono: number;
+  hasPostData: boolean;
+  finished: boolean;
+  /** A redirect closed this entry. Its bodies are not asked for (TSD-07 section 3.3). */
+  redirected: boolean;
+}
+
 /** The capture state of one tab. It exists from the first event or read after the attach. */
 interface TabCapture {
   captureSince: number;
@@ -79,6 +141,10 @@ interface TabCapture {
   console: Stored[];
   consoleKeys: Set<string>;
   consoleDropped: number;
+  network: StoredRequest[];
+  /** Entries that wait for more events, by `requestId`. A redirect hop leaves this map. */
+  networkOpen: Map<string, StoredRequest>;
+  networkDropped: number;
 }
 
 const captures = new Map<number, TabCapture>();
@@ -97,9 +163,13 @@ function captureOf(tabId: number): TabCapture {
     console: [],
     consoleKeys: new Set(),
     consoleDropped: 0,
+    network: [],
+    networkOpen: new Map(),
+    networkDropped: 0,
   };
   const fill = (url: string): void => {
     for (const stored of capture.console) stored.entry.pageUrl ??= url;
+    for (const stored of capture.network) stored.entry.pageUrl ??= url;
     capture.pageUrl ??= url;
   };
   capture.ready = chrome.tabs.get(tabId).then(
@@ -284,6 +354,92 @@ export function handleLogEntryAdded(tabId: number, params: unknown): void {
   });
 }
 
+/** Time from the start of the request to a CDP `timestamp`, in whole ms. */
+function durationOf(stored: StoredRequest, timestamp: number): number {
+  return Math.max(0, Math.round((timestamp - stored.startMono) * 1000));
+}
+
+function applyResponse(stored: StoredRequest, response: CdpResponse): void {
+  stored.entry.status = response.status;
+  stored.entry.mimeType = response.mimeType;
+  stored.entry.fromCache = Boolean(response.fromDiskCache || response.fromPrefetchCache);
+}
+
+/** Data URLs and requests from extensions (URL or initiator script) are not captured. */
+function isIgnored(p: RequestWillBeSentParams): boolean {
+  if (p.request.url.startsWith("data:")) return true;
+  const urls = [p.request.url, p.initiator?.url, p.initiator?.stack?.callFrames[0]?.url];
+  return urls.some((url) => url?.startsWith("chrome-extension:"));
+}
+
+/**
+ * A new request. A redirect reuses the `requestId`: it closes the open entry with the redirect
+ * status and opens a new entry (TSD-07 section 3.1).
+ */
+export function handleRequestWillBeSent(tabId: number, params: unknown): void {
+  const p = params as RequestWillBeSentParams;
+  const capture = captureOf(tabId);
+  const previous = capture.networkOpen.get(p.requestId);
+  if (p.redirectResponse && previous) {
+    applyResponse(previous, p.redirectResponse);
+    previous.entry.durationMs = durationOf(previous, p.timestamp);
+    previous.entry.encodedBytes = p.redirectResponse.encodedDataLength;
+    previous.redirected = true;
+    capture.networkOpen.delete(p.requestId);
+  }
+  if (isIgnored(p)) return;
+  const stored: StoredRequest = {
+    entry: {
+      requestId: p.requestId,
+      url: p.request.url,
+      method: p.request.method,
+      resourceType: p.type ?? "Other",
+      startTime: p.wallTime * 1000,
+      pageUrl: capture.pageUrl,
+    },
+    startMono: p.timestamp,
+    hasPostData: p.request.hasPostData === true,
+    finished: false,
+    redirected: false,
+  };
+  capture.network.push(stored);
+  capture.networkOpen.set(p.requestId, stored);
+  if (capture.network.length <= MAX_NETWORK_ENTRIES) return;
+  const oldest = capture.network.shift();
+  if (oldest && capture.networkOpen.get(oldest.entry.requestId) === oldest) {
+    capture.networkOpen.delete(oldest.entry.requestId);
+  }
+  capture.networkDropped += 1;
+}
+
+export function handleResponseReceived(tabId: number, params: unknown): void {
+  const p = params as ResponseReceivedParams;
+  const stored = captures.get(tabId)?.networkOpen.get(p.requestId);
+  if (stored) applyResponse(stored, p.response);
+}
+
+export function handleLoadingFinished(tabId: number, params: unknown): void {
+  const p = params as LoadingFinishedParams;
+  const capture = captures.get(tabId);
+  const stored = capture?.networkOpen.get(p.requestId);
+  if (!capture || !stored) return;
+  stored.finished = true;
+  stored.entry.durationMs = durationOf(stored, p.timestamp);
+  stored.entry.encodedBytes = p.encodedDataLength;
+  capture.networkOpen.delete(p.requestId);
+}
+
+export function handleLoadingFailed(tabId: number, params: unknown): void {
+  const p = params as LoadingFailedParams;
+  const capture = captures.get(tabId);
+  const stored = capture?.networkOpen.get(p.requestId);
+  if (!capture || !stored) return;
+  stored.entry.failed = true;
+  stored.entry.errorText = p.errorText;
+  stored.entry.durationMs = durationOf(stored, p.timestamp);
+  capture.networkOpen.delete(p.requestId);
+}
+
 /** A main-frame navigation changes the page URL of later entries. Buffers stay. */
 export function handleFrameNavigated(tabId: number, params: unknown): void {
   const { frame } = params as FrameNavigatedParams;
@@ -295,10 +451,27 @@ export function initObserve(): void {
   on("Runtime.consoleAPICalled", handleConsoleApiCalled);
   on("Runtime.exceptionThrown", handleExceptionThrown);
   on("Log.entryAdded", handleLogEntryAdded);
+  on("Network.requestWillBeSent", handleRequestWillBeSent);
+  on("Network.responseReceived", handleResponseReceived);
+  on("Network.loadingFinished", handleLoadingFinished);
+  on("Network.loadingFailed", handleLoadingFailed);
   on("Page.frameNavigated", handleFrameNavigated);
   onDetached((tabId) => {
     captures.delete(tabId);
   });
+}
+
+/** A case-insensitive regular expression. An invalid one gives `INVALID_ARGUMENT`. */
+function regexOf(name: string, pattern: string | undefined): RegExp | undefined {
+  if (pattern === undefined) return undefined;
+  try {
+    return new RegExp(pattern, "i");
+  } catch (err) {
+    throw new GateError(
+      "INVALID_ARGUMENT",
+      `${name} is not a valid regular expression: ${messageOf(err)}`,
+    );
+  }
 }
 
 /**
@@ -307,17 +480,7 @@ export function initObserve(): void {
  */
 export async function consoleRead(params: ConsoleReadParams): Promise<ConsoleReadResult> {
   const { tabId, pattern, onlyErrors, limit, clear } = params;
-  let regex: RegExp | undefined;
-  if (pattern !== undefined) {
-    try {
-      regex = new RegExp(pattern, "i");
-    } catch (err) {
-      throw new GateError(
-        "INVALID_ARGUMENT",
-        `pattern is not a valid regular expression: ${messageOf(err)}`,
-      );
-    }
-  }
+  const regex = regexOf("pattern", pattern);
   const capture = captureOf(tabId);
   await capture.ready;
   let entries = capture.console.map((stored) => stored.entry);
@@ -334,6 +497,115 @@ export async function consoleRead(params: ConsoleReadParams): Promise<ConsoleRea
     capture.consoleDropped = 0;
   }
   return result;
+}
+
+/** Chrome gives no response body for these types (TSD-07 section 3.3). */
+const NO_BODY_TYPES = new Set(["Image", "Media", "Font", "Stylesheet"]);
+
+export const BODY_NOT_AVAILABLE = "<body not available>";
+
+/** The byte count of a base64 string, without decoding it. */
+function base64Bytes(data: string): number {
+  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
+  return Math.floor((data.length * 3) / 4) - padding;
+}
+
+/**
+ * The text of one body (TSD-07 section 3.3). A binary body gives `<binary, n bytes>`. A text
+ * body is cut to `maxBodyBytes` UTF-8 bytes at a character start, then the marker follows.
+ * `maxBodyBytes: 0` gives only `<body omitted, n bytes>` (D-098).
+ */
+export function bodyText(body: string, base64Encoded: boolean, maxBodyBytes: number): string {
+  if (base64Encoded) return `<binary, ${base64Bytes(body)} bytes>`;
+  const bytes = new TextEncoder().encode(body);
+  if (maxBodyBytes === 0) return `<body omitted, ${bytes.length} bytes>`;
+  if (bytes.length <= maxBodyBytes) return body;
+  let end = maxBodyBytes;
+  // A UTF-8 continuation byte is 10xxxxxx. The cut must not split a character.
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  const head = new TextDecoder().decode(bytes.subarray(0, end));
+  return `${head}\n[truncated: ${bytes.length - end} more bytes; use a larger maxBodyBytes]`;
+}
+
+/**
+ * Run one body command. A CDP error means that Chrome has no body for the request (TSD-07
+ * section 3.3), which is not an error of the call. Gate and session errors stay errors.
+ */
+async function fetchBody(
+  load: () => Promise<{ body: string; base64Encoded: boolean }>,
+  maxBodyBytes: number,
+): Promise<string> {
+  try {
+    const { body, base64Encoded } = await load();
+    return bodyText(body, base64Encoded, maxBodyBytes);
+  } catch (err) {
+    if (err instanceof GateError || err instanceof RouterError) throw err;
+    return BODY_NOT_AVAILABLE;
+  }
+}
+
+/**
+ * The bodies of one entry. All hops of a redirect chain share the `requestId`, so only the last
+ * hop asks for its bodies.
+ */
+async function bodiesOf(
+  tabId: number,
+  stored: StoredRequest,
+  maxBodyBytes: number,
+): Promise<Pick<NetworkEntry, "requestBody" | "responseBody">> {
+  const { requestId, resourceType } = stored.entry;
+  const bodies: Pick<NetworkEntry, "requestBody" | "responseBody"> = {};
+  if (stored.hasPostData) {
+    bodies.requestBody = stored.redirected
+      ? BODY_NOT_AVAILABLE
+      : await fetchBody(async () => {
+          const r = await send<{ postData: string }>(tabId, "Network.getRequestPostData", {
+            requestId,
+          });
+          return { body: r.postData, base64Encoded: false };
+        }, maxBodyBytes);
+  }
+  if (stored.finished && !stored.redirected && !NO_BODY_TYPES.has(resourceType)) {
+    bodies.responseBody = await fetchBody(
+      () =>
+        send<{ body: string; base64Encoded: boolean }>(tabId, "Network.getResponseBody", {
+          requestId,
+        }),
+      maxBodyBytes,
+    );
+  }
+  return bodies;
+}
+
+/**
+ * `network.read` (TSD-07 section 3.3). Filter order: `urlPattern`, then the last `limit`
+ * entries. `clear` empties the buffer and resets `dropped` before the body commands run, so
+ * the entries of events that arrive during these commands stay for the next read.
+ */
+export async function networkRead(params: NetworkReadParams): Promise<NetworkReadResult> {
+  const { tabId, urlPattern, limit, clear, includeBodies, maxBodyBytes } = params;
+  const regex = regexOf("urlPattern", urlPattern);
+  const capture = captureOf(tabId);
+  await capture.ready;
+  let stored = capture.network;
+  if (regex) stored = stored.filter((s) => regex.test(s.entry.url));
+  const copies = stored.slice(-limit).map((s) => ({
+    ...s,
+    entry: { ...s.entry, pageUrl: s.entry.pageUrl ?? "" },
+  }));
+  const dropped = capture.networkDropped;
+  if (clear) {
+    capture.network = [];
+    capture.networkOpen.clear();
+    capture.networkDropped = 0;
+  }
+  const requests = await Promise.all(
+    copies.map(async (s): Promise<NetworkEntry> => {
+      if (!includeBodies) return s.entry;
+      return { ...s.entry, ...(await bodiesOf(tabId, s, maxBodyBytes)) };
+    }),
+  );
+  return { requests, dropped, captureSince: capture.captureSince };
 }
 
 /** Forget all capture state. Tests call it between cases. */

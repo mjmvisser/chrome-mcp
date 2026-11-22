@@ -1,0 +1,290 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NetworkReadParams } from "@local-chrome-mcp/shared";
+import { onDetached, send } from "../src/debugger.js";
+import {
+  bodyText,
+  handleFrameNavigated,
+  handleLoadingFailed,
+  handleLoadingFinished,
+  handleRequestWillBeSent,
+  handleResponseReceived,
+  initObserve,
+  MAX_NETWORK_ENTRIES,
+  networkRead,
+  resetObserveForTests,
+} from "../src/observe.js";
+import { GateError } from "../src/permissions.js";
+import { RouterError } from "../src/router.js";
+
+vi.mock("../src/debugger.js", () => ({
+  on: vi.fn(() => () => undefined),
+  onDetached: vi.fn(() => () => undefined),
+  send: vi.fn(),
+}));
+
+const TAB = 7;
+/** Wall time of the first request, in s since epoch. */
+const WALL = 1_700_000_000;
+
+function request(
+  requestId: string,
+  url: string,
+  extra: Partial<{
+    method: string;
+    type: string;
+    timestamp: number;
+    hasPostData: boolean;
+    redirectStatus: number;
+    initiator: unknown;
+  }> = {},
+): void {
+  handleRequestWillBeSent(TAB, {
+    requestId,
+    request: { url, method: extra.method ?? "GET", hasPostData: extra.hasPostData },
+    timestamp: extra.timestamp ?? 10,
+    wallTime: WALL,
+    type: extra.type ?? "Fetch",
+    initiator: extra.initiator ?? { type: "script" },
+    ...(extra.redirectStatus === undefined
+      ? {}
+      : {
+          redirectResponse: {
+            status: extra.redirectStatus,
+            mimeType: "text/html",
+            encodedDataLength: 120,
+          },
+        }),
+  });
+}
+
+function respond(requestId: string, status = 200, mimeType = "application/json"): void {
+  handleResponseReceived(TAB, {
+    requestId,
+    response: { status, mimeType, encodedDataLength: 100, fromDiskCache: false },
+  });
+}
+
+function finish(requestId: string, timestamp = 10.25, encodedDataLength = 3120): void {
+  handleLoadingFinished(TAB, { requestId, timestamp, encodedDataLength });
+}
+
+function params(p: Partial<NetworkReadParams> = {}): NetworkReadParams {
+  return {
+    tabId: TAB,
+    limit: 100,
+    clear: false,
+    includeBodies: false,
+    maxBodyBytes: 10000,
+    ...p,
+  };
+}
+
+beforeEach(() => {
+  resetObserveForTests();
+  vi.mocked(send).mockReset();
+  vi.stubGlobal("chrome", {
+    tabs: { get: vi.fn(() => Promise.resolve({ url: "http://a.test/start" })) },
+  });
+});
+
+describe("network events", () => {
+  it("records a finished request with status, duration, size, and the page URL", async () => {
+    request("1", "http://a.test/api/data");
+    respond("1");
+    finish("1");
+    const result = await networkRead(params());
+    expect(result.dropped).toBe(0);
+    expect(result.requests).toEqual([
+      {
+        requestId: "1",
+        url: "http://a.test/api/data",
+        method: "GET",
+        resourceType: "Fetch",
+        status: 200,
+        mimeType: "application/json",
+        fromCache: false,
+        startTime: WALL * 1000,
+        durationMs: 250,
+        encodedBytes: 3120,
+        pageUrl: "http://a.test/start",
+      },
+    ]);
+  });
+
+  it("OB-7: a redirect closes the entry with the redirect status and opens a new one", async () => {
+    request("9", "http://a.test/redirect", { timestamp: 10 });
+    request("9", "http://a.test/api/data", { timestamp: 10.1, redirectStatus: 302 });
+    respond("9");
+    finish("9", 10.3);
+    const { requests } = await networkRead(params());
+    expect(requests.map((r) => [r.url, r.status, r.durationMs, r.encodedBytes])).toEqual([
+      ["http://a.test/redirect", 302, 100, 120],
+      ["http://a.test/api/data", 200, 200, 3120],
+    ]);
+  });
+
+  it("records a failed request with the error text", async () => {
+    request("2", "http://127.0.0.1:1/x");
+    handleLoadingFailed(TAB, {
+      requestId: "2",
+      timestamp: 10.004,
+      errorText: "net::ERR_CONNECTION_REFUSED",
+    });
+    const [entry] = (await networkRead(params())).requests;
+    expect(entry).toMatchObject({
+      failed: true,
+      errorText: "net::ERR_CONNECTION_REFUSED",
+      durationMs: 4,
+    });
+    expect(entry?.status).toBeUndefined();
+  });
+
+  it("ignores data URLs and requests from extensions, and their later events", async () => {
+    request("3", "data:text/plain,hi");
+    request("4", "chrome-extension://abc/x.json");
+    request("5", "http://a.test/a", {
+      initiator: { type: "script", url: "chrome-extension://abc/" },
+    });
+    request("6", "http://a.test/b", {
+      initiator: {
+        type: "script",
+        stack: {
+          callFrames: [{ url: "chrome-extension://abc/cs.js", lineNumber: 0, columnNumber: 0 }],
+        },
+      },
+    });
+    for (const id of ["3", "4", "5", "6"]) finish(id);
+    request("7", "http://a.test/kept");
+    expect((await networkRead(params())).requests.map((r) => r.url)).toEqual([
+      "http://a.test/kept",
+    ]);
+  });
+
+  it("keeps 1000 entries and counts the overflow in dropped; clear resets both", async () => {
+    for (let i = 0; i < 1500; i++) request(`r${i}`, `http://a.test/${i}`);
+    finish("r0"); // dropped from the buffer: no effect
+    const result = await networkRead(params({ limit: 1000, clear: true }));
+    expect(MAX_NETWORK_ENTRIES).toBe(1000);
+    expect(result.dropped).toBe(500);
+    expect(result.requests).toHaveLength(1000);
+    expect(result.requests[0]?.url).toBe("http://a.test/500");
+    const after = await networkRead(params());
+    expect(after).toMatchObject({ requests: [], dropped: 0 });
+  });
+
+  it("clears the buffer of a tab whose session ends", async () => {
+    initObserve();
+    request("1", "http://a.test/a");
+    vi.mocked(onDetached).mock.calls[0]?.[0](TAB, "target_closed");
+    expect((await networkRead(params())).requests).toEqual([]);
+  });
+
+  it("filters by urlPattern without case, then keeps the last limit entries", async () => {
+    for (const path of ["api/a", "img/b", "API/c", "api/d"]) request(path, `http://a.test/${path}`);
+    const { requests } = await networkRead(params({ urlPattern: "/api/", limit: 2 }));
+    expect(requests.map((r) => r.url)).toEqual(["http://a.test/API/c", "http://a.test/api/d"]);
+    await expect(networkRead(params({ urlPattern: "(" }))).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+    } satisfies Partial<GateError>);
+  });
+
+  it("gives each entry the page URL at the time of the request", async () => {
+    await networkRead(params());
+    request("1", "http://a.test/one");
+    handleFrameNavigated(TAB, { frame: { url: "http://a.test/next" } });
+    request("2", "http://a.test/two");
+    const { requests } = await networkRead(params());
+    expect(requests.map((r) => r.pageUrl)).toEqual(["http://a.test/start", "http://a.test/next"]);
+  });
+});
+
+describe("bodies", () => {
+  it("fetches the request and response bodies of the last hop only", async () => {
+    vi.mocked(send).mockImplementation((_tab, method) =>
+      Promise.resolve(
+        method === "Network.getRequestPostData"
+          ? { postData: "q=1" }
+          : { body: '{"ok":true}', base64Encoded: false },
+      ),
+    );
+    request("9", "http://a.test/redirect", { method: "POST", hasPostData: true });
+    request("9", "http://a.test/api/data", {
+      method: "POST",
+      hasPostData: true,
+      redirectStatus: 307,
+    });
+    respond("9");
+    finish("9");
+    const { requests } = await networkRead(params({ includeBodies: true }));
+    expect(requests.map((r) => [r.requestBody, r.responseBody])).toEqual([
+      ["<body not available>", undefined],
+      ["q=1", '{"ok":true}'],
+    ]);
+    expect(vi.mocked(send).mock.calls).toEqual([
+      [TAB, "Network.getRequestPostData", { requestId: "9" }],
+      [TAB, "Network.getResponseBody", { requestId: "9" }],
+    ]);
+  });
+
+  it("asks for no response body for a pending request, a failed request, or an image", async () => {
+    request("1", "http://a.test/pending");
+    request("2", "http://a.test/failed");
+    handleLoadingFailed(TAB, { requestId: "2", timestamp: 11, errorText: "net::ERR_FAILED" });
+    request("3", "http://a.test/i.png", { type: "Image" });
+    finish("3");
+    const { requests } = await networkRead(params({ includeBodies: true }));
+    expect(requests.map((r) => r.responseBody)).toEqual([undefined, undefined, undefined]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("shows a body that Chrome no longer has as <body not available>", async () => {
+    vi.mocked(send).mockRejectedValue(new Error("No resource with given identifier found"));
+    request("1", "http://a.test/a");
+    finish("1");
+    const { requests } = await networkRead(params({ includeBodies: true }));
+    expect(requests[0]?.responseBody).toBe("<body not available>");
+  });
+
+  it("keeps gate and session errors as errors", async () => {
+    request("1", "http://a.test/a");
+    finish("1");
+    const detached = new RouterError(-32000, "ended", "DEBUGGER_DETACHED");
+    vi.mocked(send).mockRejectedValue(detached);
+    await expect(networkRead(params({ includeBodies: true }))).rejects.toBe(detached);
+  });
+
+  it("does not ask for bodies without includeBodies", async () => {
+    request("1", "http://a.test/a", { hasPostData: true });
+    finish("1");
+    const { requests } = await networkRead(params());
+    expect(requests[0]).not.toHaveProperty("responseBody");
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("bodyText", () => {
+  it("keeps a body within maxBodyBytes", () => {
+    expect(bodyText("héllo", false, 6)).toBe("héllo");
+  });
+
+  it("cuts in UTF-8 bytes without splitting a character, then adds the marker", () => {
+    // "é" is 2 bytes and "€" is 3 bytes: 1 + 2 + 3 + 1 = 7 bytes.
+    expect(bodyText("aé€b", false, 4)).toBe(
+      "aé\n[truncated: 4 more bytes; use a larger maxBodyBytes]",
+    );
+    expect(bodyText("aé€b", false, 6)).toBe(
+      "aé€\n[truncated: 1 more bytes; use a larger maxBodyBytes]",
+    );
+    expect(bodyText("€", false, 1)).toBe("\n[truncated: 3 more bytes; use a larger maxBodyBytes]");
+  });
+
+  it("D-098: maxBodyBytes 0 gives only the marker with the full size", () => {
+    expect(bodyText("aé€b", false, 0)).toBe("<body omitted, 7 bytes>");
+  });
+
+  it("gives the decoded size of a base64 body", () => {
+    expect(bodyText(btoa("abcd"), true, 10000)).toBe("<binary, 4 bytes>");
+    expect(bodyText(btoa("abcde"), true, 0)).toBe("<binary, 5 bytes>");
+    expect(bodyText(btoa("abc"), true, 1)).toBe("<binary, 3 bytes>");
+  });
+});

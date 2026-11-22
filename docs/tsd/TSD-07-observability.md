@@ -76,33 +76,71 @@ page: https://app.acme.test/home
 
 | CDP event | Action |
 |---|---|
-| `Network.requestWillBeSent` | Create an entry: `requestId`, `url`, `method`, `resourceType` (`type`), `startTime` (`wallTime`), `hasPostData`. A redirect (`redirectResponse` present) closes the previous entry with that status and opens a new one. |
-| `Network.responseReceived` | `status`, `statusText`, `mimeType`, `remoteAddress`, `fromCache`, `timing` |
-| `Network.loadingFinished` | `encodedDataLength`, `endTime`, `finished: true` |
-| `Network.loadingFailed` | `failed: true`, `errorText`, `canceled`, `blockedReason` |
+| `Network.requestWillBeSent` | Create an entry: `requestId`, `url`, `method`, `resourceType` (`type`, else `Other`), `startTime` (`wallTime`), `hasPostData`. A redirect (`redirectResponse` present) closes the previous entry with that status and opens a new one. |
+| `Network.responseReceived` | `status`, `mimeType`, `fromCache` |
+| `Network.loadingFinished` | `encodedBytes` (`encodedDataLength`), `durationMs`, `finished: true` |
+| `Network.loadingFailed` | `failed: true`, `errorText`, `durationMs` |
 
-Data URLs and requests from extensions are ignored.
+- A redirect chain uses one `requestId` for all hops. The redirect closes the open entry of that `requestId`: `status` and `mimeType` from `redirectResponse`, `encodedBytes` from `redirectResponse.encodedDataLength`, and `durationMs` until the redirect. The entry is marked as redirected.
+- `durationMs` is the difference of the CDP `timestamp` values of the start event and the end event, rounded to whole ms.
+- `encodedBytes` includes the response headers. For the 27-byte JSON body of `/api/data`, Chromium 1255 gave 201 bytes in the E2E tests.
+- `fromCache` is true if `fromDiskCache` or `fromPrefetchCache` is true.
+- Events for a `requestId` without an open entry have no effect, for example the events of an ignored request.
+
+Data URLs and requests from extensions are ignored. A request is from an extension if its URL, `initiator.url`, or the URL of the first frame of `initiator.stack` starts with `chrome-extension:`.
 
 ### 3.2 Entry
 
 ```ts
 { requestId: string, url: string, method: string, resourceType: string, status?: number,
   mimeType?: string, startTime: number, durationMs?: number, encodedBytes?: number,
-  fromCache?: boolean, failed?: boolean, errorText?: string, pageUrl: string }
+  fromCache?: boolean, failed?: boolean, errorText?: string, pageUrl: string,
+  requestBody?: string, responseBody?: string }
 ```
+
+- `startTime` is in ms since epoch.
+- `requestBody` and `responseBody` are present only with `includeBodies` (section 3.3). The extension cuts them or replaces them with a marker before it sends the result.
+- `pageUrl` is the page URL when `requestWillBeSent` arrived. The request that loads a new page starts before `Page.frameNavigated`, so it has the URL of the page before it.
 
 ### 3.3 Read
 
-- Ring buffer: 1000 entries per tab.
-- Filter: `urlPattern` (`RegExp`, case-insensitive) on `url`, then the last `limit` entries.
+- Ring buffer: 1000 entries per tab. `dropped` counts the overflow.
+- Filter order: `urlPattern` (`new RegExp(urlPattern, "i")` on `url`; an invalid pattern gives `INVALID_ARGUMENT`), then the last `limit` entries.
+- `clear: true` empties the buffer and sets `dropped` to 0. This occurs before the body commands, so the entries of events that arrive during these commands stay for the next read. `captureSince` does not change.
 - `includeBodies`, for each entry in the result:
   - Request body: `Network.getRequestPostData` if `hasPostData`.
-  - Response body: `Network.getResponseBody` if `finished` and the type is not `Image`, `Media`, `Font`, or `Stylesheet`. Base64 bodies are shown as `<binary, n bytes>`.
-  - Truncate each body to `maxBodyBytes` (in UTF-8 bytes) with a marker.
-  - Chrome discards bodies after some time or memory use. Then the body shows as `<body not available>`. This is not an error.
-- `clear: true` empties the buffer after the read.
+  - Response body: `Network.getResponseBody` if `finished` and the type is not `Image`, `Media`, `Font`, or `Stylesheet`. Other entries have no response body.
+  - The body commands take a `requestId`, and all hops of a redirect chain use the same one. Thus the extension asks for the bodies of the last hop only. A redirected entry gets no response body. If it has `hasPostData`, its request body is `<body not available>`. What Chrome returns for an earlier hop is not verified.
+  - Base64 bodies are shown as `<binary, n bytes>`. `n` is the decoded size.
+  - Truncate each text body to `maxBodyBytes` UTF-8 bytes. The cut does not split a character, so it can keep fewer bytes. A new line with `[truncated: <n> more bytes; use a larger maxBodyBytes]` follows the text.
+  - With `maxBodyBytes: 0`, a text body is only `<body omitted, n bytes>`, where `n` is the full size in UTF-8 bytes (D-098).
+  - Chrome discards bodies after some time or memory use. Then the body shows as `<body not available>`. This is not an error. Any CDP error of a body command gives this marker. Gate errors and `DEBUGGER_DETACHED` stay errors of the call.
 
-Output line: `<METHOD> <status or ERR> <resourceType> <duration>ms <size> <url>`. Pending requests show `…` for status and duration. Failed requests show `ERR <errorText>`.
+Output line: `<METHOD> <status or ERR> <resourceType> <duration>ms <size> <url>`.
+
+- A request without a status shows `…` for the status. A request without a duration shows `…` for the duration, without `ms`. A pending request thus shows `…` for both.
+- A failed request shows `ERR <errorText>` for the status.
+- `<size>` is `encodedBytes`: `<n>B` below 1000 bytes, `<n/1000>kB` with one decimal below 999950 bytes, else `<n/1000000>MB` with one decimal. An unknown size is `-`.
+- With `includeBodies`, the bodies follow the line: `  request body: <text>`, then `  response body: <text>`. Each later line of a body starts with 4 spaces.
+
+The server writes the output:
+
+```
+requests: 4; dropped: 0; captureSince: 12:03:40.120; times in UTC
+capture started at 12:03:40.120; reload the page to capture page-load requests
+page: https://app.acme.test/login
+POST 200 Fetch 142ms 3.1kB https://app.acme.test/api/login
+  request body: {"user":"ann"}
+  response body: {"ok":true}
+GET 302 Fetch 12ms 155B https://app.acme.test/go
+GET 200 Fetch 8ms 201B https://app.acme.test/home
+GET ERR net::ERR_CONNECTION_REFUSED Fetch 3ms - http://127.0.0.1:9/x
+```
+
+- The header line gives the number of requests in the output, `dropped`, and `captureSince` in UTC (D-101).
+- The second line shows only on the first read of a capture, as in section 2.4.
+- The line `page: <url>` comes before the first request, and before each request whose `pageUrl` differs from the request before it (D-102).
+- The output cap is 40000 characters. The truncation marker tells the agent to use a smaller `limit`, a `urlPattern`, or a smaller `maxBodyBytes`.
 
 ### 3.4 Network idle (used by `navigate`)
 

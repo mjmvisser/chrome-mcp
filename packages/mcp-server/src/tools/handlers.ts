@@ -8,6 +8,7 @@ import { getPageText } from "./getPageText.js";
 import { javascriptTool } from "./javascriptTool.js";
 import { navigate } from "./navigate.js";
 import { readConsoleMessages } from "./readConsoleMessages.js";
+import { readNetworkRequests } from "./readNetworkRequests.js";
 import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
 import { tabsContextMcp } from "./tabsContext.js";
@@ -32,7 +33,7 @@ export const handlers: ToolHandlers = {
   navigate,
   resize_window: resizeWindow,
   read_console_messages: readConsoleMessages,
-  read_network_requests: notImplemented,
+  read_network_requests: readNetworkRequests,
   gif_creator: notImplemented,
   shortcuts_list: notImplemented,
   shortcuts_execute: notImplemented,

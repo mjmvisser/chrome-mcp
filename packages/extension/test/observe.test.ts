@@ -136,6 +136,10 @@ describe("console buffer", () => {
       "Runtime.consoleAPICalled",
       "Runtime.exceptionThrown",
       "Log.entryAdded",
+      "Network.requestWillBeSent",
+      "Network.responseReceived",
+      "Network.loadingFinished",
+      "Network.loadingFailed",
       "Page.frameNavigated",
     ]);
     log("before detach");

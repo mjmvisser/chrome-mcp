@@ -13,7 +13,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
-- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, or `entries`.
+- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`.
 - **Images:** returned as MCP `ImageContent` (`type: "image"`, `data`, `mimeType`) plus a text item with metadata.
 
 ## 2. Tool list
@@ -313,7 +313,7 @@ Output: a header line, then `[12:03:44.120] error Uncaught TypeError: x is undef
 }
 ```
 
-Output: one line per request, `GET 200 Fetch 142ms 3.1kB https://api.acme.test/me`. With `includeBodies`, request and response bodies follow each line, indented.
+Output: a header line, then one line per request, `GET 200 Fetch 142ms 3.1kB https://api.acme.test/me`. With `includeBodies`, request and response bodies follow each line, indented. A `page: <url>` line comes before the first request and at each change of page (D-102). The first call on a tab notes when capture started. `maxBodyBytes: 0` shows only the size of each body (D-098). TSD-07 section 3.3 gives the format.
 
 ### 3.14 `gif_creator`
 

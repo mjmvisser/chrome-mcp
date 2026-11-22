@@ -77,7 +77,13 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Serve `siteDir`, `vendorFiles`, and a `/redirect?to=<url>` route that answers 302. */
+/** JSON reply of the `/api/data` route (OB-5). */
+export const API_DATA_BODY = '{"items":[1,2,3],"ok":true}';
+
+/**
+ * Serve `siteDir`, `vendorFiles`, a `/redirect?to=<url>` route that answers 302, and an
+ * `/api/data` route that answers `API_DATA_BODY` for each method.
+ */
 async function startFixtureServer(): Promise<{ server: Server; port: number }> {
   const server = createHttpServer((req, res) => {
     void (async () => {
@@ -89,6 +95,10 @@ async function startFixtureServer(): Promise<{ server: Server; port: number }> {
           return;
         }
         res.writeHead(302, { location: to }).end();
+        return;
+      }
+      if (url.pathname === "/api/data") {
+        res.writeHead(200, { "content-type": "application/json" }).end(API_DATA_BODY);
         return;
       }
       const vendor = vendorFiles[url.pathname];
