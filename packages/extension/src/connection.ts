@@ -34,6 +34,8 @@ export const FAST_RECONNECT_INTERVAL_MS = 250;
 export const FAST_RECONNECT_WINDOW_MS = 5000;
 /** Close code for a failed server proof (RFC 6455 policy violation). */
 const CLOSE_POLICY = 1008;
+/** D-107: a socket whose hello result is not verified within this time is closed. An estimate. */
+export const CONNECT_DEADLINE_MS = 10_000;
 export const CANNOT_CONNECT_TEXT =
   "Cannot connect: check the port, the token, and the VS Code port forward";
 
@@ -75,6 +77,8 @@ let stopWrite: Promise<unknown> = Promise.resolve();
 let backoffTimer: ReturnType<typeof setTimeout> | undefined;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
 let pongTimer: ReturnType<typeof setTimeout> | undefined;
+/** The D-107 deadline of the current socket. Runs from `new WebSocket` to the verified hello. */
+let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 let handler: RequestHandler | null = null;
 let stateListener: ((state: ConnectionStateName) => void) | null = null;
 let lastSettings: Pick<Settings, "port" | "token"> = { port: 0, token: "" };
@@ -137,10 +141,16 @@ function stopHeartbeat(): void {
   pingTimer = pongTimer = undefined;
 }
 
+function clearDeadline(): void {
+  clearTimeout(deadlineTimer);
+  deadlineTimer = undefined;
+}
+
 function detach(): void {
   const old = current;
   current = null;
   stopHeartbeat();
+  clearDeadline();
   if (!old) return;
   try {
     old.ws.close(CLOSE_CODES.NORMAL);
@@ -257,6 +267,11 @@ function openSocket(settings: Settings, authProtocol: string, nonce: string): bo
   }
   current = { id, ws, nonce };
   const isCurrent = (): boolean => current?.id === id;
+  clearDeadline();
+  deadlineTimer = setTimeout(() => {
+    deadlineTimer = undefined;
+    if (isCurrent()) onDeadline();
+  }, CONNECT_DEADLINE_MS);
 
   ws.addEventListener("open", () => {
     if (!isCurrent()) return;
@@ -310,10 +325,24 @@ function startHeartbeat(ws: WebSocket, id: number): void {
   armPongTimer();
 }
 
+/**
+ * D-107: no verified hello within `CONNECT_DEADLINE_MS`. Close the socket, count a failure, and
+ * use the backoff. A running `serverProof` check (D-090) then finds another current socket and stops.
+ */
+function onDeadline(): void {
+  detach();
+  failures += 1;
+  const error =
+    failures >= FAILURES_BEFORE_HINT && Date.now() >= fastUntil ? CANNOT_CONNECT_TEXT : undefined;
+  void setState(error ? "error" : "disconnected", error);
+  scheduleReconnect();
+}
+
 /** Wrong or missing `serverProof`: close with 1008 and use the backoff (TSD-01 section 2.3). */
 async function failAuth(ws: WebSocket): Promise<void> {
   current = null;
   stopHeartbeat();
+  clearDeadline();
   try {
     ws.close(CLOSE_POLICY, "server proof failed");
   } catch {
@@ -363,6 +392,7 @@ async function onHello(ws: WebSocket, id: number, result: unknown): Promise<void
   fastUntil = 0;
   writeStopCode(undefined);
   helloSocketId = id;
+  clearDeadline();
   startHeartbeat(ws, id);
   await setState("connected");
 }
@@ -463,6 +493,7 @@ function onClose(code: number, reason: string | undefined, verified: boolean): v
   const wasOpened = opened;
   current = null;
   stopHeartbeat();
+  clearDeadline();
   status.lastCloseCode = code;
   // 4003 counts only from a socket that completed a verified hello (D-042).
   if (code === CLOSE_CODES.PROTOCOL_MISMATCH || (code === CLOSE_CODES.REPLACED && verified)) {
@@ -516,6 +547,20 @@ export async function connectUnlessReplaced(): Promise<void> {
   await connectNow();
 }
 
+/** Create the keep-alive alarm. `onInstalled` and `onStartup` call it (TSD-04 section 3.1). */
+export function createKeepAlive(): Promise<void> {
+  return chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+}
+
+/** Worker start: create the keep-alive alarm if Chrome lost it (D-107). */
+export async function ensureKeepAlive(): Promise<void> {
+  try {
+    if (!(await chrome.alarms.get(KEEPALIVE_ALARM))) await createKeepAlive();
+  } catch (err) {
+    console.error("connection: cannot check the keep-alive alarm", err);
+  }
+}
+
 /** Alarm trigger: connect at once if there is no socket and no attempt, except after 4003. */
 export async function handleAlarm(name: string): Promise<void> {
   if (name !== KEEPALIVE_ALARM) return;
@@ -537,6 +582,7 @@ export function resetConnectionForTests(): void {
   clearTimeout(backoffTimer);
   backoffTimer = undefined;
   stopHeartbeat();
+  clearDeadline();
   current = null;
   starting = false;
   opened = false;

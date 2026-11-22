@@ -6,6 +6,8 @@ import {
   CANNOT_CONNECT_TEXT,
   connectNow,
   connectUnlessReplaced,
+  CONNECT_DEADLINE_MS,
+  ensureKeepAlive,
   FAST_RECONNECT_INTERVAL_MS,
   FAST_RECONNECT_WINDOW_MS,
   parseNewOwner,
@@ -85,13 +87,22 @@ function area(): { data: Record<string, unknown> } & Record<string, unknown> {
 let local: ReturnType<typeof area>;
 let session: ReturnType<typeof area>;
 let badge: { text: string; title: string; color: string };
+let alarms: Map<string, { name: string; periodInMinutes?: number }>;
 
 function installChrome(): void {
   local = area();
   session = area();
   badge = { text: "", title: "", color: "" };
+  alarms = new Map();
   vi.stubGlobal("chrome", {
     storage: { local, session },
+    alarms: {
+      get: vi.fn((name: string) => Promise.resolve(alarms.get(name))),
+      create: vi.fn((name: string, info: { periodInMinutes?: number }) => {
+        alarms.set(name, { name, ...info });
+        return Promise.resolve();
+      }),
+    },
     action: {
       setBadgeText: vi.fn(({ text }: { text: string }) => {
         badge.text = text;
@@ -828,5 +839,146 @@ describe("BP-17: server proof", () => {
     expect(getConnectionState().state).toBe("connected");
     expect(badge.text).toBe("ON");
     expect(ws.closeCode).toBeUndefined();
+  });
+});
+
+describe("BP-18, D-107: connect deadline and keep-alive check", () => {
+  it("closes a socket that hangs before open, counts a failure, and the backoff retries", async () => {
+    setSettings({});
+    await connectNow();
+    const ws = FakeWebSocket.instances[0]!;
+    await advance(CONNECT_DEADLINE_MS - 1);
+    expect(ws.closed).toBe(false);
+    expect(getConnectionState().state).toBe("connecting");
+    await advance(1);
+    expect(ws.closed).toBe(true);
+    expect(getConnectionState().state).toBe("disconnected");
+    await advance(500 - 1); // first backoff step, jitter factor 1.0
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await advance(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("closes a socket that hangs in the handshake and retries with the backoff", async () => {
+    setSettings({});
+    await connectNow();
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    await flush();
+    expect(getConnectionState().state).toBe("handshaking");
+    await advance(CONNECT_DEADLINE_MS);
+    expect(ws.closed).toBe(true);
+    expect(getConnectionState().state).toBe("disconnected");
+    await advance(500);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("counts deadline failures toward the popup hint", async () => {
+    setSettings({});
+    await connectNow();
+    for (let i = 0; i < 3; i++) {
+      expect(getConnectionState().lastError).toBeUndefined();
+      await advance(CONNECT_DEADLINE_MS);
+      await advance(BACKOFF_DELAYS_MS[i]!);
+    }
+    expect(getConnectionState().lastError).toBe(CANNOT_CONNECT_TEXT);
+  });
+
+  const triggers: [string, () => Promise<void>][] = [
+    ["the alarm", () => handleAlarm(KEEPALIVE_ALARM)],
+    ["a popup open", () => connectUnlessReplaced()],
+    [
+      "a settings change",
+      () => handleSettingsChange({ port: 18765, token }, { port: 19001, token }),
+    ],
+  ];
+  for (const [name, trigger] of triggers) {
+    it(`${name} starts a new attempt after the deadline closed a hung one`, async () => {
+      setSettings({});
+      await connectNow();
+      await trigger(); // A hung attempt blocks the alarm and the popup before the deadline.
+      await flush();
+      const before = FakeWebSocket.instances.length;
+      await advance(CONNECT_DEADLINE_MS);
+      expect(FakeWebSocket.instances.at(-1)!.closed).toBe(true);
+      await trigger();
+      await flush();
+      expect(FakeWebSocket.instances).toHaveLength(before + 1);
+      expect(FakeWebSocket.instances.at(-1)!.closed).toBe(false);
+    });
+  }
+
+  it("a verified hello clears the deadline", async () => {
+    setSettings({});
+    const ws = await connectFully();
+    await advance(CONNECT_DEADLINE_MS + 1000);
+    expect(ws.closed).toBe(false);
+    expect(getConnectionState().state).toBe("connected");
+  });
+
+  it("a close clears the deadline: it does not close the next socket", async () => {
+    setSettings({});
+    await connectNow();
+    await advance(1000);
+    FakeWebSocket.instances[0]!.serverClose(1006);
+    await advance(500); // the backoff opens socket 2 at 1.5 s; its deadline is at 11.5 s
+    const next = FakeWebSocket.instances[1]!;
+    await advance(CONNECT_DEADLINE_MS - 1500);
+    expect(next.closed).toBe(false);
+    await advance(1500);
+    expect(next.closed).toBe(true);
+  });
+
+  it("a hung attempt in the 4001 window ends after the window: the backoff follows", async () => {
+    setSettings({});
+    (await connectFully()).emit("close", { code: 4001, reason: '{"newOwner":"other"}' });
+    await flush();
+    await advance(FAST_RECONNECT_INTERVAL_MS);
+    const hung = FakeWebSocket.instances.at(-1)!;
+    await advance(CONNECT_DEADLINE_MS);
+    expect(hung.closed).toBe(true);
+    const count = FakeWebSocket.instances.length;
+    await advance(FAST_RECONNECT_INTERVAL_MS);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    await advance(500 - FAST_RECONNECT_INTERVAL_MS);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+  });
+
+  it("a deadline during the serverProof hold closes the socket; the held request gets no answer (D-090)", async () => {
+    setSettings({});
+    const handlerFn = vi.fn(() => Promise.resolve("done"));
+    setRequestHandler(handlerFn);
+    await connectNow();
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    await flush();
+    // Hold the hello check after the proof, at its first storage read.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const realGet = session["get"] as (key: string) => Promise<unknown>;
+    session["get"] = vi.fn(async (key: string) => {
+      await gate;
+      return realGet(key);
+    });
+    ws.receiveHello();
+    ws.receive({ jsonrpc: "2.0", id: 5, method: "tabs.context", params: {} });
+    await advance(CONNECT_DEADLINE_MS);
+    expect(ws.closed).toBe(true);
+    release();
+    await flush();
+    expect(handlerFn).not.toHaveBeenCalled();
+    expect(ws.sent.filter((m) => m["id"] === 5)).toEqual([]);
+    expect(getConnectionState().state).not.toBe("connected");
+  });
+
+  it("creates the keep-alive alarm at worker start when it is missing", async () => {
+    await ensureKeepAlive();
+    expect(chrome.alarms.create).toHaveBeenCalledWith(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+  });
+
+  it("keeps an existing keep-alive alarm", async () => {
+    alarms.set(KEEPALIVE_ALARM, { name: KEEPALIVE_ALARM, periodInMinutes: 0.5 });
+    await ensureKeepAlive();
+    expect(chrome.alarms.create).not.toHaveBeenCalled();
   });
 });

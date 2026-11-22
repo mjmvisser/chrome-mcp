@@ -29,9 +29,10 @@ import {
 import { captureScreenshot, captureZoom } from "./capture.js";
 import {
   connectUnlessReplaced,
+  createKeepAlive,
+  ensureKeepAlive,
   handleAlarm,
   handleSettingsChange,
-  KEEPALIVE_ALARM,
   reconnectNow,
   setRequestHandler,
   setStateListener,
@@ -66,12 +67,8 @@ import { windowResize } from "./window.js";
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 // MV3 rule: register every listener synchronously at top level.
-function createKeepAlive(): void {
-  void chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
-}
-
-chrome.runtime.onInstalled.addListener(createKeepAlive);
-chrome.runtime.onStartup.addListener(createKeepAlive);
+chrome.runtime.onInstalled.addListener(() => void createKeepAlive());
+chrome.runtime.onStartup.addListener(() => void createKeepAlive());
 chrome.alarms.onAlarm.addListener((alarm) => {
   void handleAlarm(alarm.name);
 });
@@ -218,8 +215,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
   void (message.type === "popup-open" ? connectUnlessReplaced() : reconnectNow());
 });
 
-/** Read settings and connect if a token is set. Otherwise show the no-token badge. */
+/** Check the keep-alive alarm (D-107). Read settings and connect if a token is set, else show the no-token badge. */
 export async function boot(): Promise<void> {
+  void ensureKeepAlive();
   refreshNetRules();
   void restoreAttached();
   await connectUnlessReplaced();

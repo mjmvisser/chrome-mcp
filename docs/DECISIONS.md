@@ -113,6 +113,7 @@ Rules:
 | D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Proposed |
 | D-105 | 2026-11-22 | `clear` keeps the network requests that are still pending | Accepted |
 | D-106 | 2026-11-22 | Iframe document requests do not hold `networkidle` | Accepted |
+| D-107 | 2026-11-22 | A connection attempt has a 10 s deadline, and each worker start checks the keep-alive alarm | Accepted |
 
 ---
 
@@ -830,3 +831,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** The in-flight count (TSD-07 section 3.4) does not count a `Document` request of an iframe. In the network buffer, such a request counts as ended when its response arrives: `clear` removes it (D-105), and the output shows its status. If `loadingFinished` arrives later, the entry gets its duration and size. The requests that a cross-site iframe makes stay invisible, and TSD-07 states this limit.
 - **Alternatives:** Only a backlog task, and `networkidle` ends at `timeoutMs` on pages with a cross-site iframe; attach to the iframe targets with `Target.setAutoAttach` to capture their requests (a larger change to the debugger manager).
 - **Reason:** The product owner chose it on 2026-11-22, after the M6 code review. In Chromium 1255, a tab debugger session gets the response of a cross-site iframe's document request but no `loadingFinished`, because the iframe runs in another process. Thus `navigate` with `networkidle` ended at `timeoutMs` (default 30 s) on any page with a cross-site iframe, for example an advertisement or a video. The main-frame `onCompleted` already waits for the iframes to load.
+
+## D-107: A connection attempt has a 10 s deadline, and each worker start checks the keep-alive alarm
+
+- **Decision:** If the extension has not verified the `hello` result of a socket within 10 s after it created the socket, it closes the socket. The attempt counts as a failure, and the backoff continues (TSD-01 section 7). At each service worker start, the extension creates the keep-alive alarm if it does not exist (TSD-04 section 3.1). The 10 s value is an estimate: a handshake through the local port forward takes less than 1 s (B-112).
+- **Alternatives:** The deadline only; the 30 s alarm closes an attempt that is older than 30 s (recovery in up to 60 s); a test of the VS Code host forward before the decision.
+- **Reason:** The product owner chose it on 2026-11-22, after the M6 manual check. After the benchmark servers stopped, the extension did not connect again for more than 60 s, until the user opened the popup. An attempt has no time limit, and the alarm, the backoff, and the popup do nothing while an attempt exists. A stand-in for the port forward that keeps the socket open reproduced this in the container. That the VS Code host forward does the same is not verified. Chrome documents that alarms can be lost, so the check at the worker start covers the other possible cause.

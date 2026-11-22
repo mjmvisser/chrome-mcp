@@ -1,6 +1,6 @@
 # TSD-01: Bridge protocol, authentication, and takeover
 
-Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040
+Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040, D-107
 
 ## 1. Transport
 
@@ -172,6 +172,11 @@ A control connection accepts only this method. Other methods get -32601. It clos
 - The backoff resets after a successful `hello`.
 - A popup open, a settings change, or an alarm while disconnected triggers an immediate attempt.
 - HTTP 401 or 403 during the upgrade: the browser reports only a close with code 1006. The extension cannot read the status, so after 3 consecutive failures before `open`, the popup shows "Cannot connect: check the port, the token, and the VS Code port forward".
+- Connect deadline (D-107): if the extension has not verified the `hello` result of a socket within 10 s after `new WebSocket`, it closes the socket. The attempt counts as a failure for the popup hint, and the backoff continues. The 10 s value is an estimate.
+  - The deadline includes the `serverProof` check (D-090). A request that waits for that check gets no answer when the deadline closes the socket.
+  - The deadline is longer than the 5 s fast reconnect window after 4001 (section 6). An attempt that hangs in that window thus ends after the window, and the next delay is a backoff step.
+  - While an attempt exists, the alarm, the backoff timer, and a popup open do not start another attempt. Only a close or the deadline ends an attempt.
+- Not verified: the VS Code host port forward accepts each connection on the host. When no server listens in the container, it can keep the browser socket open with no reply. Chrome then keeps the WebSocket in the connecting state, so the deadline is necessary (B-112). A stand-in forward in BP-18 does this.
 
 ## 8. Ownership and takeover (server)
 
@@ -234,3 +239,4 @@ owner ── receives bridge.release ──► close listener, close extension s
 | BP-15 | Fake extension sends `hello` with `protocolVersion: 2` | Socket closes with 4002. A tool call returns `PROTOCOL_MISMATCH`. |
 | BP-16 | Auth proofs: the same auth subprotocol twice; `ts` 121 s old; a `mac` made with another token; a raw `lcm-token.<token>`; an `Authorization: Bearer <token>` header | Each gets HTTP 401. The first use of a valid proof opens. The `hello` result has a `serverProof` that matches section 2.3. |
 | BP-17 | Extension against a fake server that does not know the token: the `hello` result has a wrong or missing `serverProof`, and the fake server sends a request | The extension runs no handler, gives the request no answer, closes with 1008, does not show `ON`, and sets the last error. With a correct `serverProof`, a request sent directly after the `hello` result runs (D-090). Unit test with a fake socket. |
+| BP-18 | The extension connects through a forward that keeps the socket open when the target port refuses. The server stops, the next attempt hangs, and a new server binds the port. | The hung attempt closes at the 10 s deadline. The next attempt starts at least 10 s and at most 10 s plus the second backoff step (1 s, +20% jitter) after the hung attempt, and connects. The E2E test (`e2e/reconnect.spec.ts`) measures the attempt starts as the accept times in the forward. It adds 1 s for scheduling (an estimate): browser timers fire no earlier than their delay, but can fire late in a loaded service worker. Without the deadline, no next attempt starts. Unit tests with fake timers check the exact deadline. |

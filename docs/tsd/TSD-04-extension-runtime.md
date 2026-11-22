@@ -74,7 +74,8 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 ### 3.1 Keep-alive
 
 - `chrome.alarms.create("lcm-keepalive", { periodInMinutes: 0.5 })` at install and startup.
-- Alarm handler: if disconnected, connect now, unless the last close was a 4003 from a verified socket (TSD-01 section 6, D-042). After 4002 the alarm retries, so a rebuilt server or extension reconnects without user action. If connected, do nothing.
+- At each service worker start, `boot()` creates the alarm if `chrome.alarms.get("lcm-keepalive")` finds none (D-107). Chrome documents that alarms can be lost, for example at a browser restart.
+- Alarm handler: if no socket or connect attempt exists, connect now, unless the last close was a 4003 from a verified socket (TSD-01 section 6, D-042). After 4002 the alarm retries, so a rebuilt server or extension reconnects without user action. If connected, do nothing. A connect attempt that hangs ends at the 10 s connect deadline (TSD-01 section 7, D-107). The next alarm or backoff step then connects.
 - The stop code (4002 or 4003) is stored in `chrome.storage.session`, so the rules hold after a worker restart. An accepted `hello`, a settings change, and the popup "Save and reconnect" button clear it.
 
 ## 4. Settings
