@@ -17,7 +17,7 @@ vi.mock("../src/permissions.js", async (importOriginal) => ({
 }));
 vi.mock("../src/debugger.js", () => ({
   attach: vi.fn(() => Promise.resolve()),
-  attachIfPossible: vi.fn(() => Promise.resolve()),
+  attachIfPossible: vi.fn(() => Promise.resolve(true)),
   on: vi.fn(),
   onDetached: vi.fn(),
   send: vi.fn(() => Promise.resolve({})),
@@ -230,16 +230,46 @@ describe("gate steps 6 and 7", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("D-082: a method with checksTargetUrl uses attachIfPossible", async () => {
+  it("D-082: tabs.navigate (ifPossible) uses attachIfPossible", async () => {
     registerMethod("n", {
       gated: true,
       checksTargetUrl: true,
+      debugger: "ifPossible",
       params: tabParams,
       handler: () => Promise.resolve("ok"),
     });
     await route("n", { tabId: 4 });
     expect(attachIfPossible).toHaveBeenCalledWith(4);
     expect(attach).not.toHaveBeenCalled();
+  });
+
+  it("D-094: a DOM tool (ifPossible) runs when the attach fails", async () => {
+    vi.mocked(attachIfPossible).mockResolvedValueOnce(false);
+    registerMethod("page.read", {
+      gated: true,
+      debugger: "ifPossible",
+      params: tabParams,
+      handler: () => Promise.resolve("tree"),
+    });
+    await expect(route("page.read", { tabId: 4 })).resolves.toBe("tree");
+    expect(attachIfPossible).toHaveBeenCalledWith(4);
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it("D-095: screenshots (none) do not attach", async () => {
+    resetRouterForTests();
+    for (const name of ["capture.screenshot", "capture.zoom"]) {
+      registerMethod(name, {
+        gated: true,
+        debugger: "none",
+        params: tabParams,
+        handler: () => Promise.resolve(name),
+      });
+      await expect(route(name, { tabId: 4 })).resolves.toBe(name);
+    }
+    expect(gateTab).toHaveBeenCalledTimes(2);
+    expect(attach).not.toHaveBeenCalled();
+    expect(attachIfPossible).not.toHaveBeenCalled();
   });
 
   it("does not attach for an ungated method", async () => {
@@ -520,12 +550,46 @@ describe("EX-25: discarded tab (D-091)", () => {
     registerMethod("n", {
       gated: true,
       checksTargetUrl: true,
+      debugger: "ifPossible",
       params: tabParams,
       handler: () => Promise.resolve("ok"),
     });
     expect(await route("n", { tabId: 5 })).toBe("ok");
     expect(reload).not.toHaveBeenCalled();
     expect(attachIfPossible).not.toHaveBeenCalled();
+  });
+
+  it("a DOM tool (ifPossible) reloads, then uses attachIfPossible", async () => {
+    vi.mocked(attachIfPossible).mockImplementationOnce(() => {
+      order.push("attachIfPossible");
+      return Promise.resolve(false);
+    });
+    registerMethod("d", {
+      gated: true,
+      debugger: "ifPossible",
+      params: tabParams,
+      handler: () => {
+        order.push("handler");
+        return Promise.resolve("ok");
+      },
+    });
+    const call = route("d", { tabId: 5 });
+    await tick();
+    fire(completed, { tabId: 5, frameId: 0 });
+    expect(await call).toBe("ok");
+    expect(order).toEqual(["reload", "attachIfPossible", "handler"]);
+  });
+
+  it("a screenshot (none) neither reloads nor attaches a discarded tab", async () => {
+    registerMethod("capture.screenshot", {
+      gated: true,
+      debugger: "none",
+      params: tabParams,
+      handler: () => Promise.resolve("ok"),
+    });
+    expect(await route("capture.screenshot", { tabId: 5 })).toBe("ok");
+    expect(reload).not.toHaveBeenCalled();
+    expect(order).toEqual([]);
   });
 
   it("does not reload a tab that is not discarded", async () => {

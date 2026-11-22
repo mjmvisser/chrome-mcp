@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Extension Frame</title>
+  </head>
+  <body>
+    <h1>Extension Frame</h1>
+    <label>Name <input id="name" /></label>
+    <iframe id="frame" title="extension frame"></iframe>
+    <script>
+      // The id of the other extension comes in the query, for example `?id=abc...`.
+      const id = new URLSearchParams(location.search).get("id");
+      document.getElementById("frame").src = "chrome-extension://" + id + "/frame.html";
+    </script>
+  </body>
+</html>

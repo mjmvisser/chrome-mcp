@@ -129,6 +129,7 @@ Session B server                 Session A server (owner)           Extension
 ### 4.5 Debugger lifecycle
 
 - The first gated call on a tab attaches the debugger (`"1.3"`). Concurrent callers share one promise.
+- `navigate` and the DOM tools continue without the debugger when the attach fails (D-082, D-094). Screenshots attach only for the CDP capture fallback (D-093, D-095).
 - On attach, the worker enables `Runtime`, `Log`, `Network`, and `Page`, turns on file chooser interception, and starts the console and network buffers.
 - `chrome.debugger.onDetach` clears the tab state. The next gated call attaches again.
 - The worker detaches all tabs when the bridge has been disconnected for 60 s. This removes the infobar and lets the worker sleep.
@@ -193,6 +194,7 @@ Tool execution errors return an MCP result with `isError: true` and the text `<C
 | `ELEMENT_NOT_VISIBLE` | Element has no box or is hidden | Scroll, or wait for it to appear. |
 | `DEBUGGER_DETACHED` | User cancelled the infobar, or DevTools took over | Ask the user before retrying. |
 | `DEBUGGER_ATTACH_FAILED` | Attach refused (another debugger, or a page type that does not allow it) | Close DevTools on that tab, or use another page. |
+| `DEBUGGER_BLOCKED` | Attach refused because another extension has a frame in the page (D-094) | Another extension, for example a password manager, has a frame in the page. Ask the user to turn off the inline menu of that extension for this site. `read_page`, `find`, `get_page_text`, `form_input`, and `computer` `screenshot` still work. |
 | `FILE_ACCESS_REQUIRED` | `DOM.setFileInputFiles` refused a host path | Ask the user to turn on "Allow access to file URLs" for the extension, or use `imageId`/`base64`. |
 | `TIMEOUT` | Bridge request exceeded its timeout | Retry, or use a longer `timeout`. |
 | `INVALID_ARGUMENT` | Valid by schema, but not valid for this action | Fix the arguments as the message says. |
@@ -278,7 +280,7 @@ Playwright needs Chromium and system libraries in the image. The Dockerfile inst
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| macOS stops painting the agent window when other windows cover it | Blank or old screenshots | Spike B-038 found current captures while the window was covered or on another Space (D-053). The M5 manual check repeats it. |
+| macOS stops painting the agent window when other windows cover it | Blank or old screenshots, failed or hung captures | The M5 manual check found `image readback failed` on another Space, and hung captures on a covered window after the infobar appeared. Each `captureVisibleTab` call has a 2000 ms time limit, with a CDP `Page.captureScreenshot` fallback (D-093). The M5 manual check repeats the capture checks. |
 | CDP mouse events do not start HTML5 drag-and-drop | `left_click_drag` fails on DnD widgets | Drag interception (TSD-06 section 4). E2E test on a DnD fixture. |
 | Extensions in headless Chromium behave differently from headed Chrome | E2E passes, real use fails | Run E2E with Playwright's full Chromium. Do the manual macOS checklist for each milestone. |
 | Claude's image limits change | Silent downscaling, clicks miss | Limits are named constants in `shared/imageScale.ts`. M5 re-checks them against the vision documentation. |

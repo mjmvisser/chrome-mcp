@@ -135,6 +135,25 @@ describe("attach", () => {
   it("a page that the extension cannot access gives RESTRICTED_URL", async () => {
     attachFailure = "Cannot access a chrome:// URL";
     expect(await codeOf(attach(5))).toBe("RESTRICTED_URL");
+    attachFailure = 'Cannot access contents of url "chrome-extension://abc/page.html".';
+    expect(await codeOf(attach(5))).toBe("RESTRICTED_URL");
+  });
+
+  it("D-094: a frame of another extension gives DEBUGGER_BLOCKED", async () => {
+    attachFailure = "Cannot access a chrome-extension:// URL of different extension";
+    const err = await attach(5).catch((e: unknown) => e as GateError);
+    expect(err).toMatchObject({ code: "DEBUGGER_BLOCKED" });
+    expect((err as GateError).message).toMatch(/another extension has a frame in the page/);
+    expect(isAttached(5)).toBe(false);
+  });
+
+  it("D-094: an enable command refused for a frame of another extension gives DEBUGGER_BLOCKED", async () => {
+    chromeMock.debugger.sendCommand.mockImplementationOnce(() =>
+      Promise.reject(new Error("Cannot access a chrome-extension:// URL of different extension")),
+    );
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_BLOCKED");
+    expect(chromeMock.debugger.detach).toHaveBeenCalledWith({ tabId: 5 });
+    expect(isAttached(5)).toBe(false);
   });
 
   it("adopts a session of this extension that the worker forgot", async () => {
@@ -238,11 +257,13 @@ describe("onDetach", () => {
 
   it("D-082: attachIfPossible ignores failures and keeps a declined tab declined", async () => {
     attachFailure = "Cannot access a chrome:// URL";
-    await expect(attachIfPossible(5)).resolves.toBeUndefined();
+    await expect(attachIfPossible(5)).resolves.toBe(false);
+    attachFailure = "Cannot access a chrome-extension:// URL of different extension";
+    await expect(attachIfPossible(5)).resolves.toBe(false);
     attachFailure = undefined;
-    await attach(6);
+    await expect(attachIfPossible(6)).resolves.toBe(true);
     handleDebuggerDetach({ tabId: 6 }, "canceled_by_user");
-    await attachIfPossible(6);
+    await expect(attachIfPossible(6)).resolves.toBe(false);
     expect(isAttached(6)).toBe(false);
     expect(await codeOf(attach(6))).toBe("DEBUGGER_DETACHED");
   });
@@ -273,6 +294,14 @@ describe("send", () => {
       Promise.reject(new Error("Invalid parameters")),
     );
     await expect(send(7, "Input.dispatchKeyEvent")).rejects.toThrow("Invalid parameters");
+  });
+
+  it("D-094: a command refused for a frame of another extension gives DEBUGGER_BLOCKED", async () => {
+    await attach(7);
+    chromeMock.debugger.sendCommand.mockImplementationOnce(() =>
+      Promise.reject(new Error("Cannot access a chrome-extension:// URL of different extension")),
+    );
+    expect(await codeOf(send(7, "Input.dispatchKeyEvent"))).toBe("DEBUGGER_BLOCKED");
   });
 });
 

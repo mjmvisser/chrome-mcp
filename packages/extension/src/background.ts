@@ -118,9 +118,11 @@ registerMethod("tabs.create", {
   handler: (p) => tabsCreateChecked(p),
 });
 // `tabs.navigate` checks the target URL itself, so the gate skips the current URL (D-047).
+// It must work on a page that refuses a debugger (D-082).
 registerMethod("tabs.navigate", {
   gated: true,
   checksTargetUrl: true,
+  debugger: "ifPossible",
   params: TabsNavigateParamsSchema,
   handler: tabsNavigate,
 });
@@ -129,23 +131,29 @@ registerMethod("window.resize", {
   params: WindowResizeParamsSchema,
   handler: windowResize,
 });
+// The DOM tools need no CDP, so they work when a frame of another extension blocks the
+// debugger (D-094).
 registerMethod("page.read", {
   gated: true,
+  debugger: "ifPossible",
   params: PageReadParamsSchema,
   handler: pageRead,
 });
 registerMethod("page.find", {
   gated: true,
+  debugger: "ifPossible",
   params: PageFindParamsSchema,
   handler: pageFind,
 });
 registerMethod("page.text", {
   gated: true,
+  debugger: "ifPossible",
   params: PageTextParamsSchema,
   handler: (p) => sendToContent(p.tabId, "page.text", { maxChars: p.maxChars }),
 });
 registerMethod("page.formInput", {
   gated: true,
+  debugger: "ifPossible",
   params: PageFormInputParamsSchema,
   handler: (p) => sendToContent(p.tabId, "page.formInput", { ref: p.ref, value: p.value }),
 });
@@ -166,13 +174,16 @@ registerMethod("input.scrollTo", {
 registerMethod("js.evaluate", { gated: true, params: JsEvaluateParamsSchema, handler: jsEvaluate });
 
 // `capture.screenshot` skips the tab queue and works while a dialog is open (TSD-04 section 6).
+// Screenshots attach the debugger only for the CDP fallback (D-093, D-095).
 registerMethod("capture.screenshot", {
   gated: true,
+  debugger: "none",
   params: CaptureScreenshotParamsSchema,
   handler: captureScreenshot,
 });
 registerMethod("capture.zoom", {
   gated: true,
+  debugger: "none",
   params: CaptureZoomParamsSchema,
   handler: captureZoom,
 });

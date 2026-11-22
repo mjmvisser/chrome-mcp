@@ -133,6 +133,50 @@ test.describe("device scale factor 2", () => {
     expect(zoomed.meta).toMatch(/^imageId=img_\d+ size=200x100$/);
     expect(pngSize(zoomed.data)).toEqual([200, 100]);
   });
+
+  test("IN-21: when captureVisibleTab fails or hangs, the CDP capture gives the same sizes (D-093)", async ({
+    harness,
+  }) => {
+    const tabId = await openMcpTab(harness, "input.html");
+    const page = pageOf(harness, "input.html");
+    await setViewport(harness, tabId, page, 1280, 800);
+
+    // As on another macOS Space: `captureVisibleTab` fails at once.
+    await harness.worker.evaluate(() => {
+      chrome.tabs.captureVisibleTab = () => Promise.reject(new Error("image readback failed"));
+    });
+    const shot = imageOf(
+      await harness.callTool("computer", { tabId, action: "screenshot", format: "png" }),
+    );
+    expect(shot.meta).toMatch(/^imageId=img_\d+ size=1280x800 scale=1$/);
+    expect(pngSize(shot.data)).toEqual([1280, 800]);
+    const zoomed = imageOf(
+      await harness.callTool("computer", {
+        tabId,
+        action: "zoom",
+        region: [100, 50, 200, 100],
+        format: "png",
+      }),
+    );
+    expect(pngSize(zoomed.data)).toEqual([200, 100]);
+    const jpeg = imageOf(await harness.callTool("computer", { tabId, action: "screenshot" }));
+    expect(jpeg.mimeType).toBe("image/jpeg");
+    expect(jpeg.meta).toMatch(/ size=1280x800 /);
+
+    // As on a covered window after the infobar appears: `captureVisibleTab` never answers.
+    await harness.worker.evaluate(() => {
+      chrome.tabs.captureVisibleTab = () => new Promise(() => undefined);
+    });
+    const start = Date.now();
+    const shots = await Promise.all(
+      [0, 1].map(() =>
+        harness.callTool("computer", { tabId, action: "screenshot", format: "png" }),
+      ),
+    );
+    for (const result of shots) expect(pngSize(imageOf(result).data)).toEqual([1280, 800]);
+    // Each capture waits 2000 ms for `captureVisibleTab`, one after the other in the queue.
+    expect(Date.now() - start).toBeGreaterThanOrEqual(4000);
+  });
 });
 
 test("B-056: zoom with a reversed or outside region is INVALID_ARGUMENT (D-080)", async ({
@@ -216,4 +260,25 @@ test("IN-20: tab size divided by the zoom equals innerWidth x innerHeight at 100
     expect(Math.abs(w - iw), `zoom ${zoom}: ${w} vs ${iw}`).toBeLessThanOrEqual(1);
     expect(Math.abs(h - ih), `zoom ${zoom}: ${h} vs ${ih}`).toBeLessThanOrEqual(1);
   }
+});
+
+test("D-095: screenshot and zoom do not attach the debugger", async ({ harness }) => {
+  const created = await harness.callTool("tabs_create_mcp", {
+    url: harness.fixtureUrl("input.html"),
+  });
+  const tabId = Number(/^Created tabId (\d+) /.exec(created.text)?.[1]);
+  expect(tabId, created.text).toBeGreaterThan(0);
+  await expect
+    .poll(() => harness.context.pages().some((p) => p.url() === harness.fixtureUrl("input.html")))
+    .toBe(true);
+  // Wait for the first paint of the new tab.
+  await pageOf(harness, "input.html").evaluate(
+    "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+  );
+  imageOf(await harness.callTool("computer", { tabId, action: "screenshot" }));
+  imageOf(await harness.callTool("computer", { tabId, action: "zoom", region: [0, 0, 100, 50] }));
+  const attached = await harness.worker.evaluate(
+    async () => (await chrome.storage.session.get("attachedTabIds"))["attachedTabIds"] ?? [],
+  );
+  expect(attached).toEqual([]);
 });

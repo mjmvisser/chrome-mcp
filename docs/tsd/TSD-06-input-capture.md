@@ -140,7 +140,7 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 2. If the tab is not active in its window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint. The window is not focused or raised (D-024). For an MCP tab this window is the agent window or a popup (D-030). With "Allow any tab" on, it can be a user window, as for `resize_window`.
 3. If the window is minimized, return `WINDOW_MINIMIZED`.
 4. Wait for the capture throttle (5.3).
-5. `chrome.tabs.captureVisibleTab(windowId, { format, quality })` gives a data URL in device px.
+5. `chrome.tabs.captureVisibleTab(windowId, { format, quality })` gives a data URL in device px. The call has a time limit of 2000 ms (D-093). If it fails or passes the limit, use the CDP fallback below. The extension drops the late result of a call that passed the limit.
 6. Viewport: `chrome.tabs.get(tabId)` gives `width` and `height`, and `chrome.tabs.getZoom(tabId)` gives the page zoom. CSS viewport = tab size ÷ zoom. These calls do not use the renderer, so they work while a dialog blocks the page. IN-20 checks the result against `innerWidth`/`innerHeight`.
 7. Decode the data URL with `atob` into a `Blob` (not `fetch`, which the privacy lint rule bans). `createImageBitmap` from it.
 8. Target size = viewport ÷ `s` (section 1), rounded.
@@ -149,7 +149,21 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 
 The bridge method also accepts `maxEdge` instead of `tier`. The GIF recorder uses `maxEdge: 1280` for smaller frames. Frames are not used for coordinates.
 
-**Covered agent window.** Spike B-038 checked Chrome 158 on macOS 26.4: `captureVisibleTab` gives a current image while other windows cover the agent window completely, and while the window is on another Space (D-053). A minimized window still returns `WINDOW_MINIMIZED` (step 3).
+**CDP fallback (D-093).** macOS paints no frames for an agent window that it does not show:
+
+- On another Space, `captureVisibleTab` fails at once with `image readback failed`.
+- On a covered window, the first captures after the debugging infobar appears get no answer.
+
+The fallback asks the renderer for a new frame:
+
+1. Attach the debugger with `attachIfPossible` (TSD-04 section 7). A `declined` tab stays declined (D-095). Without a session, fail with the error of step 5.
+2. Send `Page.captureScreenshot { format, quality }`. Send `quality` for `jpeg` only. The command has a time limit of 2000 ms. While a dialog blocks the renderer, the command can get no answer.
+3. Decode `data` as in step 7. The image is the viewport in device px, the same as the `captureVisibleTab` image, so steps 6-10 do not change.
+4. If the command fails, fail with the code of the step 5 error. The message gives both errors.
+
+The capture throttle (5.3) applies to `captureVisibleTab` only. The fallback runs in the capture queue, so the time limits keep a hung capture from holding the queue for more than 4000 ms plus the attach. The 2000 ms limit is an estimate: a normal capture takes less than 200 ms in Chromium. A minimized window still returns `WINDOW_MINIMIZED` (step 3).
+
+**New tab.** In Chromium 1255, `captureVisibleTab` fails with `image readback failed` before the first paint of a new tab. A screenshot of a new tab can then attach the debugger through the fallback, and Chrome shows the debugging infobar.
 
 ### 5.2 `capture.zoom`
 
@@ -232,3 +246,4 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works. A busy loop after an `await` with `timeoutMs: 500` returns `TIMEOUT` within 2.5 s. After that busy loop, `navigate` `reload` ends with `load`, and a later `javascript_tool` on the tab works (D-089). | E2E |
 | IN-19 | Agent window minimized: `screenshot` returns `WINDOW_MINIMIZED` | E2E |
 | IN-20 | Viewport from `chrome.tabs.get` ÷ zoom equals `innerWidth` × `innerHeight` (±1 px) at zoom 100% and 125% | E2E |
+| IN-21 | Device scale factor 2, viewport 1280 × 800, `captureVisibleTab` replaced in the service worker: when it fails, `screenshot` (png) is 1280 × 800, `zoom` on 100 × 50 is 200 × 100, and jpeg works; when it never answers, two screenshots give 1280 × 800 and take at least 4000 ms. Unit: the time limit, the late result, the queue release, the no-session case, and the CDP time limit (D-093). | E2E and Unit (fake timers) |

@@ -27,10 +27,18 @@ export interface CallContext {
   waitedMs: number;
 }
 
+/**
+ * Gate step 7 (TSD-04 section 6). `attach`: an attach failure fails the call. `ifPossible`: the
+ * call runs without the debugger when the attach fails (D-082, D-094). `none`: no attach (D-095).
+ */
+export type DebuggerUse = "attach" | "ifPossible" | "none";
+
 interface MethodDef {
   gated: boolean;
   /** The handler checks the target URL, so the gate skips the checks on the current URL (D-047). */
   checksTargetUrl?: boolean | undefined;
+  /** Default `attach`. */
+  debugger?: DebuggerUse | undefined;
   params: ZodType;
   handler: (params: unknown, context: CallContext) => Promise<unknown>;
 }
@@ -50,6 +58,7 @@ export function registerMethod<P>(
   def: {
     gated: boolean;
     checksTargetUrl?: boolean;
+    debugger?: DebuggerUse;
     params: ZodType<P>;
     handler: (params: P, context: CallContext) => Promise<unknown>;
   },
@@ -123,14 +132,14 @@ async function run(
       : gateTab(tabId));
     if (!UNQUEUED.has(method)) await assertNoDialog(tabId);
     // The debugger attaches on the first gated call, so dialogs from any call reach the
-    // extension (D-026). `tabs.navigate` must work on pages that refuse a debugger (D-082).
-    // A discarded tab answers CDP commands only after it loads (D-091): `tabs.navigate` loads
-    // it without the debugger, and other methods reload it first.
-    if (def.checksTargetUrl) {
-      if (!tab.discarded) await attachIfPossible(tabId);
-    } else {
+    // extension (D-026). Some methods must work on pages that refuse a debugger (D-082, D-094),
+    // and screenshots do not attach at all (D-095). A discarded tab answers CDP commands only
+    // after it loads (D-091): `tabs.navigate` loads it without the debugger, and other methods
+    // reload it first.
+    const use = def.debugger ?? "attach";
+    if (use !== "none" && !(def.checksTargetUrl && tab.discarded)) {
       if (tab.discarded) await reloadDiscarded(tabId, deadline);
-      await attach(tabId);
+      await (use === "ifPossible" ? attachIfPossible(tabId) : attach(tabId));
     }
   }
   return def.handler(params, { waitedMs });

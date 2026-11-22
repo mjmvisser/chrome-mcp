@@ -1,15 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CAPTURE_INTERVAL_MS,
+  CAPTURE_TIME_LIMIT_MS,
   captureScreenshot,
   captureZoom,
   dataUrlToBlob,
   enqueueCapture,
   resetCaptureQueueForTests,
 } from "../src/capture.js";
+import { attachIfPossible, send } from "../src/debugger.js";
+
+vi.mock("../src/debugger.js", () => ({
+  attachIfPossible: vi.fn(() => Promise.resolve(true)),
+  send: vi.fn(() => Promise.resolve({ data: "QUJD" })),
+}));
 
 beforeEach(() => {
   resetCaptureQueueForTests();
+  vi.mocked(attachIfPossible).mockReset().mockResolvedValue(true);
+  vi.mocked(send).mockReset().mockResolvedValue({ data: "QUJD" });
 });
 
 afterEach(() => {
@@ -200,5 +209,108 @@ describe("capture.zoom (TSD-06 section 5.2)", () => {
     await expect(
       captureZoom({ tabId: 7, region: [0, 0, 1281, 10], format: "jpeg", quality: 80 }),
     ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+});
+
+describe("D-093: time limit and CDP fallback", () => {
+  const shot = { tabId: 7, format: "jpeg", quality: 80, tier: "standard" } as const;
+
+  it("captureVisibleTab fails: captures with CDP Page.captureScreenshot and the same scaling", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    vi.mocked(chrome.tabs.captureVisibleTab).mockRejectedValue(new Error("image readback failed"));
+    const result = await captureScreenshot(shot);
+    expect(attachIfPossible).toHaveBeenCalledWith(7);
+    expect(send).toHaveBeenCalledWith(7, "Page.captureScreenshot", { format: "jpeg", quality: 80 });
+    expect(vi.mocked(createImageBitmap).mock.calls[0]?.[0]).toMatchObject({ type: "image/jpeg" });
+    expect(fake.draws[0]).toEqual([0, 0, 2560, 1600, 0, 0, 1280, 800]);
+    expect(result).toMatchObject({ width: 1280, height: 800, scale: 1, mimeType: "image/jpeg" });
+  });
+
+  it("png: the CDP capture gets no quality", async () => {
+    stubChrome(makeFake());
+    vi.mocked(chrome.tabs.captureVisibleTab).mockRejectedValue(new Error("image readback failed"));
+    await captureScreenshot({ ...shot, format: "png" });
+    expect(send).toHaveBeenCalledWith(7, "Page.captureScreenshot", { format: "png" });
+    expect(vi.mocked(createImageBitmap).mock.calls[0]?.[0]).toMatchObject({ type: "image/png" });
+  });
+
+  it("zoom crops the CDP image as it crops the captureVisibleTab image", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    vi.mocked(chrome.tabs.captureVisibleTab).mockRejectedValue(new Error("image readback failed"));
+    const result = await captureZoom({
+      tabId: 7,
+      region: [100, 50, 200, 100],
+      format: "jpeg",
+      quality: 80,
+    });
+    expect(fake.draws[0]).toEqual([200, 100, 200, 100, 0, 0, 200, 100]);
+    expect(result).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it("a hung captureVisibleTab ends after 2000 ms, releases the queue, and its late result is dropped", async () => {
+    vi.useFakeTimers({ now: 0 });
+    stubChrome(makeFake());
+    let lateResult: (url: string) => void = () => undefined;
+    vi.mocked(chrome.tabs.captureVisibleTab).mockImplementationOnce(
+      () => new Promise<string>((resolve) => (lateResult = resolve)),
+    );
+    let done = false;
+    const first = captureScreenshot(shot).finally(() => (done = true));
+    const second = captureScreenshot(shot);
+    await vi.advanceTimersByTimeAsync(CAPTURE_TIME_LIMIT_MS - 1);
+    expect(done).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(first).resolves.toMatchObject({ width: 1280, height: 800 });
+    expect(send).toHaveBeenCalledTimes(1);
+    // The second capture runs in the queue after the first, with captureVisibleTab.
+    await vi.advanceTimersByTimeAsync(CAPTURE_INTERVAL_MS);
+    await expect(second).resolves.toMatchObject({ width: 1280, height: 800 });
+    expect(chrome.tabs.captureVisibleTab).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
+    lateResult("data:image/jpeg;base64,QUJD");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(createImageBitmap).toHaveBeenCalledTimes(2);
+  });
+
+  it("D-095: no debugger session (declined tab or attach failure) gives the captureVisibleTab error", async () => {
+    stubChrome(makeFake());
+    vi.mocked(chrome.tabs.captureVisibleTab).mockRejectedValue(new Error("image readback failed"));
+    vi.mocked(attachIfPossible).mockResolvedValue(false);
+    await expect(captureScreenshot(shot)).rejects.toThrow(/^image readback failed$/);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a hung CDP capture also ends after 2000 ms, with the code of the first error", async () => {
+    vi.useFakeTimers({ now: 0 });
+    stubChrome(makeFake());
+    vi.mocked(chrome.tabs.captureVisibleTab).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(send).mockImplementation(() => new Promise(() => undefined));
+    const result = captureScreenshot(shot);
+    const failed = expect(result).rejects.toMatchObject({
+      code: "TIMEOUT",
+      message:
+        "captureVisibleTab did not answer within 2000 ms. The CDP capture failed too: Page.captureScreenshot did not answer within 2000 ms.",
+    });
+    await vi.advanceTimersByTimeAsync(2 * CAPTURE_TIME_LIMIT_MS);
+    await failed;
+    // The queue is free again.
+    vi.mocked(chrome.tabs.captureVisibleTab).mockImplementation(() =>
+      Promise.resolve("data:image/jpeg;base64,QUJD"),
+    );
+    const next = captureScreenshot(shot);
+    await vi.advanceTimersByTimeAsync(CAPTURE_INTERVAL_MS);
+    await expect(next).resolves.toMatchObject({ width: 1280 });
+  });
+
+  it("a failed CDP capture keeps the message of both errors", async () => {
+    stubChrome(makeFake());
+    vi.mocked(chrome.tabs.captureVisibleTab).mockRejectedValue(new Error("image readback failed"));
+    vi.mocked(send).mockRejectedValue(new Error("Detached while handling command."));
+    await expect(captureScreenshot(shot)).rejects.toThrow(
+      "image readback failed The CDP capture failed too: Detached while handling command.",
+    );
   });
 });

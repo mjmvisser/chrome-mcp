@@ -27,22 +27,23 @@ async function serviceWorkerOf(context: BrowserContext): Promise<Worker> {
   return listed ?? event;
 }
 
-/** Launch Chromium with an unpacked extension and return its service worker. */
+/**
+ * Launch Chromium with an unpacked extension and return its service worker. Each of
+ * `otherExtensionDirs` is loaded too. It must have no service worker.
+ */
 export async function launchExtension(
   extensionDir: string,
   prefix: string,
   extraArgs: string[] = [],
+  otherExtensionDirs: string[] = [],
 ): Promise<LaunchedExtension> {
+  const dirs = [extensionDir, ...otherExtensionDirs].join(",");
   const userDataDir = await mkdtemp(join(tmpdir(), `${prefix}-`));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
     // No viewport emulation: pages use the real window size, as in Chrome.
     viewport: null,
-    args: [
-      `--disable-extensions-except=${extensionDir}`,
-      `--load-extension=${extensionDir}`,
-      ...extraArgs,
-    ],
+    args: [`--disable-extensions-except=${dirs}`, `--load-extension=${dirs}`, ...extraArgs],
   });
   const close = async (): Promise<void> => {
     await context.close();

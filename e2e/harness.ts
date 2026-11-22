@@ -64,6 +64,8 @@ export interface HarnessOptions {
   extensionDir: string;
   /** Extra Chromium command line flags, for example `--force-device-scale-factor=2`. */
   browserArgs: string[];
+  /** More unpacked extensions to load, without a service worker. */
+  otherExtensionDirs: string[];
 }
 
 async function freePort(): Promise<number> {
@@ -161,6 +163,7 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
       options.extensionDir ?? builtExtensionDir,
       "lcm-e2e-profile",
       [`--host-resolver-rules=${hostResolverRules}`, ...(options.browserArgs ?? [])],
+      options.otherExtensionDirs,
     );
     cleanups.push(() => launched.close());
     const { worker, context } = launched;

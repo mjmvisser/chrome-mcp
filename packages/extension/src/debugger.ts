@@ -90,7 +90,17 @@ export function restoreAttached(): Promise<void> {
   return restored;
 }
 
-function attachError(message: string): GateError {
+/** Chrome refuses a debugger on a page that holds a frame of another extension (D-094). */
+const OTHER_EXTENSION_FRAME = /cannot access a chrome-extension:\/\/ url of different extension/i;
+
+function attachError(message: string, options?: ErrorOptions): GateError {
+  if (OTHER_EXTENSION_FRAME.test(message)) {
+    return new GateError(
+      "DEBUGGER_BLOCKED",
+      `Chrome refuses the debugger, because another extension has a frame in the page: ${message}`,
+      options,
+    );
+  }
   if (/cannot access/i.test(message)) {
     return new GateError("RESTRICTED_URL", `The debugger cannot attach: ${message}`);
   }
@@ -133,7 +143,12 @@ async function attachNow(tabId: number): Promise<void> {
     await enableDomains(tabId);
   } catch (err) {
     await chrome.debugger.detach({ tabId }).catch(() => undefined);
-    throw new GateError("DEBUGGER_ATTACH_FAILED", `The debugger cannot attach: ${messageOf(err)}`);
+    const message = messageOf(err);
+    // The frame of another extension can load between the attach and these commands (D-094).
+    if (OTHER_EXTENSION_FRAME.test(message)) throw attachError(message, { cause: err });
+    throw new GateError("DEBUGGER_ATTACH_FAILED", `The debugger cannot attach: ${message}`, {
+      cause: err,
+    });
   }
   attached.add(tabId);
   await persist();
@@ -163,17 +178,37 @@ export async function attach(tabId: number): Promise<void> {
 }
 
 /**
- * Gate step 7 for `tabs.navigate` (D-082). An attach failure does not fail the call, so the
- * agent can leave a page that refuses a debugger. A declined tab stays declined.
+ * Gate step 7 for `tabs.navigate` and the DOM tools (D-082, D-094), and the attach of the CDP
+ * capture fallback (D-095). An attach failure does not fail the call, so the agent can leave
+ * a page that refuses a debugger. A declined tab stays declined. Gives true if the tab has a
+ * session after the call.
  */
-export async function attachIfPossible(tabId: number): Promise<void> {
+export async function attachIfPossible(tabId: number): Promise<boolean> {
   await restoreAttached();
-  if (declined.has(tabId)) return;
-  await attach(tabId).catch(() => undefined);
+  if (declined.has(tabId)) return false;
+  return attach(tabId).then(
+    () => true,
+    () => false,
+  );
 }
 
 export function isAttached(tabId: number): boolean {
   return attached.has(tabId);
+}
+
+/** Chrome can also refuse a command when a frame of another extension loads (D-094). */
+async function sendCommand<T>(
+  tabId: number,
+  method: string,
+  params: Record<string, unknown> | undefined,
+): Promise<T> {
+  try {
+    return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
+  } catch (err) {
+    const message = messageOf(err);
+    if (OTHER_EXTENSION_FRAME.test(message)) throw attachError(message, { cause: err });
+    throw err;
+  }
 }
 
 /**
@@ -188,12 +223,12 @@ export async function send<T = unknown>(
 ): Promise<T> {
   await attach(tabId);
   try {
-    return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
+    return await sendCommand<T>(tabId, method, params);
   } catch (err) {
     if (!isNotAttached(err)) throw err;
     drop(tabId);
     await attach(tabId);
-    return (await chrome.debugger.sendCommand({ tabId }, method, params)) as T;
+    return await sendCommand<T>(tabId, method, params);
   }
 }
 

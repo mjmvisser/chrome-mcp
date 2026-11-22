@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "e2e frame extension",
+  "version": "0.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAl8pTDng91VyX7svPoSd0grMXnaeKPFwx4W3B9I/0m5j+VWA5AIopbY9BXLx/GhgcaKdiT8F7/PavcgP5O3jLUB5nGJ0GT2z5HHQF3SpknuTSpDUwlpW2tP6PEwrbD55/XXRxUACMzEL0wjuLNUkRo8R4nTS2R9fQXmhurrxadYzJofxK1dh/Vf5YuFB7myEG9dijFuNCQu4Qw8zMyBU7NBVRcoze8QqgfTNtzXQHDpTJ92o3GOhG8cuPjPcutV+mEctrNkYSlrqMWKaVbVLOCOeRGrnem8t3ibB0CqKWJ2+9fQjp3oUeTMdL1WhaF3YEcokouRvMVoz/UdrvGq24MQIDAQAB",
+  "web_accessible_resources": [
+    {
+      "resources": ["frame.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

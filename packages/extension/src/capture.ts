@@ -6,6 +6,7 @@ import {
   type CaptureZoomParams,
   type CaptureZoomResult,
 } from "@local-chrome-mcp/shared";
+import { attachIfPossible, send } from "./debugger.js";
 import { GateError } from "./permissions.js";
 import { storedTier } from "./pageRead.js";
 
@@ -13,6 +14,8 @@ import { storedTier } from "./pageRead.js";
 export const CAPTURE_INTERVAL_MS = 550;
 /** Wait for paint after the tab becomes active (TSD-06 section 5.1, step 2). */
 export const PAINT_WAIT_MS = 100;
+/** The time limit of one `captureVisibleTab` call and of one CDP capture (D-093). An estimate. */
+export const CAPTURE_TIME_LIMIT_MS = 2000;
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -45,6 +48,58 @@ export function resetCaptureQueueForTests(): void {
   queueTail = Promise.resolve();
 }
 
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Settle with `promise`, or fail with `TIMEOUT` after 2000 ms. A hung capture then does not hold
+ * the global queue. Its late result is dropped (D-093).
+ */
+function withTimeLimit<T>(promise: Promise<T>, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new GateError("TIMEOUT", `${what} did not answer within ${CAPTURE_TIME_LIMIT_MS} ms.`),
+      );
+    }, CAPTURE_TIME_LIMIT_MS);
+  });
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The fallback after `captureVisibleTab` failed with `original` (D-093): CDP
+ * `Page.captureScreenshot` gives the viewport in device px, as `captureVisibleTab` does. It
+ * attaches only if possible, and a declined tab stays declined (D-095). Without a debugger
+ * session, or when the CDP capture fails too, the call fails with the code of `original`.
+ */
+async function captureWithCdp(
+  tabId: number,
+  format: "jpeg" | "png",
+  quality: number,
+  original: unknown,
+): Promise<string> {
+  if (!(await attachIfPossible(tabId))) throw original;
+  try {
+    const { data } = await withTimeLimit(
+      send<{ data: string }>(
+        tabId,
+        "Page.captureScreenshot",
+        format === "jpeg" ? { format, quality } : { format },
+      ),
+      "Page.captureScreenshot",
+    );
+    return `data:image/${format};base64,${data}`;
+  } catch (err) {
+    const message = `${messageOf(original)} The CDP capture failed too: ${messageOf(err)}`;
+    if (original instanceof GateError) {
+      throw new GateError(original.code, message, { cause: err });
+    }
+    throw new Error(message, { cause: err });
+  }
+}
+
 interface Captured {
   bitmap: ImageBitmap;
   /** The CSS viewport. */
@@ -69,8 +124,17 @@ function captureTab(tabId: number, format: "jpeg" | "png", quality: number): Pro
         `The window ${tab.windowId} of tab ${tabId} is minimized, so it cannot be captured.`,
       );
     }
+    // The throttle is for `captureVisibleTab` only. Chrome does not limit the CDP capture.
     await throttle();
-    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format, quality });
+    let dataUrl: string;
+    try {
+      dataUrl = await withTimeLimit(
+        chrome.tabs.captureVisibleTab(tab.windowId, { format, quality }),
+        "captureVisibleTab",
+      );
+    } catch (err) {
+      dataUrl = await captureWithCdp(tabId, format, quality, err);
+    }
     // The tab size and the zoom come from the browser, not the renderer, so they work while a
     // dialog blocks the page (step 6).
     tab = await chrome.tabs.get(tabId);

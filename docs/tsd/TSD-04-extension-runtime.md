@@ -133,11 +133,12 @@ Order of checks for each gated method:
 4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), in both modes, also after the user approves the host (D-050).
 5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
-7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger.
+7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger. `page.read`, `page.find`, `page.text`, and `page.formInput` attach in the same way, because they need no CDP (D-094). The other methods fail with the attach error. `capture.screenshot` and `capture.zoom` do not attach, and they leave a `declined` tab declined (D-095). They attach only for the CDP fallback of TSD-06 section 5.1, and only if possible.
 
 Discarded tab (D-091): if `chrome.tabs.get` in step 1 gives `discarded: true`, step 7 changes:
 
 - For `tabs.navigate`, the extension does not attach. The navigation of the call loads the tab.
+- For `capture.screenshot` and `capture.zoom`, the extension does not attach or reload. The capture activates the tab, and Chrome loads it.
 - For other methods, the extension calls `chrome.tabs.reload` before the attach. It waits for the main-frame `webNavigation.onCompleted` or `onErrorOccurred` of the tab (not `net::ERR_ABORTED`). The wait ends at the deadline of the call (D-051), with `TIMEOUT`.
 - Chrome gives the tab a new id when it discards it, and fires `chrome.tabs.onReplaced` and `chrome.debugger.onDetach` (`target_closed`) for the old id. The new tab stays in the MCP group, so step 2 passes, and `onReplaced` adds it to `popupTabIds` when the old id was there (section 5.2). The `target_closed` detach drops the old id from `attachedTabIds` (section 7). Verified in Chromium 1255, also for the active tab. The reload keeps the new id.
 
@@ -189,7 +190,7 @@ In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session r
 
 ```ts
 attach(tabId): Promise<void>               // idempotent; shares one in-flight promise per tab
-attachIfPossible(tabId): Promise<void>     // gate step 7 for tabs.navigate (D-082); never rejects
+attachIfPossible(tabId): Promise<boolean>  // gate step 7 for tabs.navigate and the DOM tools (D-082, D-094); never rejects; true if the tab has a session
 send<T>(tabId, method, params?): Promise<T> // attaches first if needed
 on(method, handler: (tabId, params) => void): () => void      // returns the unsubscribe function
 onDetached(handler: (tabId, reason) => void): () => void      // Chrome detach and detach(tabId)
@@ -213,7 +214,11 @@ detach(tabId), detachAll(): Promise<void>
 - `detachAll()` runs after 60 s with no bridge connection. The connection state listener starts the timer when the state leaves `connected` and stops it on `connected`.
 - Infobar wait (D-086): Chrome shows the debugging infobar when the first debugger session of the extension starts. The infobar appears some time after the attach and makes the viewport approximately 55 CSS px shorter. If no other tab has a session, `attach` reads the tab height from `chrome.tabs.get` before the attach. After the attach, it reads the height every 50 ms until the height changes, for at most 1000 ms. An adopted session does not wait.
 - On a discarded tab, `chrome.debugger.attach` works, but no CDP command gets an answer until the tab loads. Then the commands that wait complete. Verified in Chromium 1255. Thus the gate loads a discarded tab before the attach (section 6, D-091).
-- Attach failures map to `DEBUGGER_ATTACH_FAILED` (another client, or a page type that refuses) or `RESTRICTED_URL` (the Chrome error text starts with "Cannot access").
+- Attach failures map to these codes:
+  - `DEBUGGER_BLOCKED`: the Chrome error text is "Cannot access a chrome-extension:// URL of different extension". Chrome refuses a debugger on a page that holds a frame of another extension (D-094). The same refusal of an enable command after the attach, or of a command in `send`, also gives `DEBUGGER_BLOCKED`. The frame can load after the attach.
+  - `RESTRICTED_URL`: another Chrome error text that starts with "Cannot access".
+  - `DEBUGGER_ATTACH_FAILED`: all other failures, for example another client or a page type that refuses.
+- When a frame of another extension loads in a tab that has a session, Chromium ends the session. `attachedTabIds` loses the tab, and the next attach fails with `DEBUGGER_BLOCKED`. Verified in Chromium 1255 (EX-27). On Chrome 158 on macOS, the session ended during a CDP command, with the error `Detached while handling command` (D-094).
 
 ## 8. Dialogs and file chooser (D-026)
 
@@ -225,6 +230,7 @@ detach(tabId), detachAll(): Promise<void>
 
 - A pending request is a gated call in the tab queue, also one that did not start. A call that did not start when the dialog opened does not run (D-083). The queue does not wait for an abandoned call.
 - `dialog.handle` and `capture.screenshot` are not resolved by these events.
+- `capture.screenshot` uses `captureVisibleTab`, which works while a dialog is open. The CDP fallback (TSD-06 section 5.1) can get no answer while a dialog blocks the renderer, so its 2000 ms time limit ends it.
 - A dialog that is open before a call arrives does not resolve the call. Gate step 6 fails it with `DIALOG_OPEN`.
 - `dialogs` is also in memory. The worker reads `storage.session` once after a start, so gate step 6 holds after a worker restart.
 - At the end of a debugger session, `dialogs[tabId]` is deleted, because no `javascriptDialogClosed` can arrive.
@@ -322,6 +328,9 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-23 | Infobar wait: the first attach continues when the tab height changes, or after 1000 ms; an attach while another tab has a session, or an adopted session, does not wait | Unit (fake timers) |
 | EX-24 | Discarded MCP tab, inactive and active: `javascript_tool` works after the gate reload; `navigate` `reload` ends with `load` | E2E |
 | EX-25 | Gate on a discarded tab: reload, then attach after the main-frame load or load error of that tab; `TIMEOUT` at the call deadline; `tabs.navigate` neither reloads nor attaches | Unit (mocked events, fake timers) |
+| EX-26 | A fixture page with a frame of a second extension: `read_page`, `find`, `get_page_text`, `form_input`, and `screenshot` work; `left_click` and `javascript_tool` return `DEBUGGER_BLOCKED`. Unit: the Chrome error text maps to `DEBUGGER_BLOCKED` for the attach, an enable command, and a command in `send`; other "Cannot access" texts map to `RESTRICTED_URL`. | E2E and Unit (mocked `chrome.debugger`) |
+| EX-27 | The frame of a second extension loads after the attach: the session ends; `key` returns `DEBUGGER_BLOCKED`, and `read_page` works | E2E |
+| EX-28 | Gate step 7: the DOM tools run when `attachIfPossible` fails; `capture.screenshot` and `capture.zoom` do not attach and do not reload a discarded tab. E2E: a screenshot and a zoom on a painted new tab leave `attachedTabIds` empty (D-095). | Unit (mocked debugger) and E2E |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
 | NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |

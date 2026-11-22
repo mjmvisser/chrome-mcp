@@ -152,7 +152,7 @@ export const toolDefinitions = {
       "Evaluate JavaScript in the page main world. Top-level await works. The value of the last expression is the result. " +
       "Serializable results are returned as JSON. DOM nodes and functions return their description string. " +
       "An exception returns an error result with the exception text and the stack. Output is capped at 20000 characters. " +
-      `${DIALOG} Errors: TIMEOUT, DEBUGGER_ATTACH_FAILED, ${TAB_ERRORS}.`,
+      `${DIALOG} Errors: TIMEOUT, DEBUGGER_ATTACH_FAILED, DEBUGGER_BLOCKED (another extension has a frame in the page), ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({
       tabId,
@@ -175,7 +175,7 @@ export const toolDefinitions = {
       "tabId is required for every action except wait. " +
       `${DIALOG} ` +
       "screenshot works while a dialog is open. handle_dialog fails with INVALID_ARGUMENT if no dialog is open. " +
-      `Errors: INVALID_ARGUMENT (missing field for the action), REF_NOT_FOUND, ELEMENT_NOT_VISIBLE, WINDOW_MINIMIZED, ${TAB_ERRORS}.`,
+      `Errors: INVALID_ARGUMENT (missing field for the action), REF_NOT_FOUND, ELEMENT_NOT_VISIBLE, WINDOW_MINIMIZED, DEBUGGER_BLOCKED (another extension has a frame in the page; screenshot still works), ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({
       tabId: tabId.optional(),

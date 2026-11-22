@@ -17,6 +17,7 @@ export const ERROR_CODES = [
   "ELEMENT_NOT_VISIBLE",
   "DEBUGGER_DETACHED",
   "DEBUGGER_ATTACH_FAILED",
+  "DEBUGGER_BLOCKED",
   "FILE_ACCESS_REQUIRED",
   "TIMEOUT",
   "INVALID_ARGUMENT",
@@ -43,6 +44,8 @@ export const defaultHint: Record<ErrorCode, string> = {
   ELEMENT_NOT_VISIBLE: "Scroll, or wait for it to appear.",
   DEBUGGER_DETACHED: "Ask the user before retrying.",
   DEBUGGER_ATTACH_FAILED: "Close DevTools on that tab, or use another page.",
+  DEBUGGER_BLOCKED:
+    "Another extension, for example a password manager, has a frame in the page. Ask the user to turn off the inline menu of that extension for this site. read_page, find, get_page_text, form_input, and computer screenshot still work.",
   FILE_ACCESS_REQUIRED:
     'Ask the user to turn on "Allow access to file URLs" for the extension, or use `imageId`/`base64`.',
   TIMEOUT: "Retry, or use a longer `timeout`.",
