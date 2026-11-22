@@ -136,6 +136,51 @@ async function startFixtureServer(): Promise<{ server: Server; port: number }> {
   return { server, port: typeof address === "object" && address ? address.port : 0 };
 }
 
+/** `process.env` without the `LOCAL_CHROME_MCP_*` variables of the developer. */
+export function envWithoutServerSettings(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
+  }
+  return env;
+}
+
+export interface McpServer {
+  callTool(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
+  /** Close the MCP client. The server sees the end of stdin and exits. */
+  close(): Promise<void>;
+}
+
+/** Start the server with `env` in `cwd` and connect an MCP client to it over stdio. */
+export async function startServer(
+  env: Record<string, string>,
+  cwd: string,
+  clientName = "e2e-harness",
+): Promise<McpServer> {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [serverFile],
+    env,
+    cwd,
+    stderr: "ignore",
+  });
+  const client = new Client({ name: clientName, version: "0.0.0" });
+  try {
+    await client.connect(transport);
+  } catch (err) {
+    await client.close().catch(() => undefined);
+    throw err;
+  }
+  return {
+    callTool: async (name, args = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      const content = result.content as { text?: string }[];
+      return { isError: result.isError === true, text: content[0]?.text ?? "", content };
+    },
+    close: () => client.close(),
+  };
+}
+
 /** Start the server, the fixture site and Chromium. Wait until the bridge is connected. */
 export async function startHarness(options: Partial<HarnessOptions> = {}): Promise<{
   harness: Harness;
@@ -156,25 +201,16 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
       return closed;
     });
 
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined && !key.startsWith("LOCAL_CHROME_MCP_")) env[key] = value;
-    }
-    const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [serverFile],
-      env: {
-        ...env,
+    const server = await startServer(
+      {
+        ...envWithoutServerSettings(),
         ...options.serverEnv,
         LOCAL_CHROME_MCP_DATA_DIR: dataDir,
         LOCAL_CHROME_MCP_PORT: String(bridgePort),
       },
-      cwd: dataDir,
-      stderr: "ignore",
-    });
-    const client = new Client({ name: "e2e-harness", version: "0.0.0" });
-    cleanups.push(() => client.close());
-    await client.connect(transport);
+      dataDir,
+    );
+    cleanups.push(() => server.close());
     const token = (await readFile(join(dataDir, "token"), "utf8")).trim();
 
     const launched = await launchExtension(
@@ -215,12 +251,8 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
       fixturePort: fixture.port,
       fixtureUrl: (path, host = "localhost") =>
         `http://${host}:${fixture.port}/${path.replace(/^\//, "")}`,
-      callTool: async (name, args = {}) => {
-        const result = await client.callTool({ name, arguments: args });
-        const content = result.content as { text?: string }[];
-        return { isError: result.isError === true, text: content[0]?.text ?? "", content };
-      },
-      stopServer: () => client.close(),
+      callTool: server.callTool,
+      stopServer: server.close,
     };
     return { harness, stop };
   } catch (err) {

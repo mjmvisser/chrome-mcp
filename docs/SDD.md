@@ -271,7 +271,7 @@ Root scripts: `build`, `typecheck`, `lint`, `test`, `test:e2e`, `bench`, `dev:ex
 | Unit | Vitest | `shared` schemas, key parser, allowlist matcher and rule compiler, image scale function, template interpolation, ref registry and tree builder (happy-dom), dialog and detach handlers with a mocked `chrome` API, GIF encoder. |
 | Integration | Vitest + `ws` | Bridge auth, request correlation, timeouts, takeover between two server processes, fake extension client. |
 | End-to-end | Playwright + Chromium in the container | Load the built extension in Playwright's full Chromium with `launchPersistentContext`. An MCP client spawns the server over stdio. Each tool and each `computer` action runs against a local fixture site (matrix in PLAN section 6). |
-| Benchmark | Node script | NFR-3 latency numbers (B-064). |
+| Benchmark | Node script `e2e/bench.ts` with the E2E harness (D-104) | NFR-3 latency numbers (B-064). Playwright Chromium in the container, or the real Chrome with `--real`. |
 | Manual | Checklist | Real Chrome on macOS through the VS Code forward: badge, Retina scaling, `cmd` keys, infobar, session switch, covered agent window. |
 
 Playwright needs Chromium and system libraries in the image. The Dockerfile installs them, so a rebuild keeps them (PLAN M0).

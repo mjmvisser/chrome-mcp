@@ -110,6 +110,7 @@ Rules:
 | D-101 | 2026-11-22 | Console times are UTC | Accepted |
 | D-102 | 2026-11-22 | Console and network output show the page URL when it changes | Accepted |
 | D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Proposed |
+| D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Proposed |
 
 ---
 
@@ -809,3 +810,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** A body that `maxBodyBytes` cuts in `read_network_requests` ends with `[truncated: <n> more bytes; use a larger maxBodyBytes]`. TSD-02 section 1 adds `bytes` to the units of the one marker format (B-061).
 - **Alternatives:** A second marker format for bodies; the unit `characters`, which gives a wrong count for text that is not ASCII.
 - **Reason:** `maxBodyBytes` counts UTF-8 bytes (TSD-07 section 3.3), so the marker must count the same unit. One marker format for all tools stays.
+
+## D-104: The benchmark is a TypeScript file in `e2e/` that Node runs directly
+
+- **Decision:** The benchmark (B-064) is `e2e/bench.ts`. It uses the E2E harness to start Playwright Chromium, the extension, and the servers. The root script `bench` runs it with `node --import ./e2e/ts-loader.mjs e2e/bench.ts`. Node 22 removes the TypeScript types. `e2e/ts-loader.mjs` maps the `./name.js` imports to `./name.ts`. The `mcp-server` workspace has no `bench` script.
+- **Alternatives:** A script in `packages/mcp-server`, which cannot use the harness without a copy of it; an esbuild bundle, which breaks the harness paths that come from `import.meta.url`; a `tsx` dependency; a Playwright test file, which cannot take the `--real` argument.
+- **Reason:** One harness for the E2E tests and the benchmark. No new dependency. The `e2e/` TypeScript project typechecks the file.

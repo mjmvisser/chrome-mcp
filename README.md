@@ -145,8 +145,13 @@ The threat model is in [docs/SDD.md](docs/SDD.md) section 6.
 | `npm run lint` | Run ESLint and Prettier check. |
 | `npm test` | Run unit and integration tests (Vitest). |
 | `npm run test:e2e` | Run E2E tests (Playwright with Chromium, headless, in the container). |
+| `npm run bench` | Measure the NFR-3 latencies with Playwright Chromium and print a table. Run `npm run build` first. |
 | `npm run dev:extension` | Rebuild the extension on change. |
 | `npm run token` | Print the token, and create the file if needed. |
+
+Warning: `npm run bench -- --real` takes over the browser from the Claude Code session. The session gets the browser back on its next browser tool call.
+
+`npm run bench -- --real` measures with your Chrome on port 18765. It starts 2 servers of its own. The benchmark uses the active tab in the MCP group, and opens the agent window if necessary. Show a page in that tab that the allowlist permits, for example `about:blank`. Keep the agent window visible: on another Space, captures use the slower debugger fallback (D-093).
 
 Repository layout:
 
