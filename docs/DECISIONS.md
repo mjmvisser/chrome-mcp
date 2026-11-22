@@ -116,6 +116,11 @@ Rules:
 | D-107 | 2026-11-22 | A connection attempt has a 10 s deadline, and each worker start checks the keep-alive alarm | Accepted |
 | D-108 | 2026-11-22 | Iframe document requests count until their response | Accepted |
 | D-109 | 2026-11-22 | The connection failure count resets only on a verified `hello` | Accepted |
+| D-110 | 2026-11-22 | `upload_image` infers a missing `mimeType` | Accepted |
+| D-111 | 2026-11-22 | `gif_creator` filenames are strict basenames that end in `.gif` | Accepted |
+| D-112 | 2026-11-22 | `gif_creator` export replaces an existing file | Accepted |
+| D-113 | 2026-11-22 | `gif_creator` export during a recording keeps the recording | Accepted |
+| D-114 | 2026-11-22 | `gif_creator` export does not upscale frames | Accepted |
 
 ---
 
@@ -853,3 +858,33 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The extension resets the count of failed connection attempts only when it verifies the `hello` result, not when the socket opens. Thus 3 attempts that end at the D-107 deadline after the socket opened also show the popup hint "Cannot connect" (TSD-01 section 7). This extends D-107 (B-112).
 - **Alternatives:** Keep the reset at `open`, and state that the 3-failure rule counts only attempts that fail before `open`.
 - **Reason:** The product owner chose it on 2026-11-22, after the review of B-112. A server or a port forward that accepts the upgrade but never answers `hello` made the extension fail every 10 s with no hint, so the user could not see why the badge stayed `OFF`.
+
+## D-110: `upload_image` infers a missing `mimeType`
+
+- **Decision:** With `base64`, `mimeType` is optional. If it is missing, the server takes the type from the extension of `filename`. Without a `filename`, it detects PNG, JPEG, GIF, or WebP from the first bytes of the decoded data. If both fail, the call fails with `INVALID_ARGUMENT` and asks for `mimeType` (B-070).
+- **Alternatives:** `mimeType` is required with `base64`; a missing `mimeType` gives a file with an empty type and the name `upload.bin`.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M7. Agents usually upload images, so most calls need no `mimeType`. The default filename `upload.<ext>` (TSD-02 section 3.9) needs a known type.
+
+## D-111: `gif_creator` filenames are strict basenames that end in `.gif`
+
+- **Decision:** The `filename` of `gif_creator` `export` has 1-100 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`. It does not start with `.`, and it ends in `.gif` (any case). Any other value fails with `INVALID_ARGUMENT` (B-071).
+- **Alternatives:** Keep only the last path segment of any string and add `.gif` if it is missing; allow relative subfolders and reject a path that leaves `recordings/`.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M7. A name without path separators cannot leave `<data dir>/recordings/`. The file has the name that the agent asked for, or the call fails.
+
+## D-112: `gif_creator` export replaces an existing file
+
+- **Decision:** If `<data dir>/recordings/<filename>` exists, `export` replaces it, and the output says that it replaced an existing file (B-071).
+- **Alternatives:** Fail with `INVALID_ARGUMENT` and name the existing file.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M7. An agent that exports again after more actions gets the new GIF under the same name. The default name has a timestamp, so it rarely matches an existing file.
+
+## D-113: `gif_creator` export during a recording keeps the recording
+
+- **Decision:** `export` while a recording runs writes the frames captured so far. The recording continues, and a later `export` also includes the later frames (B-071).
+- **Alternatives:** Fail with `INVALID_ARGUMENT` until `stop_recording`; stop the recording, then export.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M7. The agent can save an intermediate GIF without a restart of the recording, which would clear the frames (TSD-02 section 3.14).
+
+## D-114: `gif_creator` export does not upscale frames
+
+- **Decision:** The export width is the smaller of `width` and the width of the recorded frames. The output gives the real size (B-071).
+- **Alternatives:** Resize each frame to exactly `width`, also above the frame size.
+- **Reason:** The product owner chose it on 2026-11-22, at the start of M7. An upscaled frame has no more detail, and it makes the file larger. GF-1 requires a file under 5 MiB.
