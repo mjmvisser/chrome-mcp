@@ -81,8 +81,9 @@ async function freePort(): Promise<number> {
 export const API_DATA_BODY = '{"items":[1,2,3],"ok":true}';
 
 /**
- * Serve `siteDir`, `vendorFiles`, a `/redirect?to=<url>` route that answers 302, and an
- * `/api/data` route that answers `API_DATA_BODY` for each method.
+ * Serve `siteDir`, `vendorFiles`, a `/redirect?to=<url>` route that answers 302, an
+ * `/api/data` route that answers `API_DATA_BODY` for each method, and an `/api/slow?ms=<n>`
+ * route that answers `API_DATA_BODY` after `n` ms (OB-10).
  */
 async function startFixtureServer(): Promise<{ server: Server; port: number }> {
   const server = createHttpServer((req, res) => {
@@ -95,6 +96,13 @@ async function startFixtureServer(): Promise<{ server: Server; port: number }> {
           return;
         }
         res.writeHead(302, { location: to }).end();
+        return;
+      }
+      if (url.pathname === "/api/slow") {
+        const ms = Number(url.searchParams.get("ms") ?? "0");
+        setTimeout(() => {
+          res.writeHead(200, { "content-type": "application/json" }).end(API_DATA_BODY);
+        }, ms);
         return;
       }
       if (url.pathname === "/api/data") {

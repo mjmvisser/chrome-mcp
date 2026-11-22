@@ -1,9 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isAttached } from "../src/debugger.js";
 import { crashIfStuck } from "../src/js.js";
-import { tabsNavigate } from "../src/navigation.js";
+import { NETWORK_IDLE_MS, tabsNavigate } from "../src/navigation.js";
+import {
+  handleFrameNavigated,
+  handleLoadingFinished,
+  handleRequestWillBeSent,
+  resetObserveForTests,
+} from "../src/observe.js";
 
 // js.test.ts covers the stuck state of a tab (D-089).
 vi.mock("../src/js.js", () => ({ crashIfStuck: vi.fn(() => Promise.resolve()) }));
+
+// debugger.test.ts covers the sessions. `detachHandlers` holds the `onDetached` handlers.
+const { detachHandlers } = vi.hoisted(() => ({
+  detachHandlers: new Set<(tabId: number, reason: string) => void>(),
+}));
+vi.mock("../src/debugger.js", () => ({
+  isAttached: vi.fn(() => false),
+  on: vi.fn(() => () => undefined),
+  onDetached: vi.fn((handler: (tabId: number, reason: string) => void) => {
+    detachHandlers.add(handler);
+    return () => detachHandlers.delete(handler);
+  }),
+  send: vi.fn(),
+}));
 
 // `addMcpTab` awaits the network rules. netRules.test.ts covers them.
 vi.mock("../src/netRules.js", () => ({
@@ -150,6 +171,8 @@ beforeEach(() => {
   };
   chromeMock = makeChrome();
   vi.stubGlobal("chrome", chromeMock);
+  resetObserveForTests();
+  vi.mocked(isAttached).mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -483,15 +506,6 @@ describe("tabs.navigate", () => {
     expect(listenerCount()).toBe(0);
   });
 
-  it("networkidle is not implemented until B-062, and registers no listener", async () => {
-    await expect(tabsNavigate(params({ waitUntil: "networkidle" }))).rejects.toMatchObject({
-      code: "INTERNAL",
-      message: "not implemented",
-    });
-    expect(listenerCount()).toBe(0);
-    expect(chromeMock.tabs.update).not.toHaveBeenCalled();
-  });
-
   it("a failing Chrome call removes the listeners", async () => {
     chromeMock.tabs.update.mockRejectedValueOnce(new Error("No tab with id: 1"));
     await expect(tabsNavigate(params())).rejects.toThrow("No tab with id");
@@ -688,5 +702,122 @@ describe("D-050: history keywords check the URL", () => {
   it("reload on an allowed page reloads", async () => {
     await tabsNavigate(params({ url: "reload" }));
     expect(chromeMock.tabs.reload).toHaveBeenCalledWith(1);
+  });
+});
+
+/** A CDP `Network.requestWillBeSent` of a fetch in tab 1. */
+function requestStart(requestId: string, loaderId = "L1"): void {
+  handleRequestWillBeSent(1, {
+    requestId,
+    loaderId,
+    request: { url: `http://localhost:3000/${requestId}`, method: "GET" },
+    timestamp: 1,
+    wallTime: 1,
+    type: "Fetch",
+  });
+}
+
+function requestEnd(requestId: string): void {
+  handleLoadingFinished(1, { requestId, timestamp: 2, encodedDataLength: 10 });
+}
+
+/** Fire a load in tab 1 whose document has `loaderId`, and start the fetches in `requests`. */
+function loadWith(requests: string[], loaderId = "L1"): void {
+  const d = { tabId: 1, frameId: 0, url: "http://localhost:3000/a" };
+  commit(d);
+  handleFrameNavigated(1, { frame: { url: d.url, loaderId } });
+  for (const id of requests) requestStart(id, loaderId);
+  events.onDOMContentLoaded.fire(d);
+  events.onCompleted.fire(d);
+}
+
+/** The outcome of a call so far: `undefined` while it waits. */
+function track<T>(call: Promise<T>): { value?: T } {
+  const state: { value?: T } = {};
+  void call.then((value) => {
+    state.value = value;
+  });
+  return state;
+}
+
+describe("tabs.navigate networkidle (TSD-04 section 10, TSD-07 section 3.4)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(isAttached).mockReturnValue(true);
+  });
+
+  it("OB-10: waits for a fetch in flight at onCompleted, then 500 ms without requests", async () => {
+    onNavigate = () => loadWith(["slow"]);
+    const state = track(tabsNavigate(params({ waitUntil: "networkidle" })));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.value).toBeUndefined();
+    requestEnd("slow");
+    await vi.advanceTimersByTimeAsync(NETWORK_IDLE_MS - 1);
+    expect(state.value).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.value).toMatchObject({ waited: "networkidle", tabId: 1 });
+    expect(NETWORK_IDLE_MS).toBe(500);
+    expect(listenerCount()).toBe(0);
+    expect(detachHandlers.size).toBe(0);
+  });
+
+  it("a request in the 500 ms window starts the window again", async () => {
+    onNavigate = () => loadWith([]);
+    const state = track(tabsNavigate(params({ waitUntil: "networkidle" })));
+    await vi.advanceTimersByTimeAsync(300);
+    requestStart("late");
+    await vi.advanceTimersByTimeAsync(300);
+    requestEnd("late");
+    await vi.advanceTimersByTimeAsync(NETWORK_IDLE_MS - 1);
+    expect(state.value).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.value?.waited).toBe("networkidle");
+  });
+
+  it("does not wait for a request of the old document", async () => {
+    requestStart("poll", "L0");
+    onNavigate = () => loadWith([], "L1");
+    const state = track(tabsNavigate(params({ waitUntil: "networkidle" })));
+    await vi.advanceTimersByTimeAsync(NETWORK_IDLE_MS);
+    expect(state.value?.waited).toBe("networkidle");
+  });
+
+  it("a request that never ends gives waited: timeout at timeoutMs", async () => {
+    onNavigate = () => loadWith(["hang"]);
+    const state = track(tabsNavigate(params({ waitUntil: "networkidle", timeoutMs: 5000 })));
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(state.value).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.value?.waited).toBe("timeout");
+  });
+
+  it("D-099: without a debugger session it waits for load only and returns waited: load", async () => {
+    vi.mocked(isAttached).mockReturnValue(false);
+    onNavigate = () => loadWith(["slow"]);
+    const result = await tabsNavigate(params({ waitUntil: "networkidle" }));
+    expect(result.waited).toBe("load");
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("D-099: a session that ends during the idle wait gives waited: load", async () => {
+    onNavigate = () => loadWith(["slow"]);
+    const state = track(tabsNavigate(params({ waitUntil: "networkidle" })));
+    await vi.advanceTimersByTimeAsync(100);
+    for (const handler of [...detachHandlers]) handler(2, "target_closed");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.value).toBeUndefined();
+    for (const handler of [...detachHandlers]) handler(1, "canceled_by_user");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.value?.waited).toBe("load");
+  });
+
+  it("D-099: a session that ends before onCompleted gives waited: load", async () => {
+    onNavigate = () => {
+      for (const handler of [...detachHandlers]) handler(1, "canceled_by_user");
+      vi.mocked(isAttached).mockReturnValue(false);
+      loadWith([]);
+    };
+    const result = await tabsNavigate(params({ waitUntil: "networkidle" }));
+    expect(result.waited).toBe("load");
   });
 });

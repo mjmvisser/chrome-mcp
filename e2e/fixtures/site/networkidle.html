@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- No favicon request. -->
+    <link rel="icon" href="data:," />
+    <title>Fetch Pending</title>
+  </head>
+  <body>
+    <h1>Network Idle Fixture</h1>
+    <script>
+      // OB-10: the reply comes 1 s after the request. A fetch does not delay the load event.
+      fetch("/api/slow?ms=1000")
+        .then((response) => response.text())
+        .then(() => {
+          document.title = "Fetch Done";
+        });
+    </script>
+  </body>
+</html>

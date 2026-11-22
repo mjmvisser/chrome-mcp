@@ -56,7 +56,7 @@ export const TabsCreateResultSchema = z.object({
 });
 export type TabsCreateResult = z.infer<typeof TabsCreateResultSchema>;
 
-/** `url` is a URL or `back`, `forward`, `reload`. `networkidle` lands in B-062 (M6). */
+/** `url` is a URL or `back`, `forward`, `reload`. */
 export const TabsNavigateParamsSchema = z.object({
   tabId: z.number().int(),
   url: z.string().min(1),

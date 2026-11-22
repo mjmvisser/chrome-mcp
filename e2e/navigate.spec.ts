@@ -226,15 +226,22 @@ test("D-050: back to a page whose host is no longer allowed gives DOMAIN_NOT_ALL
   expect(result.text).not.toContain("Fixture Index");
 });
 
-test("networkidle is not implemented until B-062", async ({ harness }) => {
+test("OB-10: networkidle waits for a fetch that gets its reply after 1 s", async ({ harness }) => {
   const tabId = await newTab(harness);
-  const result = await harness.callTool("navigate", {
-    tabId,
-    url: harness.fixtureUrl("index.html"),
-    waitUntil: "networkidle",
-  });
-  expect(result.isError).toBe(true);
-  expect(result.text).toMatch(/^INTERNAL: not implemented/);
+  const url = harness.fixtureUrl("networkidle.html");
+  // `load` does not wait for the fetch, so the title is still the first title.
+  const loaded = await harness.callTool("navigate", { tabId, url, waitUntil: "load" });
+  expect(loaded.isError, loaded.text).toBe(false);
+  expect(loaded.text).toMatch(/ "Fetch Pending" \(load, \d+ ms\)$/);
+
+  const idle = await harness.callTool("navigate", { tabId, url, waitUntil: "networkidle" });
+  expect(idle.isError, idle.text).toBe(false);
+  const match = new RegExp(`^Navigated to ${url} "Fetch Done" \\(networkidle, (\\d+) ms\\)$`).exec(
+    idle.text,
+  );
+  expect(match, idle.text).not.toBeNull();
+  // 1000 ms for the reply, then the 500 ms idle window.
+  expect(Number(match?.[1])).toBeGreaterThanOrEqual(1500);
 });
 
 test("RW-1: resize_window 800 x 600 sets the window size and reports the viewport", async ({

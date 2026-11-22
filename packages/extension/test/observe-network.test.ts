@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NetworkReadParams } from "@local-chrome-mcp/shared";
 import { onDetached, send } from "../src/debugger.js";
 import {
@@ -8,10 +8,12 @@ import {
   handleLoadingFinished,
   handleRequestWillBeSent,
   handleResponseReceived,
+  inFlightCount,
   initObserve,
   MAX_NETWORK_ENTRIES,
   networkRead,
   resetObserveForTests,
+  whenNetworkIdle,
 } from "../src/observe.js";
 import { GateError } from "../src/permissions.js";
 import { RouterError } from "../src/router.js";
@@ -36,10 +38,12 @@ function request(
     hasPostData: boolean;
     redirectStatus: number;
     initiator: unknown;
+    loaderId: string;
   }> = {},
 ): void {
   handleRequestWillBeSent(TAB, {
     requestId,
+    loaderId: extra.loaderId ?? "L1",
     request: { url, method: extra.method ?? "GET", hasPostData: extra.hasPostData },
     timestamp: extra.timestamp ?? 10,
     wallTime: WALL,
@@ -286,5 +290,104 @@ describe("bodyText", () => {
     expect(bodyText(btoa("abcd"), true, 10000)).toBe("<binary, 4 bytes>");
     expect(bodyText(btoa("abcde"), true, 0)).toBe("<binary, 5 bytes>");
     expect(bodyText(btoa("abc"), true, 1)).toBe("<binary, 3 bytes>");
+  });
+});
+
+describe("in-flight count (TSD-07 section 3.4)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const fail = (requestId: string): void =>
+    handleLoadingFailed(TAB, { requestId, timestamp: 11, errorText: "net::ERR_FAILED" });
+
+  it("adds on requestWillBeSent and removes on loadingFinished or loadingFailed", () => {
+    request("1", "http://a.test/a");
+    request("2", "http://a.test/b");
+    expect(inFlightCount(TAB)).toBe(2);
+    finish("1");
+    expect(inFlightCount(TAB)).toBe(1);
+    fail("2");
+    expect(inFlightCount(TAB)).toBe(0);
+    finish("unknown");
+    expect(inFlightCount(TAB)).toBe(0);
+  });
+
+  it("does not add a redirect hop, and the end of the last hop removes the request", () => {
+    request("1", "http://a.test/go");
+    request("1", "http://a.test/home", { redirectStatus: 302 });
+    expect(inFlightCount(TAB)).toBe(1);
+    finish("1");
+    expect(inFlightCount(TAB)).toBe(0);
+  });
+
+  it("excludes WebSocket and EventSource, and counts the requests that the buffer ignores", async () => {
+    request("ws", "ws://a.test/socket", { type: "WebSocket" });
+    request("es", "http://a.test/events", { type: "EventSource" });
+    expect(inFlightCount(TAB)).toBe(0);
+    request("data", "data:image/png;base64,AA==", { type: "Image" });
+    request("ext", "http://a.test/x", { initiator: { url: "chrome-extension://abc/c.js" } });
+    expect(inFlightCount(TAB)).toBe(2);
+    expect((await networkRead(params())).requests.map((r) => r.requestId)).toEqual(["ws", "es"]);
+    finish("data");
+    finish("ext");
+    expect(inFlightCount(TAB)).toBe(0);
+  });
+
+  it("does not use the buffer: a clear and a dropped entry keep the count", async () => {
+    for (let i = 0; i < 1001; i++) request(`r${i}`, `http://a.test/${i}`);
+    await networkRead(params({ clear: true }));
+    expect(inFlightCount(TAB)).toBe(1001);
+    finish("r0");
+    expect(inFlightCount(TAB)).toBe(1000);
+  });
+
+  it("a main-frame navigation removes the requests of other loaders; a frame navigation does not", () => {
+    request("old", "http://a.test/poll", { loaderId: "L1" });
+    request("doc", "http://a.test/next", { loaderId: "L2", type: "Document" });
+    handleFrameNavigated(TAB, { frame: { parentId: "F", url: "http://a.test/f", loaderId: "L9" } });
+    expect(inFlightCount(TAB)).toBe(2);
+    handleFrameNavigated(TAB, { frame: { url: "http://a.test/next", loaderId: "L2" } });
+    expect(inFlightCount(TAB)).toBe(1);
+    finish("doc");
+    expect(inFlightCount(TAB)).toBe(0);
+  });
+
+  it("the end of the session resets the count", () => {
+    initObserve();
+    request("1", "http://a.test/a");
+    vi.mocked(onDetached).mock.calls[0]?.[0](TAB, "target_closed");
+    expect(inFlightCount(TAB)).toBe(0);
+  });
+
+  it("whenNetworkIdle calls back after quietMs with zero in flight; a new request restarts it", async () => {
+    vi.useFakeTimers();
+    request("1", "http://a.test/a");
+    const onIdle = vi.fn();
+    const stop = whenNetworkIdle(TAB, 500, onIdle);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onIdle).not.toHaveBeenCalled();
+    finish("1");
+    await vi.advanceTimersByTimeAsync(400);
+    request("2", "http://a.test/b");
+    finish("2");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(onIdle).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("whenNetworkIdle starts at once with zero in flight, and the stop function cancels it", async () => {
+    vi.useFakeTimers();
+    const onIdle = vi.fn();
+    whenNetworkIdle(TAB, 500, onIdle);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+    const cancelled = vi.fn();
+    const stop = whenNetworkIdle(TAB, 500, cancelled);
+    stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(cancelled).not.toHaveBeenCalled();
   });
 });

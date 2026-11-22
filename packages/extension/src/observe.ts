@@ -76,6 +76,8 @@ interface CdpResponse {
 
 interface RequestWillBeSentParams {
   requestId: string;
+  /** The loader of the document that made the request. */
+  loaderId: string;
   request: { url: string; method: string; hasPostData?: boolean };
   /** Monotonic time in s. */
   timestamp: number;
@@ -104,7 +106,7 @@ interface LoadingFailedParams {
 }
 
 interface FrameNavigatedParams {
-  frame: { parentId?: string; url: string };
+  frame: { parentId?: string; url: string; loaderId: string };
 }
 
 /** An entry whose `pageUrl` is unknown until the first `chrome.tabs.get` of the tab resolves. */
@@ -145,6 +147,11 @@ interface TabCapture {
   /** Entries that wait for more events, by `requestId`. A redirect hop leaves this map. */
   networkOpen: Map<string, StoredRequest>;
   networkDropped: number;
+  /**
+   * The requests in flight, by `requestId`, with their `loaderId` (TSD-07 section 3.4). It does
+   * not use the buffer, so a dropped entry or a `clear` does not change the count.
+   */
+  inFlight: Map<string, string>;
 }
 
 const captures = new Map<number, TabCapture>();
@@ -166,6 +173,7 @@ function captureOf(tabId: number): TabCapture {
     network: [],
     networkOpen: new Map(),
     networkDropped: 0,
+    inFlight: new Map(),
   };
   const fill = (url: string): void => {
     for (const stored of capture.console) stored.entry.pageUrl ??= url;
@@ -365,6 +373,51 @@ function applyResponse(stored: StoredRequest, response: CdpResponse): void {
   stored.entry.fromCache = Boolean(response.fromDiskCache || response.fromPrefetchCache);
 }
 
+/** These connections stay open, so they never end with `loadingFinished` (TSD-07 section 3.4). */
+const NEVER_FINISH_TYPES = new Set(["WebSocket", "EventSource"]);
+
+/** Callbacks that run when the in-flight count of a tab changes, by tab. */
+const inFlightListeners = new Map<number, Set<() => void>>();
+
+/** Change the in-flight requests of a tab, and tell the listeners if the count changed. */
+function updateInFlight(tabId: number, change: (inFlight: Map<string, string>) => void): void {
+  const inFlight = captures.get(tabId)?.inFlight;
+  if (!inFlight) return;
+  const before = inFlight.size;
+  change(inFlight);
+  if (inFlight.size === before) return;
+  for (const listener of [...(inFlightListeners.get(tabId) ?? [])]) listener();
+}
+
+/** The number of requests in flight in the tab (TSD-07 section 3.4). */
+export function inFlightCount(tabId: number): number {
+  return captures.get(tabId)?.inFlight.size ?? 0;
+}
+
+/**
+ * Call `onIdle` once, after the tab has had zero requests in flight for `quietMs`. A new request
+ * restarts the wait. Returns the function that stops the wait.
+ */
+export function whenNetworkIdle(tabId: number, quietMs: number, onIdle: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = (): void => {
+    clearTimeout(timer);
+    timer = inFlightCount(tabId) === 0 ? setTimeout(onIdle, quietMs) : undefined;
+  };
+  let listeners = inFlightListeners.get(tabId);
+  if (!listeners) {
+    listeners = new Set();
+    inFlightListeners.set(tabId, listeners);
+  }
+  listeners.add(check);
+  check();
+  return () => {
+    clearTimeout(timer);
+    listeners.delete(check);
+    if (listeners.size === 0) inFlightListeners.delete(tabId);
+  };
+}
+
 /** Data URLs and requests from extensions (URL or initiator script) are not captured. */
 function isIgnored(p: RequestWillBeSentParams): boolean {
   if (p.request.url.startsWith("data:")) return true;
@@ -379,6 +432,11 @@ function isIgnored(p: RequestWillBeSentParams): boolean {
 export function handleRequestWillBeSent(tabId: number, params: unknown): void {
   const p = params as RequestWillBeSentParams;
   const capture = captureOf(tabId);
+  // The count includes the requests that the buffer ignores: they also end with
+  // `loadingFinished` or `loadingFailed`. A redirect keeps the `requestId`, so it adds nothing.
+  if (!NEVER_FINISH_TYPES.has(p.type ?? "")) {
+    updateInFlight(tabId, (inFlight) => inFlight.set(p.requestId, p.loaderId));
+  }
   const previous = capture.networkOpen.get(p.requestId);
   if (p.redirectResponse && previous) {
     applyResponse(previous, p.redirectResponse);
@@ -420,6 +478,7 @@ export function handleResponseReceived(tabId: number, params: unknown): void {
 
 export function handleLoadingFinished(tabId: number, params: unknown): void {
   const p = params as LoadingFinishedParams;
+  updateInFlight(tabId, (inFlight) => inFlight.delete(p.requestId));
   const capture = captures.get(tabId);
   const stored = capture?.networkOpen.get(p.requestId);
   if (!capture || !stored) return;
@@ -431,6 +490,7 @@ export function handleLoadingFinished(tabId: number, params: unknown): void {
 
 export function handleLoadingFailed(tabId: number, params: unknown): void {
   const p = params as LoadingFailedParams;
+  updateInFlight(tabId, (inFlight) => inFlight.delete(p.requestId));
   const capture = captures.get(tabId);
   const stored = capture?.networkOpen.get(p.requestId);
   if (!capture || !stored) return;
@@ -440,13 +500,26 @@ export function handleLoadingFailed(tabId: number, params: unknown): void {
   capture.networkOpen.delete(p.requestId);
 }
 
-/** A main-frame navigation changes the page URL of later entries. Buffers stay. */
+/**
+ * A main-frame navigation changes the page URL of later entries. Buffers stay. The requests of
+ * the old document and its frames leave the in-flight count, because Chrome does not always
+ * send an end event for them. The requests of the new document have its `loaderId`.
+ */
 export function handleFrameNavigated(tabId: number, params: unknown): void {
   const { frame } = params as FrameNavigatedParams;
-  if (frame.parentId === undefined) captureOf(tabId).pageUrl = frame.url;
+  if (frame.parentId !== undefined) return;
+  captureOf(tabId).pageUrl = frame.url;
+  updateInFlight(tabId, (inFlight) => {
+    for (const [requestId, loaderId] of inFlight) {
+      if (loaderId !== frame.loaderId) inFlight.delete(requestId);
+    }
+  });
 }
 
-/** Subscribe to the CDP events. Buffers clear when the session ends or the tab closes. */
+/**
+ * Subscribe to the CDP events. Buffers and the in-flight count clear when the session ends or
+ * the tab closes.
+ */
 export function initObserve(): void {
   on("Runtime.consoleAPICalled", handleConsoleApiCalled);
   on("Runtime.exceptionThrown", handleExceptionThrown);
@@ -611,4 +684,5 @@ export async function networkRead(params: NetworkReadParams): Promise<NetworkRea
 /** Forget all capture state. Tests call it between cases. */
 export function resetObserveForTests(): void {
   captures.clear();
+  inFlightListeners.clear();
 }

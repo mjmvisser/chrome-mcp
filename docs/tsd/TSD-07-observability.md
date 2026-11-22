@@ -146,6 +146,15 @@ GET ERR net::ERR_CONNECTION_REFUSED Fetch 3ms - http://127.0.0.1:9/x
 
 `observe.ts` keeps an in-flight count per tab: +1 on `requestWillBeSent` (not redirects), -1 on `loadingFinished` or `loadingFailed`. TSD-04 section 10 uses it for `networkidle`. WebSocket and EventSource connections are excluded, because they never finish.
 
+Implementation rules:
+
+- The count is a set of open requests by `requestId`. A redirect hop keeps the `requestId`, so it adds nothing. An end event for an unknown `requestId` changes nothing.
+- The count does not use the buffer. A dropped entry or a `clear` does not change it.
+- The count includes data URLs and requests from extensions, which the buffer ignores. These requests also end with `loadingFinished` or `loadingFailed`.
+- A main-frame `Page.frameNavigated` removes each request whose `loaderId` differs from the `loaderId` of the new document. Chrome does not always send an end event for a request of the old document. The requests of the new document keep their place, also when they arrive before `Page.frameNavigated`.
+- The end of the debugger session deletes the count, with the buffers.
+- `whenNetworkIdle(tabId, quietMs, onIdle)` calls `onIdle` after the count was 0 for `quietMs`. A change of the count starts the time again.
+
 ## 4. Limits
 
 | Item | Limit |

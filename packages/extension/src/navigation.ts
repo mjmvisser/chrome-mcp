@@ -1,6 +1,8 @@
 import type { TabsNavigateParams, TabsNavigateResult } from "@local-chrome-mcp/shared";
 import { addMcpTab, isMcpTab } from "./agentWindow.js";
+import { isAttached, onDetached } from "./debugger.js";
 import { crashIfStuck } from "./js.js";
+import { whenNetworkIdle } from "./observe.js";
 import { blockedHost, blockedPageUrl, checkTargetUrl, checkUrl, GateError } from "./permissions.js";
 import type { CallContext } from "./router.js";
 
@@ -8,6 +10,8 @@ const KEYWORDS = new Set(["back", "forward", "reload"]);
 const BLOCKED_BY_CLIENT = "net::ERR_BLOCKED_BY_CLIENT";
 // Chrome reports ERR_ABORTED for the load that a new navigation replaces. It is not our error.
 const ABORTED = "net::ERR_ABORTED";
+/** `networkidle`: the time with zero requests in flight after `onCompleted` (TSD-04 section 10). */
+export const NETWORK_IDLE_MS = 500;
 
 type Outcome = { waited: TabsNavigateResult["waited"]; error?: string } | { fail: GateError };
 
@@ -118,10 +122,6 @@ export async function tabsNavigate(
   params: TabsNavigateParams,
   context: CallContext = { waitedMs: 0, arrivedAt: Date.now() },
 ): Promise<TabsNavigateResult> {
-  if (params.waitUntil === "networkidle") {
-    // B-062 (M6) implements it.
-    throw new GateError("INTERNAL", "not implemented");
-  }
   // Keywords ignore case and surrounding spaces, so `Back` is not read as the host `back`.
   const keyword = params.url.trim().toLowerCase();
   const isKeyword = KEYWORDS.has(keyword);
@@ -139,6 +139,8 @@ export async function tabsNavigate(
   // exist, so `onCommitted` counts only after the `onBeforeNavigate` of this call (B-027).
   let began = false;
   let committed = false;
+  // `networkidle`: the wait for zero requests in flight started after `onCompleted`.
+  let idleWait = false;
 
   const cleanups: (() => void)[] = [];
   let settle!: (outcome: Outcome) => void;
@@ -153,6 +155,17 @@ export async function tabsNavigate(
   };
   const own = (details: { tabId: number; frameId: number }): boolean =>
     details.tabId === tabId && details.frameId === 0;
+  // The in-flight count needs the CDP `Network` events. Without a debugger session, the call
+  // waits for `load` only (D-099).
+  const waitForIdle = (): void => {
+    if (idleWait) return;
+    idleWait = true;
+    if (!isAttached(tabId)) {
+      finish({ waited: "load" });
+      return;
+    }
+    cleanups.push(whenNetworkIdle(tabId, NETWORK_IDLE_MS, () => finish({ waited: "networkidle" })));
+  };
   const listen = <A extends unknown[]>(
     event: {
       addListener(callback: (...args: A) => void): void;
@@ -185,7 +198,9 @@ export async function tabsNavigate(
       }
     });
     listen(chrome.webNavigation.onCompleted, (d) => {
-      if (own(d) && committed) finish({ waited: "load" });
+      if (!own(d) || !committed) return;
+      if (params.waitUntil === "networkidle") waitForIdle();
+      else finish({ waited: "load" });
     });
     // Chrome fires no `onCommitted` for a fragment change, so these events count without it.
     // After a cross-document commit they are ignored: the new page may call `replaceState`.
@@ -235,6 +250,12 @@ export async function tabsNavigate(
         settle({ fail: new GateError("TAB_NOT_FOUND", `Tab ${removedId} was closed.`) });
       }
     });
+    // A session that ends during the idle wait gives no more `Network` events (D-099).
+    cleanups.push(
+      onDetached((detachedId) => {
+        if (detachedId === tabId && idleWait) finish({ waited: "load" });
+      }),
+    );
 
     const waitMs = Math.max(0, params.timeoutMs - context.waitedMs);
     const timer = setTimeout(() => finish({ waited: "timeout" }), waitMs);
