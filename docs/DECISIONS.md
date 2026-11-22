@@ -93,8 +93,10 @@ Rules:
 | D-084 | 2026-11-21 | A file chooser result is not an error | Proposed |
 | D-085 | 2026-11-21 | A screenshot activates the target tab in its own window | Accepted |
 | D-086 | 2026-11-21 | Wait for the debugging infobar after the first attach | Accepted |
-| D-087 | 2026-11-21 | A `javascript_tool` timeout cannot stop code after an `await` | Accepted |
+| D-087 | 2026-11-21 | A `javascript_tool` timeout cannot stop code after an `await` | Superseded by D-089 |
 | D-088 | 2026-11-21 | `javascript_tool` output for objects names the class | Accepted |
+| D-089 | 2026-11-22 | `navigate` crashes a renderer that a timed-out `javascript_tool` call blocks | Accepted |
+| D-090 | 2026-11-22 | The extension holds requests during the `serverProof` check | Accepted |
 
 ---
 
@@ -675,6 +677,8 @@ Rules:
 
 ## D-087: A `javascript_tool` timeout cannot stop code after an `await`
 
+Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javascript_tool-call-blocks).
+
 - **Decision:** The CDP `timeout` stops synchronous code. Code that runs after an `await` is not stopped: the call returns `TIMEOUT` with a hint to reload the tab with `navigate` `reload`. IN-18 tests the synchronous case.
 - **Alternatives:** Reload the tab automatically on a timeout; keep it open.
 - **Reason:** The product owner chose it on 2026-11-21, during M5. Chromium refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume }` from an extension ("not allowed for untrusted clients"). Verified in Chromium 1255 with Playwright 1.65.1. An automatic reload would lose page state, and it is not verified that a reload works on a busy page.
@@ -684,3 +688,15 @@ Rules:
 - **Decision:** For an object result, the `type:` line is the CDP `className`, and the value is the CDP `description`. `document.body` gives `type: HTMLBodyElement` and then `body`.
 - **Alternatives:** The `type:` line is the CDP subtype (`node`), and the value is the class name only.
 - **Reason:** The product owner chose it on 2026-11-21, during M5. Chromium gives `description: "body"` and `className: "HTMLBodyElement"` for `document.body`, so the TSD example was wrong. The description keeps the id and class detail, for example `button#submit.primary`.
+
+## D-089: `navigate` crashes a renderer that a timed-out `javascript_tool` call blocks
+
+- **Decision:** The CDP `timeout` stops synchronous code. Code that runs after an `await` is not stopped, and the call returns `TIMEOUT` with a hint to reload the tab with `navigate` `reload`. If a `js.evaluate` on the tab timed out and its `Runtime.evaluate` has not returned, `navigate` sends CDP `Page.crash` without waiting for the reply, then navigates. The tab id, the MCP group, and the debugger session stay.
+- **Alternatives:** Change the hint only (open a new tab and ask the user to close the blocked tab); add a tool that closes a tab; crash and reload automatically on the `TIMEOUT`.
+- **Reason:** The product owner chose it on 2026-11-22, during M5. Chromium refuses `Runtime.terminateExecution` from an extension (D-087). A reload or a same-site navigation uses the blocked renderer and does not finish. `Page.crash` is allowed for extensions and frees the tab: the reload took 88 ms in Chromium 1255 (B-099). Trade-offs: the crash stops all pages in that renderer process, and the tab shows the crash page until the reload. Not verified in Chrome on macOS; the M5 manual check covers it.
+
+## D-090: The extension holds requests during the `serverProof` check
+
+- **Decision:** A server request that arrives after the `hello` result, while the extension checks the `serverProof` of the same socket, waits for the check. If the check passes, the request runs. If it fails, the socket closes with 1008 and the request gets no answer. A request before the `hello` result still gets -32600.
+- **Alternatives:** The server retries a request that got -32600 "Hello is not complete".
+- **Reason:** The product owner chose it on 2026-11-22, during M5. The server counts the bridge as ready when it sends the `hello` result, so a waiting tool call can arrive before the check ends and fail with `INTERNAL` (B-098). The extension still runs no request before the check passes (D-040). A retry in the server would conflict with TSD-01 section 9, which says that requests are not retried automatically.

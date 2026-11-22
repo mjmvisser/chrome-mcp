@@ -97,6 +97,7 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [x] B-097 Wait for the debugging infobar after the first debugger attach (D-086), with a test. Found in M5 by B-055. (S) Test EX-23 (unit). IN-6 and IN-7 keep `--silent-debugger-extension-api`: with the infobar, the tab height and `innerHeight` sometimes differ by 1 px, and their exact sizes fail.
 - [ ] B-098 A tool call while the extension checks the `serverProof` of a new connection fails with `INTERNAL: Hello is not complete`. The server counts the bridge as ready when it sends the `hello` result, but the extension runs requests only after the check (D-040). Found in M5 by the EX-4 work. (S)
 - [ ] B-099 The D-087 hint does not free the tab: after a busy loop after an `await`, `navigate` `reload` and a navigation to another site end with `waited: timeout`, and later `javascript_tool` calls still return `TIMEOUT` (Chromium 1255, E2E harness). Decide the hint, or another way to free the tab. Found in M5 by B-057. (S)
+- [ ] B-100 A discarded MCP tab (`chrome.tabs.discard`, or Chrome under memory pressure) makes `javascript_tool` wait until the bridge timeout, and later calls on the tab wait behind it. Find the cause and fix it, with an E2E test. Found in M5 by the B-099 work; not verified. (S)
 
 ## M6: Console, network, benchmark
 
