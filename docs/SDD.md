@@ -192,7 +192,7 @@ Tool execution errors return an MCP result with `isError: true` and the text `<C
 | `WINDOW_MINIMIZED` | The agent window is minimized, so capture fails | Ask the user to restore the agent window. |
 | `REF_NOT_FOUND` | Ref unknown or element removed | Call `read_page` or `find` again. |
 | `ELEMENT_NOT_VISIBLE` | Element has no box or is hidden | Scroll, or wait for it to appear. |
-| `DEBUGGER_DETACHED` | User cancelled the infobar, or DevTools took over | Ask the user before retrying. |
+| `DEBUGGER_DETACHED` | User cancelled the infobar, or DevTools took over. Also a session that ended while a CDP command ran: then the extension's hint says that the action may have run, and that the agent must examine the page before it repeats the action (D-100). | Ask the user before retrying. |
 | `DEBUGGER_ATTACH_FAILED` | Attach refused (another debugger, or a page type that does not allow it) | Close DevTools on that tab, or use another page. |
 | `DEBUGGER_BLOCKED` | Attach refused because another extension has a frame in the page (D-094) | Another extension, for example a password manager, has a frame in the page. Ask the user to turn off the inline menu of that extension for this site. `read_page`, `find`, `get_page_text`, `form_input`, and `computer` `screenshot` still work. |
 | `FILE_ACCESS_REQUIRED` | `DOM.setFileInputFiles` refused a host path | Ask the user to turn on "Allow access to file URLs" for the extension, or use `imageId`/`base64`. |

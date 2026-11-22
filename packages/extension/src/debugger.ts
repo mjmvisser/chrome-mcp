@@ -1,4 +1,6 @@
+import { JSONRPC_ERRORS } from "@local-chrome-mcp/shared";
 import { GateError } from "./permissions.js";
+import { RouterError } from "./router.js";
 import { delay, messageOf } from "./util.js";
 
 /** CDP protocol version for `chrome.debugger.attach` (TSD-04 section 7). */
@@ -31,6 +33,11 @@ const attached = new Set<number>();
 const attaching = new Map<number, Promise<void>>();
 /** Tabs whose session the user ended. The next gated call gets `DEBUGGER_DETACHED` once. */
 const declined = new Set<number>();
+/**
+ * Tabs where `send` gave `DEBUGGER_DETACHED` before the `onDetach` event arrived (D-100). That
+ * event then does not mark the tab declined, so the agent gets the result once.
+ */
+const detachReported = new Set<number>();
 const eventHandlers = new Map<string, Set<CdpEventHandler>>();
 const detachHandlers = new Set<DetachHandler>();
 let restored: Promise<void> | undefined;
@@ -38,6 +45,11 @@ let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
 function isNotAttached(err: unknown): boolean {
   return /not attached/i.test(messageOf(err));
+}
+
+/** Chrome ended the session while the command ran. The command can have taken effect. */
+function isDetachedDuring(err: unknown): boolean {
+  return /detached while handling command/i.test(messageOf(err));
 }
 
 async function persist(): Promise<void> {
@@ -146,6 +158,7 @@ async function attachNow(tabId: number): Promise<void> {
     });
   }
   attached.add(tabId);
+  detachReported.delete(tabId);
   await persist();
   // An adopted session already has its infobar.
   if (first && !adopted) await waitForInfobar(tabId, heightBefore);
@@ -207,9 +220,26 @@ async function sendCommand<T>(
 }
 
 /**
+ * `DEBUGGER_DETACHED` for a command that ran when Chrome ended the session (D-100). It uses up
+ * the `declined` mark, so the next gated call attaches again. If `onDetach` has not arrived
+ * yet, `detachReported` stops it from marking the tab.
+ */
+function detachedDuring(tabId: number, method: string, err: unknown): RouterError {
+  drop(tabId);
+  if (!declined.delete(tabId)) detachReported.add(tabId);
+  return new RouterError(
+    JSONRPC_ERRORS.APPLICATION,
+    `The debugger session on tab ${tabId} ended while ${method} ran: ${messageOf(err)}`,
+    "DEBUGGER_DETACHED",
+    "The action may have run. Examine the page (for example with `computer` `screenshot` or `read_page`) before you repeat the action.",
+  );
+}
+
+/**
  * Send a CDP command to the tab. Attaches first if needed. If Chrome says that the session is
  * gone (it ended while the worker slept), attach again and send once more: Chrome did not run
- * the first command.
+ * the first command. If the session ends while the command runs, the call fails with
+ * `DEBUGGER_DETACHED` and is not sent again (D-100).
  */
 export async function send<T = unknown>(
   tabId: number,
@@ -220,18 +250,24 @@ export async function send<T = unknown>(
   try {
     return await sendCommand<T>(tabId, method, params);
   } catch (err) {
+    if (isDetachedDuring(err)) throw detachedDuring(tabId, method, err);
     if (!isNotAttached(err)) throw err;
     drop(tabId);
     await attach(tabId);
-    return await sendCommand<T>(tabId, method, params);
+    try {
+      return await sendCommand<T>(tabId, method, params);
+    } catch (retryErr) {
+      if (isDetachedDuring(retryErr)) throw detachedDuring(tabId, method, retryErr);
+      throw retryErr;
+    }
   }
 }
 
 /**
  * Send a cleanup command only if the tab has a session (B-104). It never attaches, so it does
  * not bring the infobar back after the user cancelled it, and it does not use up the one
- * `DEBUGGER_DETACHED` result. Without a session, or when Chrome says that the session is gone,
- * it resolves and sends nothing more. Other CDP errors reject.
+ * `DEBUGGER_DETACHED` result. Without a session, or when Chrome says that the session is gone
+ * or ended during the command, it resolves and sends nothing more. Other CDP errors reject.
  */
 export async function sendIfAttached(
   tabId: number,
@@ -243,7 +279,7 @@ export async function sendIfAttached(
   try {
     await sendCommand(tabId, method, params);
   } catch (err) {
-    if (!isNotAttached(err)) throw err;
+    if (!isNotAttached(err) && !isDetachedDuring(err)) throw err;
     drop(tabId);
   }
 }
@@ -298,13 +334,15 @@ export function handleDebuggerEvent(
 
 /**
  * `chrome.debugger.onDetach` listener. `target_closed` drops the tab. Any other reason
- * (`canceled_by_user`, DevTools) also marks it declined.
+ * (`canceled_by_user`, DevTools) also marks it declined, unless `send` already gave
+ * `DEBUGGER_DETACHED` for this end of the session (D-100).
  */
 export function handleDebuggerDetach(source: chrome.debugger.Debuggee, reason: string): void {
   const tabId = source.tabId;
   if (tabId === undefined) return;
   drop(tabId);
-  if (reason !== "target_closed") declined.add(tabId);
+  const reported = detachReported.delete(tabId);
+  if (reason !== "target_closed" && !reported) declined.add(tabId);
   notifyDetached(tabId, reason);
 }
 
@@ -340,6 +378,7 @@ export function resetDebuggerForTests(): void {
   attached.clear();
   attaching.clear();
   declined.clear();
+  detachReported.clear();
   eventHandlers.clear();
   detachHandlers.clear();
   restored = undefined;

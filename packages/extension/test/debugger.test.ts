@@ -100,6 +100,53 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
   return "NONE";
 }
 
+/** The error code of a `GateError` or a `RouterError`, and the hint of a `RouterError`. */
+async function failureOf(promise: Promise<unknown>): Promise<{ code: string; hint?: string }> {
+  try {
+    await promise;
+  } catch (err) {
+    const e = err as { code?: string; errorCode?: string; hint?: string };
+    return { code: e.errorCode ?? e.code ?? "NONE", hint: e.hint };
+  }
+  return { code: "NONE" };
+}
+
+/**
+ * End the session of `tabId` as the infobar Cancel button does, during a command. With
+ * `when`, only a command whose params match it. Chrome fires `onDetach` before `answer`.
+ */
+function cancelDuring(
+  tabId: number,
+  method: string,
+  answer: () => Promise<unknown>,
+  when?: Record<string, unknown>,
+  reason = "canceled_by_user",
+): void {
+  const original = chromeMock.debugger.sendCommand.getMockImplementation()!;
+  chromeMock.debugger.sendCommand.mockImplementation((target, m, params) => {
+    const matches =
+      m === method && (when === undefined || JSON.stringify(params) === JSON.stringify(when));
+    if (!matches) return original(target, m, params);
+    commands.push({ tabId, method: m, params });
+    chromeAttached.delete(tabId);
+    handleDebuggerDetach({ tabId }, reason);
+    return answer();
+  });
+}
+
+/** Chrome ends the session during `method` and rejects it before `onDetach` arrives. */
+function rejectBeforeDetach(tabId: number, method: string): void {
+  const original = chromeMock.debugger.sendCommand.getMockImplementation()!;
+  chromeMock.debugger.sendCommand.mockImplementation((target, m, params) => {
+    if (m !== method) return original(target, m, params);
+    commands.push({ tabId, method: m, params });
+    chromeAttached.delete(tabId);
+    return Promise.reject(new Error("Detached while handling command."));
+  });
+}
+
+const DETACHED = () => Promise.reject(new Error("Detached while handling command."));
+
 const ENABLES = [
   "Runtime.enable",
   "Log.enable",
@@ -320,6 +367,78 @@ describe("send", () => {
   });
 });
 
+describe("EX-29 (D-100): the session ends while a command runs", () => {
+  it("onDetach before the rejection gives DEBUGGER_DETACHED with the hint, and the next call attaches again", async () => {
+    await attach(5);
+    cancelDuring(5, "Input.insertText", DETACHED);
+    const failure = await failureOf(send(5, "Input.insertText", { text: "hi" }));
+    expect(failure.code).toBe("DEBUGGER_DETACHED");
+    expect(failure.hint).toBe(
+      "The action may have run. Examine the page (for example with `computer` `screenshot` or `read_page`) before you repeat the action.",
+    );
+    expect(commands.filter((c) => c.method === "Input.insertText")).toHaveLength(1);
+    expect(isAttached(5)).toBe(false);
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
+    expect(isAttached(5)).toBe(true);
+  });
+
+  it("the rejection before onDetach gives the same result, and the next call attaches again", async () => {
+    await attach(5);
+    rejectBeforeDetach(5, "Input.insertText");
+    const err = await send(5, "Input.insertText", { text: "hi" }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ errorCode: "DEBUGGER_DETACHED" });
+    expect((err as Error).message).toBe(
+      "The debugger session on tab 5 ended while Input.insertText ran: Detached while handling command.",
+    );
+    handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
+    expect(commands.filter((c) => c.method === "Input.insertText")).toHaveLength(1);
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
+  });
+
+  it("a later cancel after an attach again gives DEBUGGER_DETACHED once more", async () => {
+    await attach(5);
+    rejectBeforeDetach(5, "Input.insertText");
+    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
+    await attach(5);
+    handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_DETACHED");
+  });
+
+  it("target_closed gives DEBUGGER_DETACHED in both orders and leaves no mark", async () => {
+    await attach(5);
+    cancelDuring(5, "Input.insertText", DETACHED, undefined, "target_closed");
+    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    await attach(5);
+    rejectBeforeDetach(5, "Input.insertText");
+    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    handleDebuggerDetach({ tabId: 5 }, "target_closed");
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(3);
+  });
+
+  it("the command sent again after a lost session can also end with DEBUGGER_DETACHED", async () => {
+    await attach(5);
+    // The session ended while the worker slept, then Chrome ends the new one during the resend.
+    chromeAttached.delete(5);
+    const original = chromeMock.debugger.sendCommand.getMockImplementation()!;
+    chromeMock.debugger.sendCommand.mockImplementation((target, m, params) => {
+      if (m !== "Input.insertText" || !chromeAttached.has(5)) return original(target, m, params);
+      commands.push({ tabId: 5, method: m, params });
+      chromeAttached.delete(5);
+      return DETACHED();
+    });
+    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    expect(commands.filter((c) => c.method === "Input.insertText")).toHaveLength(2);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
+    handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
+    await attach(5);
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("sendIfAttached (B-104)", () => {
   it("sends the command when the tab has a session", async () => {
     await attach(7);
@@ -354,28 +473,32 @@ describe("sendIfAttached (B-104)", () => {
     expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
   });
 
-  /** End the session of `tabId` as the infobar Cancel button does, during a command. */
-  function cancelDuring(tabId: number, method: string, answer: () => Promise<unknown>): void {
-    const original = chromeMock.debugger.sendCommand.getMockImplementation()!;
-    chromeMock.debugger.sendCommand.mockImplementation((target, m, params) => {
-      if (m !== method) return original(target, m, params);
-      commands.push({ tabId, method: m, params });
-      chromeAttached.delete(tabId);
-      handleDebuggerDetach({ tabId }, "canceled_by_user");
-      return answer();
-    });
-  }
-
   it("the drag cleanup does not attach again after the user cancels the infobar", async () => {
     await attach(1);
-    cancelDuring(1, "Input.setInterceptDrags", () =>
-      Promise.reject(new Error("Detached while handling command.")),
+    cancelDuring(
+      1,
+      "Input.setInterceptDrags",
+      () => Promise.reject(new Error("Detached while handling command.")),
+      { enabled: false },
     );
     await expect(
       inputDrag({ tabId: 1, from: [10, 10], to: [100, 100], modifiers: [] }),
-    ).rejects.toThrow("Detached while handling command.");
+    ).resolves.toEqual({ mode: "mouse" });
     expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
     expect(await codeOf(attach(1))).toBe("DEBUGGER_DETACHED");
+  });
+
+  it("D-100: a cleanup that Chrome detaches during the command, before onDetach, keeps the mark", async () => {
+    await attach(7);
+    chromeMock.debugger.sendCommand.mockImplementationOnce(() => {
+      chromeAttached.delete(7);
+      return Promise.reject(new Error("Detached while handling command."));
+    });
+    await sendIfAttached(7, "Runtime.releaseObject", { objectId: "o1" });
+    expect(isAttached(7)).toBe(false);
+    handleDebuggerDetach({ tabId: 7 }, "canceled_by_user");
+    expect(await codeOf(attach(7))).toBe("DEBUGGER_DETACHED");
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
   });
 
   it("the javascript_tool release does not attach again after the user cancels the infobar", async () => {
