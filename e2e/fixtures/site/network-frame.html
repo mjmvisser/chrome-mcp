@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- No favicon request. -->
+    <link rel="icon" href="data:," />
+    <title>Network Frame</title>
+  </head>
+  <body>
+    <script>
+      fetch("/api/data?from=frame")
+        .then((response) => response.text())
+        .then(() => {
+          document.title = "Network Frame Done";
+        });
+    </script>
+  </body>
+</html>

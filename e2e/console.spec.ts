@@ -82,7 +82,7 @@ test("a first read attaches, returns the messages that Chrome replays, and notes
   const lines = entryLines(first);
   expect(lines.map((l) => l.slice(15, 20))).toEqual(["log  ", "warn ", "error", "info ", "error"]);
 
-  // A second read gives the same entries, without duplicates and without the note.
+  // A second read gives the same entries without the note.
   const second = await read(harness, tabId);
   expect(second).not.toContain("Capture started at");
   expect(entryLines(second)).toEqual(lines);

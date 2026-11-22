@@ -29,6 +29,9 @@ export type CdpEventHandler = (tabId: number, params: unknown) => void;
 /** Receives the id of a tab whose debugger session ended, and the reason. */
 export type DetachHandler = (tabId: number, reason: string) => void;
 
+/** Receives the id of a tab where a debugger session of this extension started. */
+export type AttachHandler = (tabId: number) => void;
+
 const attached = new Set<number>();
 const attaching = new Map<number, Promise<void>>();
 /** Tabs whose session the user ended. The next gated call gets `DEBUGGER_DETACHED` once. */
@@ -40,6 +43,7 @@ const declined = new Set<number>();
 const detachReported = new Set<number>();
 const eventHandlers = new Map<string, Set<CdpEventHandler>>();
 const detachHandlers = new Set<DetachHandler>();
+const attachHandlers = new Set<AttachHandler>();
 let restored: Promise<void> | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -150,6 +154,8 @@ async function attachNow(tabId: number): Promise<void> {
     await enableDomains(tabId);
   } catch (err) {
     await chrome.debugger.detach({ tabId }).catch(() => undefined);
+    // Chrome fires no `onDetach` for this detach, so the handlers run here.
+    notifyDetached(tabId, "detached");
     const message = messageOf(err);
     // The frame of another extension can load between the attach and these commands (D-094).
     if (OTHER_EXTENSION_FRAME.test(message)) throw attachError(message, { cause: err });
@@ -159,6 +165,7 @@ async function attachNow(tabId: number): Promise<void> {
   }
   attached.add(tabId);
   detachReported.delete(tabId);
+  notifyAttached(tabId);
   await persist();
   // An adopted session already has its infobar.
   if (first && !adopted) await waitForInfobar(tabId, heightBefore);
@@ -305,6 +312,28 @@ export function onDetached(handler: DetachHandler): () => void {
   };
 }
 
+/**
+ * Subscribe to the start of a session: an attach, or the adoption of a session from an earlier
+ * worker. The handlers run after the enable commands, so events of the session can come
+ * first. Returns the unsubscribe.
+ */
+export function onAttached(handler: AttachHandler): () => void {
+  attachHandlers.add(handler);
+  return () => {
+    attachHandlers.delete(handler);
+  };
+}
+
+function notifyAttached(tabId: number): void {
+  for (const handler of [...attachHandlers]) {
+    try {
+      handler(tabId);
+    } catch (err) {
+      console.error("debugger: attach handler failed", err);
+    }
+  }
+}
+
 function notifyDetached(tabId: number, reason: string): void {
   for (const handler of [...detachHandlers]) {
     try {
@@ -381,6 +410,7 @@ export function resetDebuggerForTests(): void {
   detachReported.clear();
   eventHandlers.clear();
   detachHandlers.clear();
+  attachHandlers.clear();
   restored = undefined;
   clearTimeout(idleTimer);
   idleTimer = undefined;

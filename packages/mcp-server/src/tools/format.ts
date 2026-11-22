@@ -59,3 +59,16 @@ export function withPageLines<T extends { pageUrl: string }>(
   }
   return lines;
 }
+
+/**
+ * A first-read check for one read tool (TSD-07 sections 2.4 and 3.3). The returned function
+ * keeps the `captureSince` of the last read of each tab. It gives true if the value is new.
+ */
+export function firstReadTracker(): (tabId: number, captureSince: number) => boolean {
+  const seen = new Map<number, number>();
+  return (tabId, captureSince) => {
+    const first = seen.get(tabId) !== captureSince;
+    seen.set(tabId, captureSince);
+    return first;
+  };
+}

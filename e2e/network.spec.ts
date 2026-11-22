@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import type { Page } from "@playwright/test";
 import { API_DATA_BODY, expect, openMcpTab, test, type Harness } from "./harness.js";
 
 /** The request lines of a `read_network_requests` result: the lines that start with a method. */
@@ -124,4 +125,39 @@ test("a first read attaches and notes the capture start; the requests of a new p
     `page: ${harness.fixtureUrl("network.html")}`,
     expect.stringMatching(/^GET 200 Fetch \d+ms \d+B http:\/\/localhost:\d+\/api\/data$/),
   ]);
+});
+
+test("a tab session misses the requests of a cross-site iframe; networkidle then times out", async ({
+  harness,
+}) => {
+  const tabId = await openNetworkTab(harness);
+  const frameUrl = harness.fixtureUrl("network-frame.html", "frame.test");
+  await run(
+    harness,
+    tabId,
+    `await new Promise((resolve) => { const f = document.createElement("iframe"); f.onload = resolve; f.src = ${JSON.stringify(frameUrl)}; document.body.append(f); })`,
+  );
+  const page = harness.context.pages().find((p) => p.url() === harness.fixtureUrl("network.html"));
+  expect(page).toBeDefined();
+  const frame = page?.frames().find((f) => f.url() === frameUrl);
+  // The fetch of the iframe ended.
+  await expect.poll(() => frame?.title()).toBe("Network Frame Done");
+  // The iframe is out of process: it is a target of its own.
+  const cdp = await harness.context.newCDPSession(page as Page);
+  const { targetInfos } = (await cdp.send("Target.getTargets")) as {
+    targetInfos: { type: string; url: string }[];
+  };
+  expect(targetInfos.some((t) => t.type === "iframe" && t.url === frameUrl)).toBe(true);
+  // The tab session sees the document request and its response, but not its end. The fetch
+  // of the iframe is missing.
+  expect(requestLines(await read(harness, tabId))).toEqual([`GET 200 Document … - ${frameUrl}`]);
+  // The document request of a cross-site iframe never ends in the tab session, so a page with
+  // such an iframe does not become idle.
+  const idle = await harness.callTool("navigate", {
+    tabId,
+    url: harness.fixtureUrl("iframe-blocked.html"),
+    waitUntil: "networkidle",
+    timeoutMs: 3000,
+  });
+  expect(idle.text).toMatch(/ "Iframe Blocked" \(timeout, \d+ ms\)$/);
 });

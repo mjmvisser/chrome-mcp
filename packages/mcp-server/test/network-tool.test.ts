@@ -93,6 +93,14 @@ describe("read_network_requests output", () => {
       "    }",
     ]);
     expect(formatRequest(req({ responseBody: "" })).split("\n")[1]).toBe("  response body:");
+    expect(formatRequest(req({ responseBody: "ok  \t" })).split("\n")[1]).toBe(
+      "  response body: ok  \t",
+    );
+    expect(
+      formatRequest(req({ responseBody: "\nnext" }))
+        .split("\n")
+        .slice(1),
+    ).toEqual(["  response body:", "    next"]);
   });
 
   it("writes the header, the first-read note, and a page line for each change of page", () => {

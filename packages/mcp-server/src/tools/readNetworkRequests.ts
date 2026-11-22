@@ -5,11 +5,10 @@ import {
   type NetworkReadResult,
 } from "@local-chrome-mcp/shared";
 import type { ToolHandler } from "./context.js";
-import { capText, textResult, withPageLines } from "./format.js";
+import { capText, firstReadTracker, textResult, withPageLines } from "./format.js";
 import { MAX_OUTPUT_CHARS, utcTime } from "./readConsoleMessages.js";
 
-/** For each tab: the `captureSince` of the last read. A new value means a first read. */
-const seenCaptureSince = new Map<number, number>();
+const isFirstRead = firstReadTracker();
 
 /**
  * A byte count as TSD-07 section 3.3 gives it: `<n>B` below 1000 bytes, else kB or MB
@@ -22,10 +21,14 @@ export function formatSize(bytes: number | undefined): string {
   return `${(bytes / 1_000_000).toFixed(1)}MB`;
 }
 
-/** `  <label>: <first line>`, and 4 spaces before each later line of the body. */
+/**
+ * `  <label>: <first line>`, and 4 spaces before each later line of the body. An empty first
+ * line gives `  <label>:` without a space at the end. The body text does not change.
+ */
 function bodyLines(label: string, body: string): string[] {
   const [first = "", ...rest] = body.split("\n");
-  return [`  ${label}: ${first}`.trimEnd(), ...rest.map((line) => `    ${line}`)];
+  const head = first === "" ? `  ${label}:` : `  ${label}: ${first}`;
+  return [head, ...rest.map((line) => `    ${line}`)];
 }
 
 /**
@@ -46,8 +49,9 @@ export function formatRequest(request: NetworkEntry): string {
     request.url,
   ].join(" ");
   const lines = [line];
-  if (request.requestBody !== undefined)
+  if (request.requestBody !== undefined) {
     lines.push(...bodyLines("request body", request.requestBody));
+  }
   if (request.responseBody !== undefined) {
     lines.push(...bodyLines("response body", request.responseBody));
   }
@@ -86,7 +90,5 @@ export const readNetworkRequests: ToolHandler<"read_network_requests"> = async (
     { timeoutMs: methodTimeoutMs("network.read") },
   );
   const result = NetworkReadResultSchema.parse(raw);
-  const firstRead = seenCaptureSince.get(args.tabId) !== result.captureSince;
-  seenCaptureSince.set(args.tabId, result.captureSince);
-  return textResult(formatNetworkRead(result, firstRead));
+  return textResult(formatNetworkRead(result, isFirstRead(args.tabId, result.captureSince)));
 };

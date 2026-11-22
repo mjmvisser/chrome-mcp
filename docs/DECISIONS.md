@@ -111,6 +111,7 @@ Rules:
 | D-102 | 2026-11-22 | Console and network output show the page URL when it changes | Accepted |
 | D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Proposed |
 | D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Proposed |
+| D-105 | 2026-11-22 | `clear` keeps the network requests that are still pending | Accepted |
 
 ---
 
@@ -816,3 +817,9 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** The benchmark (B-064) is `e2e/bench.ts`. It uses the E2E harness to start Playwright Chromium, the extension, and the servers. The root script `bench` runs it with `node --import ./e2e/ts-loader.mjs e2e/bench.ts`. Node 22 removes the TypeScript types. `e2e/ts-loader.mjs` maps the `./name.js` imports to `./name.ts`. The `mcp-server` workspace has no `bench` script.
 - **Alternatives:** A script in `packages/mcp-server`, which cannot use the harness without a copy of it; an esbuild bundle, which breaks the harness paths that come from `import.meta.url`; a `tsx` dependency; a Playwright test file, which cannot take the `--real` argument.
 - **Reason:** One harness for the E2E tests and the benchmark. No new dependency. The `e2e/` TypeScript project typechecks the file.
+
+## D-105: `clear` keeps the network requests that are still pending
+
+- **Decision:** `read_network_requests` with `clear: true` removes only the requests that finished or failed. A request that is still pending stays in the buffer. The next read shows it again, with its result if it ended (B-061).
+- **Alternatives:** `clear` removes all requests, also the pending ones, and TSD-07 states that their results are lost.
+- **Reason:** The product owner chose it on 2026-11-22, after the M6 code review. A read shows a pending request with `…` for the status and the duration. If `clear` removed it, its later events would find no entry, and the agent would never see the result.

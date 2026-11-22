@@ -195,6 +195,7 @@ attachIfPossible(tabId): Promise<boolean>  // gate step 7 for tabs.navigate and 
 send<T>(tabId, method, params?): Promise<T> // attaches first if needed
 sendIfAttached(tabId, method, params?): Promise<void> // cleanup commands; never attaches
 on(method, handler: (tabId, params) => void): () => void      // returns the unsubscribe function
+onAttached(handler: (tabId) => void): () => void              // attach or adoption, after the enable commands
 onDetached(handler: (tabId, reason) => void): () => void      // Chrome detach and detach(tabId)
 isAttached(tabId): boolean
 detach(tabId), detachAll(): Promise<void>
@@ -203,13 +204,14 @@ detach(tabId), detachAll(): Promise<void>
 - `input.ts`, `capture.ts`, `observe.ts`, and `js.evaluate` use `send` for commands and `on` for events. Event handlers run synchronously. An error in one handler does not stop the others.
 - Cleanup commands use `sendIfAttached`: `Input.setInterceptDrags { enabled: false }` at the end of a drag, `Runtime.releaseObject` in `js.evaluate`, and `Page.crash` for a stuck tab. If the tab has no session, `sendIfAttached` sends nothing and resolves. If Chrome says that the session is gone, or that the session ended during the command, it drops the tab state and resolves. A cleanup command thus does not attach again after the user cancels the infobar, and it does not use the one `DEBUGGER_DETACHED` result.
 - Protocol version `"1.3"`.
-- After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`, `Page.setInterceptFileChooserDialog { enabled: true }`. If one of these fails, the extension detaches and returns `DEBUGGER_ATTACH_FAILED`. TSD-07 owns the console and network handlers. Section 8 owns the dialog handlers.
+- After attach: `Runtime.enable`, `Log.enable`, `Network.enable`, `Page.enable`, `Page.setInterceptFileChooserDialog { enabled: true }`. If one of these fails, the extension detaches, runs the `onDetached` handlers, and returns `DEBUGGER_ATTACH_FAILED`. TSD-07 owns the console and network handlers. Section 8 owns the dialog handlers.
 - The ids of attached tabs are stored in `attachedTabIds`.
 - `onDetach(source, reason)`:
   - `target_closed`: drop the tab state.
   - `canceled_by_user`: drop the tab state and mark it `declined`. The next gated call on that tab returns `DEBUGGER_DETACHED` once, so the agent asks the user. The call after that may attach again. The `declined` mark is in memory only.
   - `onDetach` also fires when DevTools opens on the tab. Any reason other than `target_closed` is treated like `canceled_by_user`.
 - `detach(tabId)` runs the `onDetached` handlers itself, because Chrome fires no `onDetach` for a detach by the extension.
+- The `onAttached` handlers run at the end of an attach, also when `attach` adopts a session of this extension. They run after the enable commands, so events of the session can come before them. The re-adoption on wake does not run them. `observe.ts` uses them to start the capture state and the page URL lookup (TSD-07 section 1).
 - On wake: the ids in `attachedTabIds` count as attached at once. For each id, send `Runtime.evaluate { expression: "1" }` in the background. If it fails with a "not attached" error, drop the tab state. Else enable the domains again (enable calls are idempotent). `chrome.debugger.getTargets()` is not used for this, because its `attached` flag is true for any debugger client.
 - No call waits for the probe. While a dialog is open, `Runtime.evaluate` gets no answer, and `dialog.handle` must still work.
 - If `send` gets a "not attached" error, the session ended while the worker was stopped. Chrome did not run the command. `send` drops the tab state, attaches again, and sends the command one more time.

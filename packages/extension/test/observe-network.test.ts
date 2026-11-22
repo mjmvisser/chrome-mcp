@@ -20,6 +20,7 @@ import { RouterError } from "../src/router.js";
 
 vi.mock("../src/debugger.js", () => ({
   on: vi.fn(() => () => undefined),
+  onAttached: vi.fn(() => () => undefined),
   onDetached: vi.fn(() => () => undefined),
   send: vi.fn(),
 }));
@@ -81,6 +82,15 @@ function params(p: Partial<NetworkReadParams> = {}): NetworkReadParams {
     maxBodyBytes: 10000,
     ...p,
   };
+}
+
+/** A promise and the function that resolves it. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -166,7 +176,8 @@ describe("network events", () => {
 
   it("keeps 1000 entries and counts the overflow in dropped; clear resets both", async () => {
     for (let i = 0; i < 1500; i++) request(`r${i}`, `http://a.test/${i}`);
-    finish("r0"); // dropped from the buffer: no effect
+    // r0 to r499 are dropped from the buffer: their events have no effect.
+    for (let i = 0; i < 1500; i++) finish(`r${i}`);
     const result = await networkRead(params({ limit: 1000, clear: true }));
     expect(MAX_NETWORK_ENTRIES).toBe(1000);
     expect(result.dropped).toBe(500);
@@ -263,6 +274,129 @@ describe("bodies", () => {
     const { requests } = await networkRead(params());
     expect(requests[0]).not.toHaveProperty("responseBody");
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("clear (TSD-07 section 3.3, D-105)", () => {
+  const fail = (requestId: string): void =>
+    handleLoadingFailed(TAB, { requestId, timestamp: 11, errorText: "net::ERR_FAILED" });
+
+  it("keeps a pending request; the next read shows it with its result", async () => {
+    request("done", "http://a.test/done");
+    finish("done");
+    request("bad", "http://a.test/bad");
+    fail("bad");
+    request("go", "http://a.test/go");
+    request("go", "http://a.test/home", { redirectStatus: 302 });
+    request("slow", "http://a.test/slow");
+    const first = await networkRead(params({ clear: true }));
+    expect(first.requests.map((r) => [r.url, r.status])).toEqual([
+      ["http://a.test/done", undefined],
+      ["http://a.test/bad", undefined],
+      ["http://a.test/go", 302],
+      ["http://a.test/home", undefined],
+      ["http://a.test/slow", undefined],
+    ]);
+    respond("go");
+    finish("go");
+    respond("slow", 201);
+    finish("slow");
+    const second = await networkRead(params({ clear: true }));
+    expect(second.requests.map((r) => [r.url, r.status])).toEqual([
+      ["http://a.test/home", 200],
+      ["http://a.test/slow", 201],
+    ]);
+    expect((await networkRead(params())).requests).toEqual([]);
+  });
+
+  it("removes the ended entries outside the urlPattern and the limit too", async () => {
+    for (const id of ["a", "b", "c"]) {
+      request(id, `http://a.test/${id}`);
+      finish(id);
+    }
+    await networkRead(params({ clear: true, urlPattern: "/c$", limit: 1 }));
+    expect((await networkRead(params())).requests).toEqual([]);
+  });
+
+  it("keeps the entries of events that arrive while a body command runs", async () => {
+    const body = deferred<{ body: string; base64Encoded: boolean }>();
+    vi.mocked(send).mockReturnValue(body.promise);
+    request("1", "http://a.test/old");
+    finish("1");
+    const read = networkRead(params({ clear: true, includeBodies: true }));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    request("2", "http://a.test/new");
+    finish("2");
+    body.resolve({ body: "old", base64Encoded: false });
+    expect((await read).requests.map((r) => r.url)).toEqual(["http://a.test/old"]);
+    expect((await networkRead(params())).requests.map((r) => r.url)).toEqual(["http://a.test/new"]);
+  });
+
+  it("subtracts the dropped value of the read; drops during the body commands stay", async () => {
+    for (let i = 0; i < 1001; i++) {
+      request(`r${i}`, `http://a.test/${i}`);
+      finish(`r${i}`);
+    }
+    const body = deferred<{ body: string; base64Encoded: boolean }>();
+    vi.mocked(send).mockReturnValueOnce(body.promise);
+    vi.mocked(send).mockResolvedValue({ body: "", base64Encoded: false });
+    const read = networkRead(params({ clear: true, includeBodies: true, limit: 1 }));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    request("late", "http://a.test/late");
+    body.resolve({ body: "x", base64Encoded: false });
+    expect((await read).dropped).toBe(1);
+    const after = await networkRead(params());
+    expect(after.dropped).toBe(1);
+    expect(after.requests.map((r) => r.url)).toEqual(["http://a.test/late"]);
+  });
+
+  it("keeps all entries when a body command gives a session error", async () => {
+    request("1", "http://a.test/a");
+    finish("1");
+    const detached = new RouterError(-32000, "ended", "DEBUGGER_DETACHED");
+    vi.mocked(send).mockRejectedValue(detached);
+    await expect(networkRead(params({ clear: true, includeBodies: true }))).rejects.toBe(detached);
+    expect((await networkRead(params())).requests.map((r) => r.url)).toEqual(["http://a.test/a"]);
+  });
+});
+
+describe("body commands run one after the other", () => {
+  it("sends the next body command only after the one before it answered", async () => {
+    const first = deferred<{ body: string; base64Encoded: boolean }>();
+    vi.mocked(send).mockReturnValueOnce(first.promise);
+    vi.mocked(send).mockResolvedValue({ body: "b", base64Encoded: false });
+    request("1", "http://a.test/a");
+    finish("1");
+    request("2", "http://a.test/b");
+    finish("2");
+    const read = networkRead(params({ includeBodies: true }));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(send).toHaveBeenCalledTimes(1);
+    first.resolve({ body: "a", base64Encoded: false });
+    expect((await read).requests.map((r) => r.responseBody)).toEqual(["a", "b"]);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops at the first gate or session error and sends no more commands", async () => {
+    for (const id of ["1", "2", "3"]) {
+      request(id, `http://a.test/${id}`, { hasPostData: true, method: "POST" });
+      finish(id);
+    }
+    const detached = new RouterError(-32000, "ended", "DEBUGGER_DETACHED");
+    vi.mocked(send).mockResolvedValueOnce({ postData: "q=1" });
+    vi.mocked(send).mockRejectedValueOnce(detached);
+    vi.mocked(send).mockResolvedValue({ body: "x", base64Encoded: false });
+    await expect(networkRead(params({ includeBodies: true }))).rejects.toBe(detached);
+    expect(vi.mocked(send).mock.calls.map((c) => c[1])).toEqual([
+      "Network.getRequestPostData",
+      "Network.getResponseBody",
+    ]);
+    const gate = new GateError("DEBUGGER_DETACHED", "declined");
+    vi.mocked(send).mockReset();
+    vi.mocked(send).mockRejectedValueOnce(gate);
+    await expect(networkRead(params({ includeBodies: true }))).rejects.toBe(gate);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 

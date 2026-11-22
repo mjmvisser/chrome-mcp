@@ -6,11 +6,12 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/observe.ts` · Tools: 
 
 - Capture starts when the debugger attaches to a tab (TSD-04 section 7). The attach enables `Runtime`, `Log`, and `Network`.
 - The debugger attaches on the first gated call to a tab (D-026), so capture starts with the agent's first action on that tab.
-- The capture state of a tab starts at the first CDP event or the first read after the attach. Events come only from tabs with a session, so `captureSince` is the attach time.
+- The capture state of a tab starts at the first CDP event of the session or at the end of the attach (`onAttached`, TSD-04 section 7), whichever occurs first. Both occur during the attach, so `captureSince` is the attach time.
+- A service worker that adopted a session on wake has no attach. Then the first CDP event or the first read creates the capture state, and `captureSince` is that time.
 - If `read_console_messages` or `read_network_requests` is the first call on a tab, it attaches and returns what exists. `Runtime.enable` replays console messages and exceptions that the page logged before the attach (Chrome keeps a limited number). Verified in Chromium 1255 (E2E test "a first read attaches"). Network requests from before the attach are not available. The output says `capture started at <time>; reload the page to capture page-load requests`.
 - Buffers live in service worker memory per tab (SDD section 5). An attached debugger keeps the worker alive (Chrome ≥ 118), so buffers are lost only after `detachAll` (60 s without the bridge) lets the worker stop. The output then shows a new `captureSince` time.
 - Buffers clear on tab close and on debugger detach. They do **not** clear on navigation, so the agent can see errors from a page that redirected. Each entry records the page URL at capture time.
-- The page URL comes from `chrome.tabs.get` when the capture state starts, and from each main-frame `Page.frameNavigated` event. Same-document navigations do not change it.
+- The page URL comes from `chrome.tabs.get` at the end of the attach, and from each main-frame `Page.frameNavigated` event. Same-document navigations do not change it. After `Page.enable`, each commit sends `Page.frameNavigated`, so the `chrome.tabs.get` value is not older than the events. A service worker that adopted a session calls `chrome.tabs.get` at the first read.
 
 ## 2. Console
 
@@ -35,7 +36,7 @@ CDP lines and columns start at 0. Entries add 1, as DevTools shows them. For `Lo
 | array with `preview` | `[1, "x", …]` from preview properties |
 | other (errors, nodes, dates, functions, and other subtypes) | `description` |
 
-- `%s`, `%d`, `%i`, `%f`, `%o`, `%O`, `%c` in the first string argument are applied. `%c` is dropped with its argument. `%d` and `%i` give the integer part of a number, else `NaN`. A specifier without an argument stays in the text. The arguments that are left follow, separated by spaces.
+- `%s`, `%d`, `%i`, `%f`, `%o`, `%O`, `%c` in the first string argument are applied. `%c` is dropped with its argument. `%d` and `%i` give the integer part of a number, else `NaN`. `%%` gives `%` and uses no argument, as in Chrome. A specifier without an argument stays in the text. The arguments that are left follow, separated by spaces.
 - Entry text cap: 2000 characters, then ` [truncated: <n> more characters; read the value with javascript_tool]`.
 
 ### 2.3 Entry
@@ -89,6 +90,12 @@ page: https://app.acme.test/home
 
 Data URLs and requests from extensions are ignored. A request is from an extension if its URL, `initiator.url`, or the URL of the first frame of `initiator.stack` starts with `chrome-extension:`.
 
+Limit: the tab session does not get all Network events of an out-of-process iframe. Site isolation puts a cross-site iframe in a different process. Verified in Chromium 1255 (E2E test "a tab session misses the requests of a cross-site iframe"):
+
+- The document request of the iframe has `requestWillBeSent` and `responseReceived`, but no `loadingFinished`. Its entry stays pending, and `clear` does not remove it (section 3.3).
+- The requests that the iframe makes are missing.
+- The in-flight count (section 3.4) keeps the document request until the next main-frame navigation. Thus `navigate` with `networkidle` on a page with a cross-site iframe ends with `waited: timeout`.
+
 ### 3.2 Entry
 
 ```ts
@@ -106,8 +113,13 @@ Data URLs and requests from extensions are ignored. A request is from an extensi
 
 - Ring buffer: 1000 entries per tab. `dropped` counts the overflow.
 - Filter order: `urlPattern` (`new RegExp(urlPattern, "i")` on `url`; an invalid pattern gives `INVALID_ARGUMENT`), then the last `limit` entries.
-- `clear: true` empties the buffer and sets `dropped` to 0. This occurs before the body commands, so the entries of events that arrive during these commands stay for the next read. `captureSince` does not change.
+- `clear: true` runs after the body commands. It removes the entries that had ended when the read started: finished, failed, or closed by a redirect (D-105). It subtracts the `dropped` value of the result from `dropped`. `captureSince` does not change.
+  - A pending entry stays in the buffer. The next read shows it again, with its result if it ended.
+  - `clear` also removes the ended entries that `urlPattern` or `limit` kept out of the result.
+  - The entries of events that arrive during the body commands stay for the next read.
+  - If a body command gives a gate error or `DEBUGGER_DETACHED`, the call fails and `clear` removes nothing.
 - `includeBodies`, for each entry in the result:
+  - The extension sends the body commands one at a time. After a gate error or `DEBUGGER_DETACHED`, it sends no more commands. Thus no body command attaches again after the user ended the session.
   - Request body: `Network.getRequestPostData` if `hasPostData`.
   - Response body: `Network.getResponseBody` if `finished` and the type is not `Image`, `Media`, `Font`, or `Stylesheet`. Other entries have no response body.
   - The body commands take a `requestId`, and all hops of a redirect chain use the same one. Thus the extension asks for the bodies of the last hop only. A redirected entry gets no response body. If it has `hasPostData`, its request body is `<body not available>`. What Chrome returns for an earlier hop is not verified.

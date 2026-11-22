@@ -6,7 +6,7 @@ import type {
   NetworkReadParams,
   NetworkReadResult,
 } from "@local-chrome-mcp/shared";
-import { on, onDetached, send } from "./debugger.js";
+import { on, onAttached, onDetached, send } from "./debugger.js";
 import type { RemoteObject } from "./js.js";
 import { GateError } from "./permissions.js";
 import { RouterError } from "./router.js";
@@ -133,13 +133,19 @@ interface StoredRequest {
   redirected: boolean;
 }
 
-/** The capture state of one tab. It exists from the first event or read after the attach. */
+/**
+ * The capture state of one tab. The first event of the session or the end of the attach
+ * creates it, so `captureSince` is the attach time (TSD-07 section 1).
+ */
 interface TabCapture {
   captureSince: number;
   /** The URL of the page now. Undefined until the first value is known. */
   pageUrl: string | undefined;
-  /** Resolves when the entries captured before the first page URL have their `pageUrl`. */
-  ready: Promise<void>;
+  /**
+   * Resolves when the entries captured before the first page URL have their `pageUrl`.
+   * Undefined until the page URL lookup starts.
+   */
+  ready: Promise<void> | undefined;
   console: Stored[];
   consoleKeys: Set<string>;
   consoleDropped: number;
@@ -157,8 +163,9 @@ interface TabCapture {
 const captures = new Map<number, TabCapture>();
 
 /**
- * The capture state of the tab, created on first use. Events come only from tabs with a
- * debugger session, and a read attaches first, so creation is at the attach (TSD-07 section 1).
+ * The capture state of the tab, created on first use: the first event of the session or the
+ * end of the attach. A worker that re-adopted a session has no attach, so there the first
+ * event or read creates it.
  */
 function captureOf(tabId: number): TabCapture {
   const existing = captures.get(tabId);
@@ -166,7 +173,7 @@ function captureOf(tabId: number): TabCapture {
   const capture: TabCapture = {
     captureSince: Date.now(),
     pageUrl: undefined,
-    ready: Promise.resolve(),
+    ready: undefined,
     console: [],
     consoleKeys: new Set(),
     consoleDropped: 0,
@@ -175,17 +182,27 @@ function captureOf(tabId: number): TabCapture {
     networkDropped: 0,
     inFlight: new Map(),
   };
+  captures.set(tabId, capture);
+  return capture;
+}
+
+/**
+ * Start the page URL lookup once, and give the promise that resolves when it is done. It
+ * starts at the end of the attach: after `Page.enable`, each later commit sends
+ * `Page.frameNavigated`, so the URL cannot be older than the events. A worker that re-adopted
+ * a session starts it at the first read.
+ */
+function pageUrlReady(tabId: number, capture: TabCapture): Promise<void> {
   const fill = (url: string): void => {
     for (const stored of capture.console) stored.entry.pageUrl ??= url;
     for (const stored of capture.network) stored.entry.pageUrl ??= url;
     capture.pageUrl ??= url;
   };
-  capture.ready = chrome.tabs.get(tabId).then(
+  capture.ready ??= chrome.tabs.get(tabId).then(
     (tab) => fill(tab.url ?? ""),
     () => fill(""),
   );
-  captures.set(tabId, capture);
-  return capture;
+  return capture.ready;
 }
 
 /** Add an entry. A key already in the buffer means a replayed message (OB-11). */
@@ -268,7 +285,7 @@ function applySpecifier(spec: string, arg: ConsoleArg): string {
 /**
  * The text of a console call: the specifiers `%s %d %i %f %o %O %c` in a first string argument
  * use the next arguments, and the arguments that are left follow, separated by spaces. A
- * specifier without an argument stays as it is.
+ * specifier without an argument stays as it is. `%%` gives `%` and uses no argument.
  */
 export function formatArgs(args: ConsoleArg[]): string {
   const [first, ...rest] = args;
@@ -277,7 +294,8 @@ export function formatArgs(args: ConsoleArg[]): string {
   const parts: string[] = [];
   if (first.type === "string" && typeof first.value === "string") {
     parts.push(
-      first.value.replace(/%([sdifoOc])/g, (match, spec: string) => {
+      first.value.replace(/%([sdifoOc%])/g, (match, spec: string) => {
+        if (spec === "%") return "%";
         const arg = rest[next];
         if (!arg) return match;
         next += 1;
@@ -529,6 +547,9 @@ export function initObserve(): void {
   on("Network.loadingFinished", handleLoadingFinished);
   on("Network.loadingFailed", handleLoadingFailed);
   on("Page.frameNavigated", handleFrameNavigated);
+  onAttached((tabId) => {
+    void pageUrlReady(tabId, captureOf(tabId));
+  });
   onDetached((tabId) => {
     captures.delete(tabId);
   });
@@ -555,7 +576,7 @@ export async function consoleRead(params: ConsoleReadParams): Promise<ConsoleRea
   const { tabId, pattern, onlyErrors, limit, clear } = params;
   const regex = regexOf("pattern", pattern);
   const capture = captureOf(tabId);
-  await capture.ready;
+  await pageUrlReady(tabId, capture);
   let entries = capture.console.map((stored) => stored.entry);
   if (onlyErrors) entries = entries.filter((e) => e.level === "error");
   if (regex) entries = entries.filter((e) => regex.test(e.text));
@@ -575,7 +596,7 @@ export async function consoleRead(params: ConsoleReadParams): Promise<ConsoleRea
 /** Chrome gives no response body for these types (TSD-07 section 3.3). */
 const NO_BODY_TYPES = new Set(["Image", "Media", "Font", "Stylesheet"]);
 
-export const BODY_NOT_AVAILABLE = "<body not available>";
+const BODY_NOT_AVAILABLE = "<body not available>";
 
 /** The byte count of a base64 string, without decoding it. */
 function base64Bytes(data: string): number {
@@ -650,34 +671,41 @@ async function bodiesOf(
   return bodies;
 }
 
+/** The request finished, failed, or was closed by a redirect. */
+function isEnded(stored: StoredRequest): boolean {
+  return stored.finished || stored.redirected || stored.entry.failed === true;
+}
+
 /**
  * `network.read` (TSD-07 section 3.3). Filter order: `urlPattern`, then the last `limit`
- * entries. `clear` empties the buffer and resets `dropped` before the body commands run, so
- * the entries of events that arrive during these commands stay for the next read.
+ * entries. The body commands run one after the other: after a gate or session error, no more
+ * commands run, so no command attaches again after the user ended the session. `clear` runs
+ * after the body commands. It removes only the entries that had ended when the read started
+ * (D-105), and subtracts the `dropped` value of the result.
  */
 export async function networkRead(params: NetworkReadParams): Promise<NetworkReadResult> {
   const { tabId, urlPattern, limit, clear, includeBodies, maxBodyBytes } = params;
   const regex = regexOf("urlPattern", urlPattern);
   const capture = captureOf(tabId);
-  await capture.ready;
+  await pageUrlReady(tabId, capture);
   let stored = capture.network;
   if (regex) stored = stored.filter((s) => regex.test(s.entry.url));
   const copies = stored.slice(-limit).map((s) => ({
     ...s,
     entry: { ...s.entry, pageUrl: s.entry.pageUrl ?? "" },
   }));
+  const ended = new Set(capture.network.filter(isEnded));
   const dropped = capture.networkDropped;
-  if (clear) {
-    capture.network = [];
-    capture.networkOpen.clear();
-    capture.networkDropped = 0;
+  const requests: NetworkEntry[] = [];
+  for (const s of copies) {
+    requests.push(
+      includeBodies ? { ...s.entry, ...(await bodiesOf(tabId, s, maxBodyBytes)) } : s.entry,
+    );
   }
-  const requests = await Promise.all(
-    copies.map(async (s): Promise<NetworkEntry> => {
-      if (!includeBodies) return s.entry;
-      return { ...s.entry, ...(await bodiesOf(tabId, s, maxBodyBytes)) };
-    }),
-  );
+  if (clear) {
+    capture.network = capture.network.filter((s) => !ended.has(s));
+    capture.networkDropped -= dropped;
+  }
   return { requests, dropped, captureSince: capture.captureSince };
 }
 

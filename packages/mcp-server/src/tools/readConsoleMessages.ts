@@ -5,13 +5,12 @@ import {
   type ConsoleReadResult,
 } from "@local-chrome-mcp/shared";
 import type { ToolHandler } from "./context.js";
-import { capText, textResult, withPageLines } from "./format.js";
+import { capText, firstReadTracker, textResult, withPageLines } from "./format.js";
 
 /** Tool text output cap in characters (TSD-07 section 4). */
 export const MAX_OUTPUT_CHARS = 40000;
 
-/** For each tab: the `captureSince` of the last read. A new value means a first read. */
-const seenCaptureSince = new Map<number, number>();
+const isFirstRead = firstReadTracker();
 
 /** `HH:MM:SS.mmm` in UTC (D-101). */
 export function utcTime(ms: number): string {
@@ -61,7 +60,5 @@ export const readConsoleMessages: ToolHandler<"read_console_messages"> = async (
     { timeoutMs: methodTimeoutMs("console.read") },
   );
   const result = ConsoleReadResultSchema.parse(raw);
-  const firstRead = seenCaptureSince.get(args.tabId) !== result.captureSince;
-  seenCaptureSince.set(args.tabId, result.captureSince);
-  return textResult(formatConsoleRead(result, firstRead));
+  return textResult(formatConsoleRead(result, isFirstRead(args.tabId, result.captureSince)));
 };

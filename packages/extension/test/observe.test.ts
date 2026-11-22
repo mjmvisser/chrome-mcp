@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConsoleReadParams } from "@local-chrome-mcp/shared";
-import { on, onDetached } from "../src/debugger.js";
+import { on, onAttached, onDetached } from "../src/debugger.js";
 import {
   argText,
   capText,
@@ -19,6 +19,7 @@ import type { GateError } from "../src/permissions.js";
 
 vi.mock("../src/debugger.js", () => ({
   on: vi.fn(() => () => undefined),
+  onAttached: vi.fn(() => () => undefined),
   onDetached: vi.fn(() => () => undefined),
 }));
 
@@ -50,6 +51,7 @@ const texts = async (p: Partial<ConsoleReadParams> = {}): Promise<string[]> =>
 beforeEach(() => {
   resetObserveForTests();
   vi.mocked(on).mockClear();
+  vi.mocked(onAttached).mockClear();
   vi.mocked(onDetached).mockClear();
   vi.stubGlobal("chrome", {
     tabs: { get: vi.fn(() => Promise.resolve({ url: "http://a.test/start" })) },
@@ -74,6 +76,12 @@ describe("formatArgs", () => {
     expect(formatArgs([str("%o and %O"), obj, obj])).toBe("{a: 1} and {a: 1}");
     expect(formatArgs([str("left %s %s"), str("one")])).toBe("left one %s");
     expect(formatArgs([num(1), str("two"), { type: "undefined" }])).toBe("1 two undefined");
+  });
+
+  it("gives a literal % for %%, which uses no argument", () => {
+    expect(formatArgs([str("100%% of %s"), str("tests")])).toBe("100% of tests");
+    expect(formatArgs([str("%%s"), str("x")])).toBe("%s x");
+    expect(formatArgs([str("%%%d"), num(5)])).toBe("%5");
   });
 });
 
@@ -242,7 +250,38 @@ describe("console buffer", () => {
     ]);
   });
 
-  it("starts capture at the first read when no event came before", async () => {
+  it("captureSince is the attach time; the page URL lookup starts at the end of the attach", async () => {
+    vi.useFakeTimers({ now: 1000 });
+    try {
+      initObserve();
+      const attached = vi.mocked(onAttached).mock.calls[0]?.[0];
+      const detached = vi.mocked(onDetached).mock.calls[0]?.[0];
+      // Runtime.enable replays a message before the attach ends.
+      log("replayed");
+      expect(chrome.tabs.get).not.toHaveBeenCalled();
+      vi.setSystemTime(1010);
+      attached?.(TAB);
+      expect(chrome.tabs.get).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(5000);
+      log("later");
+      const first = await consoleRead(params());
+      expect(first.captureSince).toBe(1000);
+      expect(first.entries.map((e) => [e.text, e.pageUrl])).toEqual([
+        ["replayed", "http://a.test/start"],
+        ["later", "http://a.test/start"],
+      ]);
+      // Without events during the attach, the end of the attach starts the capture.
+      detached?.(TAB, "canceled_by_user");
+      vi.setSystemTime(9000);
+      attached?.(TAB);
+      vi.setSystemTime(9500);
+      expect(await consoleRead(params())).toMatchObject({ entries: [], captureSince: 9000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("without an attach in this worker (re-adopted session), the first read starts the capture", async () => {
     const before = Date.now();
     const result = await consoleRead(params());
     expect(result.entries).toEqual([]);

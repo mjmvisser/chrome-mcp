@@ -11,6 +11,7 @@ import {
   handleDebuggerEvent,
   isAttached,
   on,
+  onAttached,
   onDetached,
   resetDebuggerForTests,
   restoreAttached,
@@ -232,6 +233,35 @@ describe("attach", () => {
     expect(await codeOf(attach(5))).toBe("DEBUGGER_ATTACH_FAILED");
     expect(chromeMock.debugger.detach).toHaveBeenCalledWith({ tabId: 5 });
     expect(isAttached(5)).toBe(false);
+  });
+
+  it("runs the attach handlers after the enable commands, also for an adopted session", async () => {
+    const seen: string[] = [];
+    onAttached((tabId) => seen.push(`${tabId} after ${commands.length} commands`));
+    await attach(5);
+    chromeAttached.add(6);
+    await attach(6);
+    // The adoption sends the probe before the enable commands.
+    expect(seen).toEqual(["5 after 5 commands", "6 after 11 commands"]);
+  });
+
+  it("runs the detach handlers after the detach of a failed attach", async () => {
+    const seen: string[] = [];
+    onAttached((tabId) => seen.push(`attached ${tabId}`));
+    onDetached((tabId, reason) => seen.push(`detached ${tabId} ${reason}`));
+    chromeMock.debugger.sendCommand.mockImplementationOnce(() =>
+      Promise.reject(new Error("Page.enable failed")),
+    );
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_ATTACH_FAILED");
+    expect(seen).toEqual(["detached 5 detached"]);
+  });
+
+  it("does not run the attach handlers when the attach fails", async () => {
+    const seen: number[] = [];
+    onAttached((tabId) => seen.push(tabId));
+    attachFailure = "Another debugger is already attached to the tab with id: 5.";
+    expect(await codeOf(attach(5))).toBe("DEBUGGER_ATTACH_FAILED");
+    expect(seen).toEqual([]);
   });
 });
 
