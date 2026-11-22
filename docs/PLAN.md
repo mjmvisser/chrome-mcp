@@ -129,8 +129,8 @@ Checks:
 Manual check result (2026-11-22, Chrome 158.0.8127.37 arm64, Mac mini with an external non-Retina display, so device pixel ratio 1):
 
 - Pass: screenshot size and click accuracy at scale 1 and 1.368; `cmd+a`, `Backspace`, and `cmd+z`; `DEBUGGER_DETACHED` once after Cancel; same screenshot size after the infobar wait; `Page.crash` (D-089); a covered window on the same Space.
-- Not done: the Retina part. The product owner has no Retina display. IN-7 covers device pixel ratio 2 in the container.
-- Fail: capture on another Space, and capture of a covered window right after the infobar appears (B-101, D-093). Other findings: B-102 (D-094), B-103.
+- Retina part: covered by IN-7 (device pixel ratio 2 in the container) and the run at scale 1.368 on real Chrome. The product owner has no Retina display and accepted this on 2026-11-22. Real Retina hardware is not tested.
+- Fail: capture on another Space, and capture of a covered window right after the infobar appears (B-101, D-093). Other findings: B-102 (D-094), B-103 (D-095). After the fixes, run the capture checks again on another Space and on a covered window.
 
 ### M6: Console, network, benchmark
 

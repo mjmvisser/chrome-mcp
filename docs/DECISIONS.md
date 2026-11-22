@@ -59,7 +59,7 @@ Rules:
 | D-050 | 2026-11-21 | `navigate` checks the target URL, or the committed URL for history keywords | Accepted |
 | D-051 | 2026-11-21 | Queued gated calls have a deadline | Accepted |
 | D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted |
-| D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Accepted |
+| D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Superseded by D-093 |
 | D-054 | 2026-11-21 | Project name `local-chrome-mcp`, extension name "Agent Bridge" | Accepted |
 | D-055 | 2026-11-21 | `navigate` keywords ignore case and surrounding spaces | Accepted |
 | D-056 | 2026-11-21 | Refs match `ref_N` in the tool schemas | Accepted |
@@ -99,8 +99,9 @@ Rules:
 | D-090 | 2026-11-22 | The extension holds requests during the `serverProof` check | Accepted |
 | D-091 | 2026-11-22 | The gate reloads a discarded tab before the debugger attach | Accepted |
 | D-092 | 2026-11-22 | EX-4 allows 35 s for the reconnect | Accepted |
-| D-093 | 2026-11-22 | Capture of an agent window that macOS does not paint | Open |
-| D-094 | 2026-11-22 | Frames of other extensions end the debugger session | Open |
+| D-093 | 2026-11-22 | Capture of an agent window that macOS does not paint | Accepted |
+| D-094 | 2026-11-22 | Frames of other extensions end the debugger session | Accepted |
+| D-095 | 2026-11-22 | Screenshots do not attach the debugger on their own | Accepted |
 
 ---
 
@@ -472,6 +473,8 @@ Rules:
 
 ## D-053: Screenshots keep `captureVisibleTab` for a covered agent window
 
+Superseded by [D-093](#d-093-capture-of-an-agent-window-that-macos-does-not-paint).
+
 - **Decision:** `capture.screenshot` uses `chrome.tabs.captureVisibleTab` for the agent window in all cases (TSD-06 section 5.1). The CDP fallback `Page.captureScreenshot` is not built.
 - **Alternatives:** CDP `Page.captureScreenshot { fromSurface: true }` for the agent window.
 - **Reason:** Spike B-038, run by the product owner on 2026-11-21 on Chrome 158.0.8127.37 (arm64) and macOS 26.4.1 (25E253). The agent window showed a clock with seconds. `captureVisibleTab` gave a current image while VS Code covered the window completely, and while the window was on another Space. No call returned an error. A minimized window was not tested: TSD-06 step 3 returns `WINDOW_MINIMIZED` for it.
@@ -719,6 +722,7 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 
 ## D-093: Capture of an agent window that macOS does not paint
 
+- **Decision:** Each `captureVisibleTab` call has a time limit of 2000 ms, so one hung call does not hold the global capture queue. When `captureVisibleTab` fails or passes the limit, the extension captures with CDP `Page.captureScreenshot` and the same scaling. The CDP path has the same time limit. The M5 manual check verifies the CDP path on another Space and on a covered window after the debugging infobar appears. The 2000 ms limit is an estimate: a normal capture takes less than 200 ms in Chromium.
 - **Question:** How does `capture.screenshot` get a current image when macOS does not paint the agent window?
 - **Facts:** The M5 manual check on 2026-11-22 used Chrome 158.0.8127.37 (arm64) with a static page:
   - With the agent window on another Space, `captureVisibleTab` fails at once with `image readback failed`. The agent window opened on another Space when `tabs_context_mcp` created it.
@@ -729,14 +733,23 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
   - CDP `Page.captureScreenshot { fromSurface: true }` for the agent window, the alternative in D-053.
   - A time limit on each `captureVisibleTab` call, so that one hung capture does not hold the queue, and a hint to show the agent window.
   - Create the agent window on the current Space, if Chrome allows it.
-- **Status:** Open. It affects D-053 and TSD-06 section 5. The product owner decides.
+- **Alternatives:** CDP capture for every screenshot; a time limit and a hint to show the agent window, without CDP.
+- **Reason:** The product owner chose it on 2026-11-22. `captureVisibleTab` reads the last frame of the window, and macOS paints no frames for a window that it does not show. CDP asks the renderer for a new frame. `captureVisibleTab` stays the first choice because it needs no debugger, so it works on pages with frames of other extensions (D-094) and while a dialog is open. An extension cannot choose the Space of a new window.
 
 ## D-094: Frames of other extensions end the debugger session
 
+- **Decision:** An attach that fails with "Cannot access a chrome-extension:// URL of different extension" gives the new error code `DEBUGGER_BLOCKED`. Its hint says that another extension has a frame in the page, and asks the user to turn off that extension's inline menu for the site. `read_page`, `find`, `get_page_text`, `form_input`, and screenshots run without the debugger when the attach fails, as `navigate` does (D-082). Only the actions that need CDP fail.
 - **Question:** What does the extension do when another extension puts a frame into an MCP tab?
 - **Facts:** In the M5 manual check on 2026-11-22, a click into a text field made 1Password (8.12.46.29) add its frame to the page. During the next `type` call, Chrome ended the debugger session (`Detached while handling command`). Each later attach failed with `Cannot access a chrome-extension:// URL of different extension`, which the extension maps to `RESTRICTED_URL` with the hint "Navigate to a normal page". With 1Password off, the same steps worked.
 - **Options:**
   - A separate error code and hint that name the cause and tell the user to turn off the other extension for the site.
   - Attach only for the calls that need CDP, so that DOM tools still work.
   - Record the limit in the README and make no code change.
-- **Status:** Open. Password managers are common, so this can stop all CDP tools for many users. The product owner decides.
+- **Alternatives:** The new error code only; a README note only.
+- **Reason:** The product owner chose it on 2026-11-22. Chrome does not let an extension debug a page that holds a frame of another extension, so no code can avoid the failure. Password managers are common. The DOM tools and screenshots need no CDP, so they keep working. Trade-off: those calls do not see a dialog that opens during them (D-026) while the debugger is not attached.
+
+## D-095: Screenshots do not attach the debugger on their own
+
+- **Decision:** `capture.screenshot` and `capture.zoom` do not attach the debugger in the gate, and they do not use up the one `DEBUGGER_DETACHED` result after the user cancels the infobar. They use the debugger only for the CDP fallback of D-093, and only if an attach is possible.
+- **Alternatives:** Keep the gate attach for screenshots, and document that a screenshot can return `DEBUGGER_DETACHED`.
+- **Reason:** The product owner chose it on 2026-11-22, after the M5 manual check (B-103). A screenshot only reads the page. After the user cancelled the infobar, a screenshot returned `DEBUGGER_DETACHED` and no image, and the next CDP action then attached without the warning.
