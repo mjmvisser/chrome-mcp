@@ -64,6 +64,8 @@ let generation = 0;
 let opened = false;
 /** Id of the socket whose hello result was accepted. Server requests run only on this socket. */
 let helloSocketId: number | null = null;
+/** The running `serverProof` check of a socket. Requests on that socket wait for it (D-090). */
+let helloCheck: { id: number; done: Promise<void> } | null = null;
 let failures = 0;
 let attempt = 0;
 /** End of the 4001 fast reconnect window (ms since epoch). 0 when there is none. */
@@ -375,7 +377,11 @@ async function onMessage(ws: WebSocket, id: number, data: unknown): Promise<void
   }
   const ok = SuccessSchema.safeParse(msg);
   if (ok.success) {
-    if (ok.data.id === HELLO_ID) await onHello(ws, id, ok.data.result);
+    if (ok.data.id === HELLO_ID) {
+      const done = onHello(ws, id, ok.data.result);
+      helloCheck = { id, done };
+      await done;
+    }
     return;
   }
   const fail = FailureSchema.safeParse(msg);
@@ -389,6 +395,7 @@ async function onMessage(ws: WebSocket, id: number, data: unknown): Promise<void
   }
   const req = RequestSchema.safeParse(msg);
   if (req.success) {
+    if (helloSocketId !== id && helloCheck?.id === id) await helloCheck.done;
     if (helloSocketId !== id) {
       // The hello result is not accepted yet: run nothing.
       const reply = failure(req.data.id, JSONRPC_ERRORS.INVALID_REQUEST, "Hello is not complete");
@@ -525,6 +532,7 @@ export function resetConnectionForTests(): void {
   starting = false;
   opened = false;
   helloSocketId = null;
+  helloCheck = null;
   fastUntil = 0;
   stopWrite = Promise.resolve();
   failures = 0;

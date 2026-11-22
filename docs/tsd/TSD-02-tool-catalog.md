@@ -150,7 +150,7 @@ source: readability
 - Output: `type: <type>`, then the value on the next line. For an object, `<type>` is the CDP `className` (D-088).
 - Serializable results are returned as JSON. DOM nodes, functions, and other non-serializable values return the CDP `description` string. Example: `document.body` gives `type: HTMLBodyElement`, then `body`.
 - An exception returns `isError: true` with the exception text and the stack.
-- After `timeoutMs`, the call returns `TIMEOUT`. Code that runs after an `await` can continue to run (D-087). The hint tells the agent to reload the tab with `navigate` `reload`.
+- After `timeoutMs`, the call returns `TIMEOUT`. Code that runs after an `await` can continue to run and block the tab. The hint tells the agent to reload the tab with `navigate` `reload`. `navigate` first crashes the renderer of a blocked tab (D-089, TSD-04 section 10).
 - Output cap: 20000 characters. Truncated output ends with `[truncated: <n> more characters; return a smaller value or a part of it]`.
 
 ### 3.7 `computer`

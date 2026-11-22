@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { send } from "../src/debugger.js";
+import { on, onDetached, send } from "../src/debugger.js";
 import {
   capOutput,
+  crashIfStuck,
+  initJs,
   jsEvaluate,
   mapEvaluateResult,
   MAX_ARRAY_ITEMS,
@@ -11,7 +13,11 @@ import {
 } from "../src/js.js";
 import type { RouterError } from "../src/router.js";
 
-vi.mock("../src/debugger.js", () => ({ send: vi.fn() }));
+vi.mock("../src/debugger.js", () => ({
+  send: vi.fn(),
+  on: vi.fn(() => () => undefined),
+  onDetached: vi.fn(),
+}));
 
 /** The CDP calls, as `[method, params]`. */
 const calls = (): [string, Record<string, unknown>][] =>
@@ -288,5 +294,97 @@ describe("jsEvaluate", () => {
     await expect(jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 })).rejects.toThrow(
       "No tab with given id",
     );
+  });
+});
+
+describe("crashIfStuck (D-089)", () => {
+  /** Start a call whose `Runtime.evaluate` does not return, and let it time out. */
+  async function timeOut(tabId: number): Promise<(value: unknown) => void> {
+    vi.useFakeTimers({ now: 0 });
+    let answer: (value: unknown) => void = () => undefined;
+    vi.mocked(send).mockImplementation((_tabId, method) =>
+      method === "Runtime.evaluate"
+        ? new Promise((resolve) => {
+            answer = resolve;
+          })
+        : method === "Page.crash"
+          ? new Promise(() => undefined) // Chrome answers when the next navigation starts.
+          : Promise.resolve({}),
+    );
+    const call = jsEvaluate({ tabId, code: "await x; while (true) {}", timeoutMs: 500 });
+    const failed = expect(call).rejects.toMatchObject({ errorCode: "TIMEOUT" });
+    await vi.advanceTimersByTimeAsync(500);
+    await failed;
+    return answer;
+  }
+
+  /** The `Inspector.targetCrashed` handlers that are subscribed now. */
+  let crashHandlers: Set<(tabId: number, params: unknown) => void>;
+
+  beforeEach(() => {
+    crashHandlers = new Set();
+    vi.mocked(on).mockImplementation((method, handler) => {
+      expect(method).toBe("Inspector.targetCrashed");
+      crashHandlers.add(handler);
+      return () => crashHandlers.delete(handler);
+    });
+  });
+
+  const crashes = (): number => calls().filter(([method]) => method === "Page.crash").length;
+
+  it("sends Page.crash once and resolves on Inspector.targetCrashed of the tab", async () => {
+    await timeOut(11);
+    let resolved = false;
+    const crashed = crashIfStuck(11).then(() => {
+      resolved = true;
+    });
+    expect(vi.mocked(send)).toHaveBeenLastCalledWith(11, "Page.crash");
+    for (const handler of [...crashHandlers]) handler(99, {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resolved).toBe(false);
+    for (const handler of [...crashHandlers]) handler(11, {});
+    await crashed;
+    expect(crashHandlers.size).toBe(0);
+    await crashIfStuck(11);
+    expect(crashes()).toBe(1);
+  });
+
+  it("resolves when Chrome answers Page.crash with an error first", async () => {
+    await timeOut(16);
+    vi.mocked(send).mockRejectedValue(new Error("Target crashed"));
+    await crashIfStuck(16);
+    expect(crashes()).toBe(1);
+    expect(crashHandlers.size).toBe(0);
+  });
+
+  it("sends nothing for a tab without a timeout", async () => {
+    await crashIfStuck(12);
+    expect(crashes()).toBe(0);
+  });
+
+  it("sends nothing after the late result of Runtime.evaluate arrives", async () => {
+    const answer = await timeOut(13);
+    answer({ result: { type: "undefined" } });
+    await vi.advanceTimersByTimeAsync(0);
+    await crashIfStuck(13);
+    expect(crashes()).toBe(0);
+  });
+
+  it("keeps the tab stuck while a second timed-out call has not returned", async () => {
+    const first = await timeOut(14);
+    await timeOut(14);
+    first({ result: { type: "undefined" } });
+    await vi.advanceTimersByTimeAsync(0);
+    void crashIfStuck(14);
+    expect(crashes()).toBe(1);
+  });
+
+  it("sends nothing after the debugger session of the tab ended", async () => {
+    initJs();
+    const handler = vi.mocked(onDetached).mock.calls.at(-1)![0];
+    await timeOut(15);
+    handler(15, "target_closed");
+    await crashIfStuck(15);
+    expect(crashes()).toBe(0);
   });
 });

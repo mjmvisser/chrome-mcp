@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { crashIfStuck } from "../src/js.js";
 import { tabsNavigate } from "../src/navigation.js";
+
+// js.test.ts covers the stuck state of a tab (D-089).
+vi.mock("../src/js.js", () => ({ crashIfStuck: vi.fn(() => Promise.resolve()) }));
 
 // `addMcpTab` awaits the network rules. netRules.test.ts covers them.
 vi.mock("../src/netRules.js", () => ({
@@ -165,6 +169,33 @@ describe("tabs.navigate", () => {
     expect(result).toMatchObject({ url: "http://localhost:3000/a", waited: "load", tabId: 1 });
     expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: "http://localhost:3000/a" });
     expect(listenerCount()).toBe(0);
+  });
+
+  it("D-089: waits for the crash of a stuck renderer after the listeners exist, then reloads", async () => {
+    let during = 0;
+    let crash: () => void = () => undefined;
+    vi.mocked(crashIfStuck).mockImplementationOnce(() => {
+      during = listenerCount();
+      return new Promise((resolve) => {
+        crash = resolve;
+      });
+    });
+    const call = tabsNavigate(params({ url: "reload" }));
+    await vi.waitFor(() => expect(crashIfStuck).toHaveBeenCalledWith(1));
+    expect(during).toBe(EVENT_NAMES.length + 1);
+    expect(chromeMock.tabs.reload).not.toHaveBeenCalled();
+    crash();
+    expect((await call).waited).toBe("load");
+    expect(chromeMock.tabs.reload).toHaveBeenCalledWith(1);
+  });
+
+  it("D-089: the timeout ends a wait for a crash that does not come", async () => {
+    vi.useFakeTimers();
+    vi.mocked(crashIfStuck).mockImplementationOnce(() => new Promise(() => undefined));
+    onNavigate = () => undefined;
+    const call = tabsNavigate(params({ url: "reload", timeoutMs: 1000 }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await call).waited).toBe("timeout");
   });
 
   it("domcontentloaded resolves on onDOMContentLoaded, before onCompleted", async () => {

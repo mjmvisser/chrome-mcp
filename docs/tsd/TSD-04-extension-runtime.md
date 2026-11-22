@@ -259,6 +259,8 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 - A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
 - `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.
 - A dialog during navigation (`beforeunload`) resolves the call with `dialog` set (section 8).
+- Stuck tab (D-089): a timed-out `js.evaluate` can leave the renderer in a busy loop (TSD-06 section 6). Then no load in that renderer finishes. If the tab is stuck, the extension sends CDP `Page.crash` after it registers the listeners and before the Chrome call. It waits for the CDP event `Inspector.targetCrashed` of the tab, or for the answer to `Page.crash`, or for the end of `timeoutMs`. Then it makes the Chrome call. The tab id, the MCP group, and the debugger session stay.
+- Chrome answers `Page.crash` only when the next navigation starts, with the error "Target crashed". A Chrome call made before the crash starts a load that does not finish. Verified in Chromium 1255. `Inspector.targetCrashed` arrives without `Inspector.enable`.
 
 ## 11. Popup
 

@@ -790,11 +790,28 @@ describe("BP-17: server proof", () => {
     expect(FakeWebSocket.instances[1]!.nonce).not.toBe(ws.nonce);
   });
 
-  it("answers a request after a failed proof with -32600 or not at all, never a result", async () => {
+  it("gives no answer to a request that waited for a failed proof (D-090)", async () => {
     const ws = await rejectedProof("x".repeat(43));
-    for (const m of ws.sent) {
-      if ("id" in m && m["id"] === 5) expect(m).toMatchObject({ error: { code: -32600 } });
-    }
+    expect(ws.sent.filter((m) => m["id"] === 5)).toEqual([]);
+  });
+
+  it("runs a request that arrives during the check of a correct proof (B-098, D-090)", async () => {
+    setSettings({});
+    const handlerFn = vi.fn(() => Promise.resolve("done"));
+    setRequestHandler(handlerFn);
+    await connectNow();
+    const ws = FakeWebSocket.instances[0]!;
+    ws.open();
+    await flush();
+    ws.receiveHello();
+    ws.receive({ jsonrpc: "2.0", id: 5, method: "tabs.context", params: {} });
+    ws.receive({ jsonrpc: "2.0", id: 6, method: "tabs.context", params: {} });
+    await flush();
+    expect(handlerFn).toHaveBeenCalledTimes(2);
+    expect(ws.sent.filter((m) => m["id"] === 5 || m["id"] === 6)).toEqual([
+      { jsonrpc: "2.0", id: 5, result: "done" },
+      { jsonrpc: "2.0", id: 6, result: "done" },
+    ]);
   });
 
   it("connects when the proof is correct", async () => {

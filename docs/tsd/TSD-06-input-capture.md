@@ -183,7 +183,8 @@ Notes:
 - This flow evaluates the code once. A second evaluation to get a different serialization would repeat side effects.
 - The CDP `timeout` stops only synchronous code. Chrome then answers `Runtime.evaluate` with the protocol error `Internal error`, and the tab works again. A wait for a promise, and code that runs after an `await`, are not limited. Verified in Chromium 1255 by IN-18.
 - The extension-side timer for `js.evaluate` fires after `timeoutMs`. The call then returns `TIMEOUT`, and the extension drops the late CDP result. The bridge timeout is `timeoutMs` + 2 s.
-- Chrome refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume: true }` from an extension ("not allowed for untrusted clients"). Thus a busy loop after an `await` continues to block the tab, and later calls on the tab return `TIMEOUT` (D-087). The server adds a hint to reload the tab with `navigate` `reload`.
+- Chrome refuses `Runtime.terminateExecution` and `Debugger.resume { terminateOnResume: true }` from an extension ("not allowed for untrusted clients"). Thus a busy loop after an `await` continues to block the tab, and later calls on the tab return `TIMEOUT`. The server adds a hint to reload the tab with `navigate` `reload`.
+- When the extension-side timer fires, the extension marks the tab as stuck. The mark stays until `Runtime.evaluate` of that call returns, or the debugger session of the tab ends. `tabs.navigate` on a stuck tab crashes its renderer first (D-089, TSD-04 section 10).
 - A dialog opened by the code (`alert(1)`) resolves the call with `dialog` set.
 
 ## 7. Dialog answer
@@ -228,6 +229,6 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | DL-3 | `navigate` away from a page with a `beforeunload` handler: the call returns the dialog; `handle_dialog accept: true` completes the navigation | E2E |
 | DL-4 | Trusted click on a file input: no native chooser opens; the output says to use `upload_image` | E2E |
 | DL-5 | `upload_image` with a host `path` and no file access returns `FILE_ACCESS_REQUIRED` | E2E |
-| IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works. A busy loop after an `await` with `timeoutMs: 500` returns `TIMEOUT` within 2.5 s (D-087); the test does not check the tab after it. | E2E |
+| IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works. A busy loop after an `await` with `timeoutMs: 500` returns `TIMEOUT` within 2.5 s. After that busy loop, `navigate` `reload` ends with `load`, and a later `javascript_tool` on the tab works (D-089). | E2E |
 | IN-19 | Agent window minimized: `screenshot` returns `WINDOW_MINIMIZED` | E2E |
 | IN-20 | Viewport from `chrome.tabs.get` ÷ zoom equals `innerWidth` × `innerHeight` (±1 px) at zoom 100% and 125% | E2E |

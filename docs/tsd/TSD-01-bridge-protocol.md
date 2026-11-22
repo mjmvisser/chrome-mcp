@@ -59,7 +59,9 @@ After the socket opens, the extension sends `hello`. The extension stores `image
 The server proves that it knows the token (D-040). The `hello` result carries `serverProof`: HMAC-SHA256 with the token as the key over `lcm-server|<nonce>`, base64url without padding, where `<nonce>` is the nonce from the auth subprotocol of this connection.
 
 - The extension computes the expected value with WebCrypto and compares it.
-- Until the proof checks out, the extension runs no server request. It answers each one with -32600 and does not show `ON`.
+- Until the proof checks out, the extension runs no server request and does not show `ON`.
+- A request that arrives before the `hello` result gets -32600 "Hello is not complete".
+- A request that arrives after the `hello` result, during the proof check, waits for the check (D-090). If the proof checks out, the request runs. If not, the request gets no answer.
 - On a wrong or missing proof, the extension closes the socket with 1008, sets the last error to "The server failed authentication: check the token", and reconnects with the backoff.
 
 ```jsonc
@@ -207,6 +209,7 @@ owner ── receives bridge.release ──► close listener, close extension s
 - On socket close, all pending requests reject with `NOT_CONNECTED` (or `BRIDGE_TAKEN_OVER` for 4001).
 - A tool call made while the extension is disconnected waits up to the connect grace period, then fails with `NOT_CONNECTED`.
 - Requests are not retried automatically. Input actions are not idempotent.
+- The server counts the bridge as ready when it sends the `hello` result. The extension holds the requests that arrive during its `serverProof` check (section 2.3, D-090).
 - The extension runs gated requests for one tab in arrival order (D-034, TSD-04 section 2). The server may send requests for one tab in parallel.
 - The default timeouts in section 5.2 are constants in `packages/shared`. The extension uses them as deadlines from the arrival of a request: a gated request that starts after its deadline fails with `TIMEOUT` and does not run (D-051).
 
@@ -230,4 +233,4 @@ owner ── receives bridge.release ──► close listener, close extension s
 | BP-14 | Server B with a different token calls a tool while A holds the port | B's call fails with `TOKEN_MISMATCH`. A keeps the extension. |
 | BP-15 | Fake extension sends `hello` with `protocolVersion: 2` | Socket closes with 4002. A tool call returns `PROTOCOL_MISMATCH`. |
 | BP-16 | Auth proofs: the same auth subprotocol twice; `ts` 121 s old; a `mac` made with another token; a raw `lcm-token.<token>`; an `Authorization: Bearer <token>` header | Each gets HTTP 401. The first use of a valid proof opens. The `hello` result has a `serverProof` that matches section 2.3. |
-| BP-17 | Extension against a fake server that does not know the token: the `hello` result has a wrong or missing `serverProof`, and the fake server sends a request | The extension runs no handler, closes with 1008, does not show `ON`, and sets the last error. Unit test with a fake socket. |
+| BP-17 | Extension against a fake server that does not know the token: the `hello` result has a wrong or missing `serverProof`, and the fake server sends a request | The extension runs no handler, gives the request no answer, closes with 1008, does not show `ON`, and sets the last error. With a correct `serverProof`, a request sent directly after the `hello` result runs (D-090). Unit test with a fake socket. |

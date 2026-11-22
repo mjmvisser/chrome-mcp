@@ -3,7 +3,7 @@ import {
   type JsEvaluateParams,
   type JsEvaluateResult,
 } from "@local-chrome-mcp/shared";
-import { send } from "./debugger.js";
+import { on, onDetached, send } from "./debugger.js";
 import { RouterError } from "./router.js";
 
 /** Output cap of `javascript_tool` in characters (TSD-02 section 3.6). */
@@ -164,6 +164,56 @@ export async function mapEvaluateResult(
   }
 }
 
+/**
+ * For each tab: the `js.evaluate` calls that timed out while their `Runtime.evaluate` has not
+ * returned. Code after an `await` can block the renderer (D-089).
+ */
+const stuck = new Map<number, Set<object>>();
+
+function markStuck(tabId: number, call: object): void {
+  let calls = stuck.get(tabId);
+  if (!calls) {
+    calls = new Set();
+    stuck.set(tabId, calls);
+  }
+  calls.add(call);
+}
+
+function unmarkStuck(tabId: number, call: object): void {
+  const calls = stuck.get(tabId);
+  if (!calls?.delete(call) || calls.size > 0) return;
+  stuck.delete(tabId);
+}
+
+/** Forget the stuck calls of a tab whose debugger session ended. `background.ts` calls it. */
+export function initJs(): void {
+  onDetached((tabId) => {
+    stuck.delete(tabId);
+  });
+}
+
+/**
+ * If a timed-out `js.evaluate` still blocks the tab, crash its renderer, so that `tabs.navigate`
+ * can load a page (D-089). Resolves on the `Inspector.targetCrashed` event of the tab. Chrome
+ * answers `Page.crash` only when the next navigation starts, with an error, so the answer only
+ * ends the wait if it comes first. A navigation that starts before the crash does not load.
+ * The tab id and the debugger session stay.
+ */
+export function crashIfStuck(tabId: number): Promise<void> {
+  if (!stuck.delete(tabId)) return Promise.resolve();
+  let off = (): void => undefined;
+  const crashed = new Promise<void>((resolve) => {
+    off = on("Inspector.targetCrashed", (crashedTabId) => {
+      if (crashedTabId === tabId) resolve();
+    });
+    send(tabId, "Page.crash").then(
+      () => resolve(),
+      () => resolve(),
+    );
+  });
+  return crashed.finally(() => off());
+}
+
 function timeoutError(timeoutMs: number): RouterError {
   return new RouterError(
     JSONRPC_ERRORS.APPLICATION,
@@ -176,16 +226,19 @@ function timeoutError(timeoutMs: number): RouterError {
  * `js.evaluate` (TSD-06 section 6). After `timeoutMs` the call fails with `TIMEOUT`, and a late
  * result is dropped. The CDP `timeout` stops synchronous code; Chrome then answers with an
  * error, which also maps to `TIMEOUT`. Code that runs after an `await` keeps running: Chrome
- * refuses `Runtime.terminateExecution` from an extension (D-087).
+ * refuses `Runtime.terminateExecution` from an extension. Until `Runtime.evaluate` returns, the
+ * tab counts as stuck, and `tabs.navigate` crashes its renderer first (D-089).
  */
 export async function jsEvaluate(params: JsEvaluateParams): Promise<JsEvaluateResult> {
   const { tabId, code, timeoutMs } = params;
   const started = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
+  const call = {};
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       timedOut = true;
+      markStuck(tabId, call);
       reject(timeoutError(timeoutMs));
     }, timeoutMs);
   });
@@ -199,12 +252,14 @@ export async function jsEvaluate(params: JsEvaluateParams): Promise<JsEvaluateRe
   }).then(
     (result) => {
       if (timedOut) {
+        unmarkStuck(tabId, call);
         void release(tabId, result);
         throw timeoutError(timeoutMs);
       }
       return result;
     },
     (err: unknown) => {
+      if (timedOut) unmarkStuck(tabId, call);
       throw Date.now() - started >= timeoutMs ? timeoutError(timeoutMs) : err;
     },
   );

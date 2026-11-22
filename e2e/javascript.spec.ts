@@ -64,7 +64,7 @@ test("IN-18: a synchronous busy loop with timeoutMs 500 returns TIMEOUT within 3
   expect(next.text).toBe("type: number\n2");
 });
 
-test("a busy loop after an await returns TIMEOUT within timeoutMs + 2 s (D-087)", async ({
+test("a busy loop after an await returns TIMEOUT within timeoutMs + 2 s (D-089)", async ({
   harness,
 }) => {
   const tabId = await openMcpTab(harness, "page2.html");
@@ -77,6 +77,31 @@ test("a busy loop after an await returns TIMEOUT within timeoutMs + 2 s (D-087)"
   expect(Date.now() - started).toBeLessThan(2500);
   expect(result.isError, result.text).toBe(true);
   expect(result.text).toMatch(/^TIMEOUT: /);
+});
+
+test("D-089: after a busy loop after an await, navigate reload loads the page and javascript_tool works", async ({
+  harness,
+}) => {
+  const tabId = await openMcpTab(harness, "page2.html");
+  const stuck = await harness.callTool("javascript_tool", {
+    tabId,
+    code: "await new Promise(r => setTimeout(r, 50)); while (true) {}",
+    timeoutMs: 500,
+  });
+  expect(stuck.text).toMatch(/^TIMEOUT: /);
+
+  const reloaded = await harness.callTool("navigate", {
+    tabId,
+    url: "reload",
+    waitUntil: "load",
+    timeoutMs: 10000,
+  });
+  expect(reloaded.isError, reloaded.text).toBe(false);
+  expect(reloaded.text).toMatch(/"Fixture Page 2" \(load, \d+ ms\)$/);
+
+  const next = await harness.callTool("javascript_tool", { tabId, code: "1 + 1" });
+  expect(next.isError, next.text).toBe(false);
+  expect(next.text).toBe("type: number\n2");
 });
 
 test("alert(1) in the code returns Dialog open; after handle_dialog the tab works", async ({

@@ -43,7 +43,7 @@ import {
 } from "./debugger.js";
 import { dialogHandle, initDialogs } from "./dialogs.js";
 import { inputDrag, inputKey, inputMouse, inputScroll, inputScrollTo, inputType } from "./input.js";
-import { jsEvaluate } from "./js.js";
+import { initJs, jsEvaluate } from "./js.js";
 import { tabsNavigate } from "./navigation.js";
 import {
   handleCommitted,
@@ -101,6 +101,7 @@ chrome.webNavigation.onErrorOccurred.addListener((details) => {
 chrome.debugger.onEvent.addListener(handleDebuggerEvent);
 chrome.debugger.onDetach.addListener(handleDebuggerDetach);
 initDialogs();
+initJs();
 setStateListener((state) => {
   bridgeConnectionChanged(state === "connected");
 });

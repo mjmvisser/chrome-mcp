@@ -1,5 +1,6 @@
 import type { TabsNavigateParams, TabsNavigateResult } from "@local-chrome-mcp/shared";
 import { addMcpTab, isMcpTab } from "./agentWindow.js";
+import { crashIfStuck } from "./js.js";
 import { blockedHost, blockedPageUrl, checkTargetUrl, checkUrl, GateError } from "./permissions.js";
 import type { CallContext } from "./router.js";
 
@@ -239,6 +240,8 @@ export async function tabsNavigate(
     const timer = setTimeout(() => finish({ waited: "timeout" }), waitMs);
     cleanups.push(() => clearTimeout(timer));
 
+    // A timed-out `javascript_tool` call can block the renderer, and then no load finishes.
+    await Promise.race([crashIfStuck(tabId), outcome]);
     // The tab may already load `target` (for example from `tabs.create` with a `url`). Chrome
     // rejects a second `tabs.update` to the pending URL with "Navigation rejected." (B-027).
     // Then the load in flight is this call's load: wait for it.

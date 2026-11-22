@@ -123,6 +123,7 @@ Checks:
   - `cmd+a` then `Backspace` clears a text field. `cmd+z` restores it.
   - The debugging infobar appears. Cancelling it gives `DEBUGGER_DETACHED` once.
   - A screenshot taken while VS Code covers the agent window shows the current page.
+  - `Page.crash` (D-089): after `javascript_tool` with `await new Promise(r => setTimeout(r, 50)); while (true) {}` and `timeoutMs: 500`, `navigate` `reload` ends with `load`, and a later `javascript_tool` on the tab works.
 
 ### M6: Console, network, benchmark
 
