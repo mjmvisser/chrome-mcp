@@ -88,9 +88,9 @@ export function fitFrame(src: Rgba, width: number, height: number): Uint8Array {
   const scale = Math.min(width / src.width, height / src.height, 1);
   let w = Math.max(1, Math.round(src.width * scale));
   let h = Math.max(1, Math.round(src.height * scale));
-  // The export height is rounded, so a frame of almost the same aspect ratio can miss the
-  // target by 1 px. It fills the target and gets no black line.
-  if (Math.abs(width - w) <= 1 && Math.abs(height - h) <= 1) {
+  // The export height is rounded, so a frame with the export aspect ratio can miss the target
+  // by 1-2 px. It fills the target and gets no black line. A narrower frame is not upscaled.
+  if (src.width >= width && Math.round((src.height * width) / src.width) === height) {
     w = width;
     h = height;
   }

@@ -110,6 +110,12 @@ describe("upload_image mimeType inference (D-110)", () => {
         /^INVALID_ARGUMENT: filename is empty\./,
       );
     }
+    const noType = await dispatch(
+      "upload_image",
+      { tabId: 1, base64: PNG, mimeType: "", ref: "ref_3" },
+      ctx,
+    );
+    expect(text(noType)).toMatch(/^INVALID_ARGUMENT: mimeType is empty\./);
     expect(request).not.toHaveBeenCalled();
   });
 

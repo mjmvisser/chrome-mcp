@@ -113,6 +113,9 @@ export function fileFromImageId(imageId: string, filename?: string): UploadFile 
 function fileOf(args: ToolArgs<"upload_image">): UploadFile {
   if (args.filename === "") throw invalid("filename is empty. Give a name or leave it out.");
   if (args.base64 === "") throw invalid("base64 is empty. Send the bytes of the file.");
+  if (args.base64 !== undefined && args.mimeType === "") {
+    throw invalid("mimeType is empty. Give a type or leave it out.");
+  }
   if (args.imageId !== undefined) return fileFromImageId(args.imageId, args.filename);
   return fileFromBase64(args.base64 ?? "", args.mimeType, args.filename);
 }

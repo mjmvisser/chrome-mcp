@@ -201,6 +201,26 @@ describe("GIF export", () => {
     }
   });
 
+  it("fills the export size with a wide frame of the export aspect ratio", () => {
+    // 3000x703 at width 800 gives height 187. The fit scale 187/703 alone gives 798x187.
+    const data = new Uint8Array(3000 * 703 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([200, 100, 50, 255], i);
+    const out = fitFrame({ width: 3000, height: 703, data }, 800, 187);
+    for (const x of [0, 799]) {
+      const i = (93 * 800 + x) * 4;
+      expect(Array.from(out.subarray(i, i + 4)), `${x}`).toEqual([200, 100, 50, 255]);
+    }
+  });
+
+  it("does not upscale a frame that is 1 px narrower than the export (D-114)", () => {
+    const data = new Uint8Array(799 * 449 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([200, 100, 50, 255], i);
+    const out = fitFrame({ width: 799, height: 449, data }, 800, 449);
+    // Centered at x 0-798, so column 799 is black.
+    const i = (224 * 800 + 799) * 4;
+    expect(Array.from(out.subarray(i, i + 4))).toEqual([0, 0, 0, 255]);
+  });
+
   it("clamps frame delays to 200-2000 ms; the last frame shows for 1500 ms", () => {
     const delays = frameDelays([{ at: 0 }, { at: 50 }, { at: 1050 }, { at: 9000 }]);
     expect(delays).toEqual([200, 1000, 2000, 1500]);
