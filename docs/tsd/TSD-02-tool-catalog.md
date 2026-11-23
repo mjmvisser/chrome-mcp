@@ -361,6 +361,11 @@ Output: `id`, `name`, `description`, and parameters of each shortcut.
 ```
 
 - `tabId` is available to steps as `{{tabId}}`.
+- Before step 1, the server checks the parameters (D-117). Each of these conditions fails with `INVALID_ARGUMENT` that names the parameter:
+  - A required parameter is missing.
+  - `params` has a name that is not declared. `tabId` in `params` is also not declared.
+  - A step uses a placeholder that has no value. A parameter has no value if it is optional, has no `default`, and is not in `params`. `{{tabId}}` has no value if the call has no `tabId`.
+- A parameter that is not in `params` takes its `default`.
 - Steps run in order. The first failed step stops the run.
 - A step cannot use a result of an earlier step (for example the `tabId` from `tabs_create_mcp`). Pass values in as parameters instead.
 - Output: one line per step (`1 navigate ok`, `2 form_input ok`, `3 computer error REF_NOT_FOUND ...`). If the last step returns an image, the image is included.
@@ -385,7 +390,12 @@ The `Shortcut` schema:
 
 - String values in `args` can contain `{{param}}` placeholders. A value that is only a placeholder keeps the parameter type.
 - Steps cannot call `shortcuts_execute`, `shortcuts_save`, or `update_plan`.
-- `shortcuts_save` validates each step's `args` against that tool's schema, with placeholders replaced by type-correct sample values.
+- `shortcuts_save` validates each step's `args` against that tool's schema and the cross-field rules, with placeholders replaced by type-correct sample values. An error names the step (1-based) and the problem.
+- A sample value is the first scalar that the schema accepts at the path of the placeholder. `{{tabId}}` is always a number. A placeholder inside a longer string is replaced by `1`.
+- `required` is `false` when it is missing. A parameter with `required: true` and a `default` fails with `INVALID_ARGUMENT` (D-117).
+- Each placeholder must be the name of a declared parameter or `tabId`. Other names fail with `INVALID_ARGUMENT` (D-117).
+- `tabId` is a reserved name. A declared parameter with the name `tabId` fails with `INVALID_ARGUMENT` (D-117).
+- A parameter name that is declared two or more times fails with `INVALID_ARGUMENT` and the message `parameter <name> is declared twice` (D-119).
 
 ### 3.18 `update_plan`
 

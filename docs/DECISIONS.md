@@ -125,6 +125,7 @@ Rules:
 | D-116 | 2026-11-23 | GIF palette from RGB444 bins | Accepted |
 | D-117 | 2026-11-23 | Shortcut parameters and placeholders are strict | Accepted |
 | D-118 | 2026-11-23 | Length limits of `update_plan` | Accepted |
+| D-119 | 2026-11-23 | Duplicate shortcut parameter names fail | Accepted |
 
 ---
 
@@ -920,3 +921,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The `update_plan` schema has these limits (B-084, TSD-02 section 3.18): `title` has 1-200 characters; `steps` has 1-50 items; each step `description` has 1-500 characters; `domains` has 0-20 items; each domain has 1-253 characters. A value outside a limit fails schema validation.
 - **Alternatives:** The same limits with 0-50 steps, so that `steps: []` clears the plan; larger limits (`title` 500, 200 steps with descriptions of 2000 characters, 100 domains).
 - **Reason:** The product owner chose it on 2026-11-23, at the start of M8. The step limit is the same as the shortcut step limit (1-50). The limits keep the plan readable in the 360 px popup. A DNS name has at most 253 characters.
+
+## D-119: Duplicate shortcut parameter names fail
+
+- **Decision:** A shortcut that declares the same parameter name two or more times fails validation with `INVALID_ARGUMENT` and the message `parameter <name> is declared twice` (B-080, TSD-02 section 3.17). The rule applies to `shortcuts_save` and to the options page, because both use `validateShortcut` in `packages/shared`. This extends D-117.
+- **Alternatives:** Also limit parameter names to a pattern, which changes the `Shortcut` schema; allow duplicates, and the last declaration wins.
+- **Reason:** The product owner chose it on 2026-11-23, after the B-080 work. With duplicates, the `required` and `default` values of the first declaration had no effect, and no message told the author.

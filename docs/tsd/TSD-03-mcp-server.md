@@ -134,8 +134,8 @@ Load `gifenc` with `createRequire`. The package has a CommonJS build and an ES b
 ## 6. Shortcut runner (D-015)
 
 1. `shortcuts.get { id }` from the extension.
-2. Validate params: required present, defaults applied, unknown names rejected.
-3. For each step: interpolate `{{name}}` placeholders, validate against the tool schema and the cross-field rules, then call `dispatch(step.tool, args, { depth: ctx.depth + 1 })`.
+2. Validate params (D-117, TSD-02 section 3.16): required present, defaults applied, unknown names rejected. Fail if a placeholder that a step uses has no value. `resolveShortcutParams` in `packages/shared` does these checks. The error names the parameter.
+3. For each step: interpolate `{{name}}` placeholders (`substitutePlaceholders`), validate against the tool schema and the cross-field rules, then call `dispatch(step.tool, args, { depth: ctx.depth + 1 })`.
 4. `depth > 1` is rejected, so a shortcut cannot run a shortcut.
 5. Stop at the first `isError` result. Report the step index and error.
 
