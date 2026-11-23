@@ -126,6 +126,8 @@ Rules:
 | D-117 | 2026-11-23 | Shortcut parameters and placeholders are strict | Accepted |
 | D-118 | 2026-11-23 | Length limits of `update_plan` | Accepted |
 | D-119 | 2026-11-23 | Duplicate shortcut parameter names fail | Accepted |
+| D-120 | 2026-11-23 | An unknown shortcut id fails | Accepted |
+| D-121 | 2026-11-23 | `shortcuts_save` with an existing id replaces the shortcut | Accepted |
 
 ---
 
@@ -927,3 +929,15 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** A shortcut that declares the same parameter name two or more times fails validation with `INVALID_ARGUMENT` and the message `parameter <name> is declared twice` (B-080, TSD-02 section 3.17). The rule applies to `shortcuts_save` and to the options page, because both use `validateShortcut` in `packages/shared`. This extends D-117.
 - **Alternatives:** Also limit parameter names to a pattern, which changes the `Shortcut` schema; allow duplicates, and the last declaration wins.
 - **Reason:** The product owner chose it on 2026-11-23, after the B-080 work. With duplicates, the `required` and `default` values of the first declaration had no effect, and no message told the author.
+
+## D-120: An unknown shortcut id fails
+
+- **Decision:** `shortcuts_execute { id }` and `shortcuts_save { deleteId }` with an id that no stored shortcut has fail with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (B-081, B-082, TSD-02 sections 3.16 and 3.17).
+- **Alternatives:** `execute` fails, but `deleteId` of an unknown id succeeds, and the output says that nothing was deleted.
+- **Reason:** The product owner chose it on 2026-11-23, before B-081. The agent sees a wrong id at once, also for a delete.
+
+## D-121: `shortcuts_save` with an existing id replaces the shortcut
+
+- **Decision:** `shortcuts_save { shortcut }` with the id of a stored shortcut replaces that shortcut. The output says that it replaced an existing shortcut (B-081, TSD-02 section 3.17).
+- **Alternatives:** Fail with `INVALID_ARGUMENT` (`shortcut <id> exists`), so the agent must delete it first.
+- **Reason:** The product owner chose it on 2026-11-23, before B-081. D-005 makes `shortcuts_save` the tool for create, update, and delete, and it has no other update path. D-112 uses the same rule for GIF files.
