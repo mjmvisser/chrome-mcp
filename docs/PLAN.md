@@ -160,8 +160,14 @@ Tasks: B-070 to B-072.
 
 Checks:
 
-- [ ] CS-9, CS-10, DL-5, MS-6, GF-1 pass.
-- [ ] **Manual (user):** a GIF from a 10-action session opens in macOS Preview from the bind-mounted `.local-chrome-mcp/recordings/`.
+- [x] CS-9, CS-10, DL-5, MS-6, GF-1 pass.
+- [x] **Manual (user):** a GIF from a 10-action session opens in macOS Preview from the bind-mounted `.local-chrome-mcp/recordings/`.
+
+Manual check result (2026-11-23, Chrome 158 arm64, Mac mini with an external non-Retina display, device pixel ratio 1, fixture site on port 8080, agent window visible on the current Space):
+
+- Pass: `gif_creator` `start_recording` on `input.html`, then 10 `computer` actions: 5 `left_click`, 1 `hover`, 1 `screenshot`, 1 `right_click`, 1 `type`, and 1 `left_click` with `shift`. `export` wrote `recordings/m7-manual-check.gif` with 11 frames, 800 × 389 px, 103546 bytes, and 0 dropped frames. The file starts with `GIF89a`.
+- macOS Preview opened the file from the local checkout and showed the actions: the counter goes to 3 and then 4, `mouseenter` appears, and the notes field shows the typed text.
+- Findings: none.
 
 ### M8: Shortcuts and plan
 
