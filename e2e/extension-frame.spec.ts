@@ -40,7 +40,7 @@ async function openFramePage(harness: Harness): Promise<number> {
 
 test.use({ harnessOptions: { otherExtensionDirs: [frameExtensionDir] } });
 
-test("EX-26: a frame of another extension blocks the debugger; the DOM tools and screenshot work, CDP actions give DEBUGGER_BLOCKED (D-094)", async ({
+test("EX-26: a frame of another extension blocks the debugger; the DOM tools, upload_image, and screenshot work, CDP actions give DEBUGGER_BLOCKED (D-094)", async ({
   harness,
 }) => {
   const tabId = await openFramePage(harness);
@@ -57,6 +57,14 @@ test("EX-26: a frame of another extension blocks the debugger; the DOM tools and
   expect(set.isError, set.text).toBe(false);
   const shot = await harness.callTool("computer", { tabId, action: "screenshot" });
   expect(shot.isError, shot.text).toBe(false);
+  // The DataTransfer upload needs no debugger (D-004).
+  const dropped = await harness.callTool("upload_image", {
+    tabId,
+    base64: "R0lGODlhAQABAAAAACw=",
+    ref,
+  });
+  expect(dropped.isError, dropped.text).toBe(false);
+  expect(dropped.text).toMatch(/^Dropped upload\.gif \(image\/gif, 14 bytes\) on textbox "Name"/);
 
   const click = await harness.callTool("computer", { tabId, action: "left_click", ref });
   expect(click.isError).toBe(true);

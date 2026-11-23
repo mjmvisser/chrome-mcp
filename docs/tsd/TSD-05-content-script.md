@@ -16,7 +16,9 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 | `page.find` | `find` | `{ matches: { ref, role, name, box, score, offscreen }[] }`, best first. `box` is `[x, y, width, height]` in screenshot px (the content script divides by `s` from the tier that the service worker passes) |
 | `page.text` | `get_page_text` | `{ title, url, text, source, truncated }` |
 | `page.formInput` | `form_input` | `{ description, finalValue }` |
-| `page.upload` | `upload_image` | `{ target, fileCount }` |
+| `page.upload` | `upload_image` | `{ target, fileCount, mode, warning? }`. `target` is `<role> "<name>" [ref_N]`. `mode` is `input` or `drop`. `warning` is set when a file does not match `accept` |
+| `upload.mark` | `upload_image` with `path` | `{ target, selector }`. Sets `data-lcm-target="<nonce>"` on the file input of `ref` (TSD-06 section 8). `INVALID_ARGUMENT` if the element is not an `input[type=file]` |
+| `upload.unmark` | `upload_image` with `path` | `null`. Removes the attribute with that nonce |
 | `geom.viewport` | capture, input | `{ innerWidth, innerHeight, devicePixelRatio, scrollX, scrollY }` |
 | `geom.resolveRef` | click/hover by ref | Scroll into view if needed, then `{ rect, center, description, documentId }` in CSS px. `documentId` is a random string that the content script instance creates when it starts. Each instance has a different `documentId`. `ELEMENT_NOT_VISIBLE` if the element has no visible box or its center is outside the viewport after the scroll |
 | `geom.hitTest` | after click | `{ description, ref, documentId, matchesTarget }` for the deepest element at `(x, y)`: call `document.elementFromPoint`, then repeat `shadowRoot.elementFromPoint` while the hit element has an open shadow root. `matchesTarget` is true if the hit element is the optional target `ref` or below it in the composed tree (through shadow roots) |
@@ -192,8 +194,10 @@ for (const f of files) dt.items.add(new File([base64ToBytes(f.base64)], f.name, 
 | `ref` is `input[type=file]` | `input.files = dt.files`. Dispatch `input` and `change` (both bubble). |
 | `ref` is another element, or `coordinate` | Target = the element, or `elementFromPoint` (CSS px). Dispatch `dragenter`, `dragover`, `drop` as `DragEvent` with `dataTransfer: dt`, `bubbles: true`, `cancelable: true`, and `clientX`/`clientY` at the target center or the coordinate. |
 
-- If the input lacks `multiple` and more than one file is given, return `INVALID_ARGUMENT`.
-- The `accept` attribute is checked. A mismatch is a warning in the output, not an error.
+- A `coordinate` is always a drop target, also when the element at the point is a file input.
+- The service worker converts the `coordinate` from screenshot px to CSS px, as `input.mouse` does (TSD-06 section 1). A point outside the viewport gives `INVALID_ARGUMENT`. If no element is at the point, the call fails with `INVALID_ARGUMENT`.
+- If the input lacks `multiple` and more than one file is given, return `INVALID_ARGUMENT`. The server sends one file, so this check applies only to other callers of `page.upload`.
+- The `accept` attribute is checked. A mismatch is a warning in the output, not an error. A token that starts with `.` matches the end of the filename. A token that ends with `/*` matches the start of the type. Other tokens match the full type. The comparison ignores case. An empty `accept` matches all files.
 
 ## 9. Tests
 

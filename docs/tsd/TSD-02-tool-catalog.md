@@ -248,10 +248,20 @@ Output: `Set [ref_N] <role> "<name>" = <final value as JSON>`, for example `Set 
 }
 ```
 
-- `imageId` and `base64` use the in-page `DataTransfer` method (D-004).
-- `path` is valid only with `ref` on an `input[type=file]`. Chrome refuses host paths unless "Allow access to file URLs" is on for the extension; the error is `FILE_ACCESS_REQUIRED`.
-- Default filename: `<imageId>.<ext>` or `upload.<ext>`.
-- Size limit: 25 MiB decoded.
+- `imageId` and `base64` use the in-page `DataTransfer` method (D-004). This method needs no debugger, so it works when a frame of another extension blocks the debugger (D-094).
+- `path` is valid only with `ref` on an `input[type=file]`. Chrome refuses host paths unless "Allow access to file URLs" is on for the extension; the error is `FILE_ACCESS_REQUIRED`. The `path` variant uses CDP, so it can give `DEBUGGER_BLOCKED`. It does not use `mimeType` or `filename`.
+- `mimeType` (D-110): with `base64`, it is optional. If it is missing, the server takes the type from the extension of `filename` (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `bmp`, `avif`, any case). If there is no `filename` or its extension is not in this list, the server detects PNG, JPEG, GIF, or WebP from the first bytes. If both fail, the call fails with `INVALID_ARGUMENT` and asks for `mimeType`. An `imageId` file has the type of the stored image, and the server does not use `mimeType`.
+- `filename` names the file for `base64` and for `imageId`. Default filename: `<imageId>.<ext>` or `upload.<ext>`. `<ext>` comes from the type, for example `jpg` for `image/jpeg`. A type that is not in the list above gives `bin`.
+- `base64` must be standard base64 without a `data:` URL prefix, else `INVALID_ARGUMENT`.
+- Size limit: 25 MiB (26214400 bytes) decoded. A larger file gives `INVALID_ARGUMENT`.
+- An `imageId` that the screenshot store does not have gives `INVALID_ARGUMENT: imageId expired: <imageId>` (TSD-03 section 4).
+
+Output:
+
+- File input: `Uploaded <name> (<type>, <n> bytes) to file input <role> "<name>" [ref_N]`.
+- Drop target: `Dropped <name> (<type>, <n> bytes) on <role> "<name>" [ref_N]`.
+- `path`: `Uploaded <path> to file input <role> "<name>" [ref_N]`.
+- If the file does not match the `accept` attribute of the file input, a second line `warning: <text>` follows (TSD-05 section 8).
 
 ### 3.10 `navigate`
 

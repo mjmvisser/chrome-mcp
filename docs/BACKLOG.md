@@ -120,9 +120,9 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 
 ## M7: Media
 
-- [ ] B-070 Tool `upload_image`: DataTransfer path for `imageId` and `base64`; CDP path for host `path` with `FILE_ACCESS_REQUIRED`. (M) Decide: is `mimeType` required with `base64`? Decided in D-110.
+- [x] B-070 Tool `upload_image`: DataTransfer path for `imageId` and `base64`; CDP path for host `path` with `FILE_ACCESS_REQUIRED`. (M) Decide: is `mimeType` required with `base64`? Decided in D-110.
 - [ ] B-071 GIF recorder hooks, frame store, export with `gifenc`. Tool `gif_creator`. (M) Decide: allowed characters in `filename`, so the file stays in `recordings/`. Decided in D-111. Also D-112 to D-114.
-- [ ] B-072 Tests CS-9, CS-10, DL-5, MS-6, GF-1. (S)
+- [ ] B-072 Tests CS-9, CS-10, DL-5, MS-6, GF-1. (S) CS-9, CS-10, and DL-5 are in `e2e/upload.spec.ts` and pass. MS-6 and GF-1 are open.
 
 ## M8: Shortcuts and plan
 

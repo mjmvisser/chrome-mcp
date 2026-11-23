@@ -13,6 +13,7 @@ import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
 import { tabsContextMcp } from "./tabsContext.js";
 import { tabsCreateMcp } from "./tabsCreate.js";
+import { uploadImage } from "./uploadImage.js";
 
 const notImplemented = (): CallToolResult => errorResult("INTERNAL", "not implemented");
 
@@ -29,7 +30,7 @@ export const handlers: ToolHandlers = {
   javascript_tool: javascriptTool,
   computer,
   form_input: formInput,
-  upload_image: notImplemented,
+  upload_image: uploadImage,
   navigate,
   resize_window: resizeWindow,
   read_console_messages: readConsoleMessages,

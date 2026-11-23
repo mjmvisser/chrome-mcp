@@ -223,6 +223,50 @@ export type PageFormInputResult = z.infer<typeof PageFormInputResultSchema>;
 /** A point `[x, y]` in screenshot px. */
 const PointSchema = z.tuple([z.number(), z.number()]);
 
+/** One file of `page.upload`. `base64` holds the decoded bytes of the file. */
+export const UploadFileSchema = z.object({
+  name: z.string(),
+  mimeType: z.string(),
+  base64: z.string(),
+});
+export type UploadFile = z.infer<typeof UploadFileSchema>;
+
+/**
+ * `page.upload` (TSD-05 section 8, D-004). The server sends exactly one of `ref` and
+ * `coordinate` (screenshot px).
+ */
+export const PageUploadParamsSchema = z.object({
+  tabId: z.number().int(),
+  ref: z.string().regex(REF_PATTERN).optional(),
+  coordinate: PointSchema.optional(),
+  files: z.array(UploadFileSchema).min(1),
+});
+export type PageUploadParams = z.infer<typeof PageUploadParamsSchema>;
+
+/**
+ * `target` is `<role> "<name>" [ref_N]`. `mode` is `input` for a file input and `drop` for a
+ * drop target. `warning` is set when a file does not match the `accept` attribute.
+ */
+export const PageUploadResultSchema = z.object({
+  target: z.string(),
+  fileCount: z.number().int(),
+  mode: z.enum(["input", "drop"]),
+  warning: z.string().optional(),
+});
+export type PageUploadResult = z.infer<typeof PageUploadResultSchema>;
+
+/** `upload.path` (TSD-06 section 8). `path` is a path on the macOS host. */
+export const UploadPathParamsSchema = z.object({
+  tabId: z.number().int(),
+  ref: z.string().regex(REF_PATTERN),
+  path: z.string(),
+});
+export type UploadPathParams = z.infer<typeof UploadPathParamsSchema>;
+
+/** `target` is `<role> "<name>" [ref_N]` of the file input. */
+export const UploadPathResultSchema = z.object({ target: z.string() });
+export type UploadPathResult = z.infer<typeof UploadPathResultSchema>;
+
 /** `computer` `modifiers` (TSD-02 section 3.7). `meta` and `cmd` are the same (D-075). */
 export const MouseModifierSchema = z.enum(["shift", "ctrl", "alt", "meta", "cmd"]);
 export type MouseModifier = z.infer<typeof MouseModifierSchema>;

@@ -66,6 +66,8 @@ export interface HarnessOptions {
   browserArgs: string[];
   /** More unpacked extensions to load, without a service worker. */
   otherExtensionDirs: string[];
+  /** False turns off "Allow access to file URLs" for the extension. Default: on. */
+  fileAccess: boolean;
 }
 
 async function freePort(): Promise<number> {
@@ -218,6 +220,7 @@ export async function startHarness(options: Partial<HarnessOptions> = {}): Promi
       "lcm-e2e-profile",
       [`--host-resolver-rules=${hostResolverRules}`, ...(options.browserArgs ?? [])],
       options.otherExtensionDirs,
+      options.fileAccess,
     );
     cleanups.push(() => launched.close());
     const { worker, context } = launched;

@@ -1,6 +1,6 @@
 # TSD-06: Input, capture, and JavaScript
 
-Parent: [SDD](../SDD.md) · Files: `packages/extension/src/{input,capture,js}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026
+Parent: [SDD](../SDD.md) · Files: `packages/extension/src/{input,capture,js,upload}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026
 
 ## 1. Coordinate spaces and scale
 
@@ -211,10 +211,12 @@ Notes:
 `upload_image` with `path` uses bridge method `upload.path`:
 
 1. `DOM.getDocument { depth: 0 }`.
-2. Mark the target: the content script sets `data-lcm-target="<nonce>"` on the ref's element.
-3. `DOM.querySelector { nodeId: root, selector: "[data-lcm-target='<nonce>']" }`.
-4. `DOM.setFileInputFiles { files: [path], nodeId }`. A "Not allowed" error maps to `FILE_ACCESS_REQUIRED`. Chrome needs "Allow access to file URLs" on the extension for host paths.
-5. The content script removes the attribute.
+2. Mark the target: the content script op `upload.mark` sets `data-lcm-target="<nonce>"` on the ref's element. The nonce is a random UUID. If the element is not an `input[type=file]`, the call fails with `INVALID_ARGUMENT`.
+3. `DOM.querySelector { nodeId: root, selector: "[data-lcm-target='<nonce>']" }`. This command does not search shadow roots. If it gives node id 0, the call fails with `INVALID_ARGUMENT`, and the message tells the agent to use `imageId` or `base64`.
+4. `DOM.setFileInputFiles { files: [path], nodeId }`. A "Not allowed" error maps to `FILE_ACCESS_REQUIRED`. Chrome needs "Allow access to file URLs" on the extension for host paths. Verified in Chromium 1255: Chrome sends "Not allowed" when file access is off, and sets the file when file access is on.
+5. The content script op `upload.unmark` removes the attribute. It runs also when step 3 or 4 fails. If it fails, for example because a `change` handler loaded a new document, the call result does not change.
+
+`upload.path` uses the default debugger attach of gate step 7 (TSD-04 section 6), so an attach failure fails the call.
 
 ## 9. Tests
 
@@ -243,7 +245,7 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | DL-2 | `prompt()` answered with `text: "abc"`: the page receives `abc` | E2E |
 | DL-3 | `navigate` away from a page with a `beforeunload` handler: the call returns the dialog; `handle_dialog accept: true` completes the navigation | E2E |
 | DL-4 | Trusted click on a file input: no native chooser opens; the output says to use `upload_image` | E2E |
-| DL-5 | `upload_image` with a host `path` and no file access returns `FILE_ACCESS_REQUIRED` | E2E |
+| DL-5 | `upload_image` with a host `path` and no file access returns `FILE_ACCESS_REQUIRED`, and the target mark is removed. Chromium gives an unpacked extension file access, so the harness turns it off with the profile preference `extensions.settings.<id>.newAllowFileAccess: false` before the launch (`fileAccess: false`). A second test with file access on sets a container file, because Chromium runs in the container | E2E |
 | IN-18 | `javascript_tool` with `while(true){}` and `timeoutMs: 500` returns `TIMEOUT` within 3 s, and a later `javascript_tool` on the tab works. A busy loop after an `await` with `timeoutMs: 500` returns `TIMEOUT` within 2.5 s. After that busy loop, `navigate` `reload` ends with `load`, and a later `javascript_tool` on the tab works (D-089). | E2E |
 | IN-19 | Agent window minimized: `screenshot` returns `WINDOW_MINIMIZED` | E2E |
 | IN-20 | Viewport from `chrome.tabs.get` ÷ zoom equals `innerWidth` × `innerHeight` (±1 px) at zoom 100% and 125% | E2E |

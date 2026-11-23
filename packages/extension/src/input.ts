@@ -57,14 +57,14 @@ function maskOf(modifiers: MouseModifier[]): number {
 }
 
 /** The viewport in CSS px and the scale `s` for the stored image tier (TSD-06 section 1). */
-async function viewportScale(tabId: number): Promise<{ viewport: Viewport; s: number }> {
+export async function viewportScale(tabId: number): Promise<{ viewport: Viewport; s: number }> {
   const viewport = (await sendToContent(tabId, "geom.viewport")) as Viewport;
   const s = scaleFor(viewport.innerWidth, viewport.innerHeight, await storedTier());
   return { viewport, s };
 }
 
 /** Screenshot px to CSS px. A point outside the viewport is `INVALID_ARGUMENT`. */
-function toCss(point: [number, number], viewport: Viewport, s: number): [number, number] {
+export function toCss(point: [number, number], viewport: Viewport, s: number): [number, number] {
   const [x, y] = screenshotToCss(point[0], point[1], s);
   if (x < 0 || y < 0 || x >= viewport.innerWidth || y >= viewport.innerHeight) {
     const w = Math.round(viewport.innerWidth / s);

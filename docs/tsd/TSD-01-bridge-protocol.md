@@ -127,7 +127,7 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `page.find` | yes | `tabId`, `query`, `limit` | `matches[]` | 15 s |
 | `page.text` | yes | `tabId`, `maxChars` | `title`, `url`, `text`, `source`, `truncated` | 15 s |
 | `page.formInput` | yes | `tabId`, `ref`, `value` | `description`, `finalValue` | 10 s |
-| `page.upload` | yes | `tabId`, `ref` or `coordinate`, `files[]` (`name`, `mimeType`, `base64`) | `target`, `fileCount` | 20 s |
+| `page.upload` | yes | `tabId`, `ref` or `coordinate` (screenshot px), `files[]` (`name`, `mimeType`, `base64`) | `target`, `fileCount`, `mode` (`input` or `drop`), `warning?` | 20 s |
 | `upload.path` | yes | `tabId`, `ref`, `path` (host path, CDP) | `target` | 10 s |
 | `js.evaluate` | yes | `tabId`, `code`, `timeoutMs` | `type` and `value`, or `exception` | `timeoutMs` + 2 s |
 | `input.mouse` | yes | `tabId`, `action`, `coordinate` or `ref`, `modifiers` | `x`, `y`, `target?`, `warning?` | 10 s |

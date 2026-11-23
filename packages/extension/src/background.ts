@@ -15,9 +15,11 @@ import {
   PageReadParamsSchema,
   PageTextParamsSchema,
   PageFormInputParamsSchema,
+  PageUploadParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
+  UploadPathParamsSchema,
   WindowResizeParamsSchema,
 } from "@local-chrome-mcp/shared";
 import {
@@ -61,6 +63,7 @@ import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
+import { pageUpload, uploadPath } from "./upload.js";
 import { windowResize } from "./window.js";
 
 // D-058: close `storage.local` to content scripts before any other storage call.
@@ -158,6 +161,14 @@ registerMethod("page.formInput", {
   params: PageFormInputParamsSchema,
   handler: (p) => sendToContent(p.tabId, "page.formInput", { ref: p.ref, value: p.value }),
 });
+registerMethod("page.upload", {
+  gated: true,
+  debugger: "ifPossible",
+  params: PageUploadParamsSchema,
+  handler: pageUpload,
+});
+// The host path needs CDP `DOM.setFileInputFiles` (D-004), so an attach failure fails the call.
+registerMethod("upload.path", { gated: true, params: UploadPathParamsSchema, handler: uploadPath });
 registerMethod("input.mouse", { gated: true, params: InputMouseParamsSchema, handler: inputMouse });
 registerMethod("input.drag", { gated: true, params: InputDragParamsSchema, handler: inputDrag });
 registerMethod("input.type", { gated: true, params: InputTypeParamsSchema, handler: inputType });

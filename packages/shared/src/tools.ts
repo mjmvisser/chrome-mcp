@@ -229,11 +229,13 @@ export const toolDefinitions = {
   upload_image: {
     description:
       "Put an image into a file input or drop it on an element. " +
-      "Give exactly one source: imageId (from a computer screenshot or zoom), base64 (with mimeType and optional filename), or path (an absolute path on the macOS host). " +
+      "Give exactly one source: imageId (from a computer screenshot or zoom), base64 (optional mimeType and filename), or path (an absolute path on the macOS host). " +
+      "Without mimeType, the type comes from the filename extension, then from the first bytes (PNG, JPEG, GIF, WebP). " +
+      "The default filename is <imageId>.<ext> or upload.<ext>. " +
       "Give exactly one target: ref (a file input, or an element to drop on) or coordinate (drop target). " +
       "path works only with ref on an input[type=file], and fails with FILE_ACCESS_REQUIRED unless Allow access to file URLs is on for the extension. " +
       `Maximum size 25 MiB decoded. ${COORDINATES} ${DIALOG} ` +
-      `Errors: INVALID_ARGUMENT (also for an expired imageId), FILE_ACCESS_REQUIRED, REF_NOT_FOUND, ${TAB_ERRORS}.`,
+      `Errors: INVALID_ARGUMENT (also for an expired imageId or an unknown type without mimeType), FILE_ACCESS_REQUIRED, DEBUGGER_BLOCKED (path only: another extension has a frame in the page), REF_NOT_FOUND, ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({
       tabId,

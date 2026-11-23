@@ -1,5 +1,6 @@
 import { chromium, type BrowserContext, type Worker } from "@playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,12 @@ export interface LaunchedExtension {
   close(): Promise<void>;
 }
 
+/** The id of an unpacked extension without a manifest `key`: SHA-256 of its path, as a-p. */
+function unpackedExtensionId(extensionDir: string): string {
+  const hex = createHash("sha256").update(extensionDir).digest("hex");
+  return [...hex.slice(0, 32)].map((h) => String.fromCharCode(97 + parseInt(h, 16))).join("");
+}
+
 /** Subscribe first, then look at the list, so the event cannot fall between the two. */
 async function serviceWorkerOf(context: BrowserContext): Promise<Worker> {
   const event = context.waitForEvent("serviceworker", { timeout: WORKER_TIMEOUT_MS });
@@ -29,16 +36,27 @@ async function serviceWorkerOf(context: BrowserContext): Promise<Worker> {
 
 /**
  * Launch Chromium with an unpacked extension and return its service worker. Each of
- * `otherExtensionDirs` is loaded too. It must have no service worker.
+ * `otherExtensionDirs` is loaded too. It must have no service worker. Chromium gives an
+ * unpacked extension file access. With `fileAccess` false, the profile turns it off.
  */
 export async function launchExtension(
   extensionDir: string,
   prefix: string,
   extraArgs: string[] = [],
   otherExtensionDirs: string[] = [],
+  fileAccess = true,
 ): Promise<LaunchedExtension> {
   const dirs = [extensionDir, ...otherExtensionDirs].join(",");
   const userDataDir = await mkdtemp(join(tmpdir(), `${prefix}-`));
+  if (!fileAccess) {
+    const id = unpackedExtensionId(extensionDir);
+    const settings = { [id]: { newAllowFileAccess: false } };
+    await mkdir(join(userDataDir, "Default"));
+    await writeFile(
+      join(userDataDir, "Default", "Preferences"),
+      JSON.stringify({ extensions: { settings } }),
+    );
+  }
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
     // No viewport emulation: pages use the real window size, as in Chrome.

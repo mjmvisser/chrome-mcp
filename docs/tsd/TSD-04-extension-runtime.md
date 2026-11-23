@@ -53,6 +53,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 | `navigation.ts` | `tabs.navigate` with wait conditions. |
 | `capture.ts` | Screenshot pipeline (TSD-06 section 5). |
 | `input.ts` | CDP mouse and keyboard (TSD-06). |
+| `upload.ts` | `page.upload` and `upload.path` for `upload_image` (TSD-05 section 8, TSD-06 section 8). |
 | `observe.ts` | Console and network buffers (TSD-07). |
 | `shortcuts.ts`, `plan.ts` | Storage-backed handlers. |
 
@@ -135,7 +136,7 @@ Order of checks for each gated method:
 4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), in both modes, also after the user approves the host (D-050).
 5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
-7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger. `page.read`, `page.find`, `page.text`, and `page.formInput` attach in the same way, because they need no CDP (D-094). The other methods fail with the attach error. `capture.screenshot` and `capture.zoom` do not attach, and they leave a `declined` tab declined (D-095). They attach only for the CDP fallback of TSD-06 section 5.1, and only if possible.
+7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger. `page.read`, `page.find`, `page.text`, `page.formInput`, and `page.upload` attach in the same way, because they need no CDP (D-094). The other methods fail with the attach error. `capture.screenshot` and `capture.zoom` do not attach, and they leave a `declined` tab declined (D-095). They attach only for the CDP fallback of TSD-06 section 5.1, and only if possible.
 
 Discarded tab (D-091): if `chrome.tabs.get` in step 1 gives `discarded: true`, step 7 changes:
 
@@ -341,7 +342,7 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-23 | Infobar wait: the first attach continues when the tab height changes, or after 1000 ms; an attach while another tab has a session, or an adopted session, does not wait | Unit (fake timers) |
 | EX-24 | Discarded MCP tab, inactive and active: `javascript_tool` works after the gate reload; `navigate` `reload` ends with `load` | E2E |
 | EX-25 | Gate on a discarded tab: reload, then attach after the main-frame load or load error of that tab; `TIMEOUT` at the call deadline; `tabs.navigate` neither reloads nor attaches | Unit (mocked events, fake timers) |
-| EX-26 | A fixture page with a frame of a second extension: `read_page`, `find`, `get_page_text`, `form_input`, and `screenshot` work; `left_click` and `javascript_tool` return `DEBUGGER_BLOCKED`. Unit: the Chrome error text maps to `DEBUGGER_BLOCKED` for the attach, an enable command, and a command in `send`; other "Cannot access" texts map to `RESTRICTED_URL`. | E2E and Unit (mocked `chrome.debugger`) |
+| EX-26 | A fixture page with a frame of a second extension: `read_page`, `find`, `get_page_text`, `form_input`, `upload_image` with `base64` (drop on a ref), and `screenshot` work; `left_click` and `javascript_tool` return `DEBUGGER_BLOCKED`. Unit: the Chrome error text maps to `DEBUGGER_BLOCKED` for the attach, an enable command, and a command in `send`; other "Cannot access" texts map to `RESTRICTED_URL`. | E2E and Unit (mocked `chrome.debugger`) |
 | EX-27 | The frame of a second extension loads after the attach: the session ends; `key` returns `DEBUGGER_BLOCKED`, and `read_page` works | E2E |
 | EX-28 | Gate step 7: the DOM tools run when `attachIfPossible` fails; `capture.screenshot` and `capture.zoom` do not attach and do not reload a discarded tab. E2E: a screenshot and a zoom on a painted new tab leave `attachedTabIds` empty (D-095). | Unit (mocked debugger) and E2E |
 | EX-29 | A command that Chrome detaches (`Detached while handling command`), with `onDetach` before and after the rejection: the call returns `DEBUGGER_DETACHED` with the hint that the action may have run, the command is not sent again, and the next call attaches again. A cleanup command resolves and keeps the `declined` mark (D-100). | Unit |
