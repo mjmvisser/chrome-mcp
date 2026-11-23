@@ -110,7 +110,7 @@ dispatch(name, args, ctx)
 |---|---|
 | State | `{ tabId, recording: boolean, frames: Frame[], dropped }`, one recording per server (`media/recorder.ts`) |
 | Frame | `{ base64, mimeType, width, height, at: epoch ms }`. A frame is JPEG, or PNG if it reuses a PNG `screenshot` image. |
-| Capture | After each `computer` action on the recorded tab that does not return `isError`: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. The action waits for the frame. |
+| Capture | After each `computer` action on the recorded tab that does not return `isError`: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. The action waits for the frame. If the recording stops, moves to another tab, or starts again during the capture, the server discards the frame. |
 | Failed capture | The server logs a warning to stderr and adds no frame. The result of the `computer` action does not change. |
 | Limit | 300 frames. The oldest frame is dropped and a counter goes up. |
 | Rate limit | `captureVisibleTab` allows about 2 calls per second. The extension queues captures (TSD-06 section 5.3), so recording adds up to 550 ms to an action. |
@@ -118,7 +118,7 @@ dispatch(name, args, ctx)
 Export:
 
 1. Check `filename` (D-111). The default is `recording-<ISO time with ":" and "." changed to "-">.gif`.
-2. Copy the frame list. If a recording runs, it continues, and frames that it adds during the export go to the next export (D-113).
+2. Copy the frame list and the dropped count. If a recording runs, it continues, and frames that it adds during the export go to the next export (D-113).
 3. Decode each frame to RGBA: JPEG with `jpeg-js`, PNG with `pngjs`.
 4. Export size: width = the smaller of `width` and the width of the first frame (D-114). Height keeps the aspect ratio of the first frame.
 5. Resize each frame to the export size (bilinear, in-house function). A frame with another size, for example after `resize_window`, is scaled down to fit (never up) and centered on black.

@@ -7,7 +7,7 @@ import {
   type UploadPathResult,
 } from "@local-chrome-mcp/shared";
 import type { UploadOpParams } from "./content/upload.js";
-import { sendToContent } from "./contentBridge.js";
+import { sendToContent, sendToCurrentContent } from "./contentBridge.js";
 import { send } from "./debugger.js";
 import { toCss, viewportScale } from "./input.js";
 import { RouterError } from "./router.js";
@@ -65,8 +65,9 @@ export async function uploadPath(params: UploadPathParams): Promise<UploadPathRe
       throw err;
     }
   } finally {
-    // A `change` handler can navigate the page, and the new document has no mark to remove.
-    await sendToContent(tabId, "upload.unmark", { nonce }).catch(() => undefined);
+    // A `change` handler can navigate the page. The new document has no mark to remove, so
+    // the unmark does not inject the content script there.
+    await sendToCurrentContent(tabId, "upload.unmark", { nonce }).catch(() => undefined);
   }
   return { target };
 }

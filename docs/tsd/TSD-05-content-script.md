@@ -191,8 +191,8 @@ for (const f of files) dt.items.add(new File([base64ToBytes(f.base64)], f.name, 
 
 | Target | Steps |
 |---|---|
-| `ref` is `input[type=file]` | `input.files = dt.files`. Dispatch `input` and `change` (both bubble). |
-| `ref` is another element, or `coordinate` | Target = the element, or `elementFromPoint` (CSS px). Dispatch `dragenter`, `dragover`, `drop` as `DragEvent` with `dataTransfer: dt`, `bubbles: true`, `cancelable: true`, and `clientX`/`clientY` at the target center or the coordinate. |
+| `ref` is `input[type=file]` | `input.files = dt.files`. Dispatch `input` with `bubbles: true` and `composed: true`. Dispatch `change` with `bubbles: true` only (D-115). |
+| `ref` is another element, or `coordinate` | Target = the element, or `elementFromPoint` (CSS px). Dispatch `dragenter`, `dragover`, `drop` as `DragEvent` with `dataTransfer: dt`, `bubbles: true`, `cancelable: true`, `composed: true` (D-115), and `clientX`/`clientY` at the target center or the coordinate. |
 
 - A `coordinate` is always a drop target, also when the element at the point is a file input.
 - The service worker converts the `coordinate` from screenshot px to CSS px, as `input.mouse` does (TSD-06 section 1). A point outside the viewport gives `INVALID_ARGUMENT`. If no element is at the point, the call fails with `INVALID_ARGUMENT`.

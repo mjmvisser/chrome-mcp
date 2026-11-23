@@ -121,6 +121,7 @@ Rules:
 | D-112 | 2026-11-22 | `gif_creator` export replaces an existing file | Accepted |
 | D-113 | 2026-11-22 | `gif_creator` export during a recording keeps the recording | Accepted |
 | D-114 | 2026-11-22 | `gif_creator` export does not upscale frames | Accepted |
+| D-115 | 2026-11-23 | `upload_image` input and drag events are composed | Accepted |
 
 ---
 
@@ -888,3 +889,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The export width is the smaller of `width` and the width of the recorded frames. The output gives the real size (B-071).
 - **Alternatives:** Resize each frame to exactly `width`, also above the frame size.
 - **Reason:** The product owner chose it on 2026-11-22, at the start of M7. An upscaled frame has no more detail, and it makes the file larger. GF-1 requires a file under 5 MiB.
+
+## D-115: `upload_image` input and drag events are composed
+
+- **Decision:** The content script dispatches the synthetic `input`, `dragenter`, `dragover`, and `drop` events of `upload_image` with `composed: true` and `bubbles: true`. The `change` event has `bubbles: true` only (B-070, TSD-05 section 8).
+- **Alternatives:** Keep `bubbles: true` only on all events; also set `composed: true` on `change`.
+- **Reason:** The product owner chose it on 2026-11-23, after the M7 code review. Without `composed`, a drop on an element in a shadow root does not reach a listener on the shadow host or on the document. Chrome dispatches native `input` and drag events as composed, and native `change` as not composed. The synthetic events then behave as the native events do.

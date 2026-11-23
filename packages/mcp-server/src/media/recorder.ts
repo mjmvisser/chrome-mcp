@@ -22,6 +22,8 @@ export class GifRecorder {
   recording = false;
   frames: Frame[] = [];
   dropped = 0;
+  /** Goes up at each start, so a capture that started before can see the restart. */
+  generation = 0;
 
   constructor(private readonly limit = MAX_FRAMES) {}
 
@@ -29,6 +31,7 @@ export class GifRecorder {
   start(tabId: number, frame: Frame): void {
     this.tabId = tabId;
     this.recording = true;
+    this.generation++;
     this.frames = [];
     this.dropped = 0;
     this.add(frame);
@@ -88,8 +91,8 @@ function frameFromScreenshot(result: CallToolResult): Frame | undefined {
 
 /**
  * The recorder hook after a `computer` action that did not fail (TSD-03 section 3.3). It adds a
- * frame if the action ran on the recorded tab. A failed capture is logged and does not change
- * the result of the action.
+ * frame if the action ran on the recorded tab, and the same recording still runs. A failed
+ * capture is logged and does not change the result of the action.
  */
 export async function afterComputerAction(
   args: ToolArgs<"computer">,
@@ -100,14 +103,15 @@ export async function afterComputerAction(
   if (args.action === "wait" || args.action === "handle_dialog") return;
   const tabId = args.tabId;
   if (!target.isRecording(tabId)) return;
+  const generation = target.generation;
   try {
     let frame = args.action === "screenshot" ? frameFromScreenshot(result) : undefined;
     if (!frame) {
       await delay(FRAME_DELAY_MS);
       frame = await captureFrame(env.bridge, tabId as number);
     }
-    // The recording can stop or move to another tab during the capture.
-    if (target.isRecording(tabId)) target.add(frame);
+    // The recording can stop, move to another tab, or restart during the capture.
+    if (target.isRecording(tabId) && target.generation === generation) target.add(frame);
   } catch (error) {
     env.log.warn(
       `gif_creator: frame capture failed: ${error instanceof Error ? error.message : String(error)}`,

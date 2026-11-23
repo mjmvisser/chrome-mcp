@@ -28,8 +28,9 @@ async function exportGif(args: ToolArgs<"gif_creator">, ctx: DispatchContext) {
   const invalid = filenameError(filename);
   if (invalid) return errorResult("INVALID_ARGUMENT", invalid);
   // A copy: a recording that runs keeps its frames, and frames added during the export wait
-  // for the next export (D-113).
+  // for the next export (D-113). The dropped count belongs to the same copy.
   const frames = recorder.frames.slice();
+  const dropped = recorder.dropped;
   if (frames.length === 0) {
     return errorResult(
       "INVALID_ARGUMENT",
@@ -45,7 +46,7 @@ async function exportGif(args: ToolArgs<"gif_creator">, ctx: DispatchContext) {
   await writeFile(path, gif.bytes);
   let text =
     `Exported ${path}: frames=${frames.length} size=${gif.width}x${gif.height} ` +
-    `bytes=${gif.bytes.length} dropped=${recorder.dropped}`;
+    `bytes=${gif.bytes.length} dropped=${dropped}`;
   // D-112.
   if (replaced) text += "\nreplaced an existing file";
   return textResult(text);

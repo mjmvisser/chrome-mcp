@@ -5,8 +5,9 @@ import { join } from "node:path";
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeGif, frameDelays, type Frame } from "../src/media/gif.js";
+import { encodeGif, fitFrame, frameDelays, type Frame } from "../src/media/gif.js";
 import {
+  afterComputerAction,
   FRAME_MAX_EDGE,
   FRAME_QUALITY,
   GifRecorder,
@@ -154,6 +155,33 @@ describe("GIF export", () => {
     expect(parseGif(gif.bytes)).toMatchObject({ width: 400, height: 200, frames: 2 });
   });
 
+  it("scales a frame of another size down and centers it on black", () => {
+    // 200x400 red into 400x200: scale 0.5 gives 100x200 at x = 150-249.
+    const data = new Uint8Array(200 * 400 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([200, 0, 0, 255], i);
+    const out = fitFrame({ width: 200, height: 400, data }, 400, 200);
+    const pixel = (x: number, y: number): number[] => {
+      const i = (y * 400 + x) * 4;
+      return Array.from(out.subarray(i, i + 4));
+    };
+    expect(out).toHaveLength(400 * 200 * 4);
+    for (const [x, y] of [
+      [0, 0],
+      [149, 100],
+      [250, 100],
+      [399, 199],
+    ] as const) {
+      expect(pixel(x, y), `${x},${y}`).toEqual([0, 0, 0, 255]);
+    }
+    for (const [x, y] of [
+      [150, 0],
+      [200, 100],
+      [249, 199],
+    ] as const) {
+      expect(pixel(x, y), `${x},${y}`).toEqual([200, 0, 0, 255]);
+    }
+  });
+
   it("clamps frame delays to 200-2000 ms; the last frame shows for 1500 ms", () => {
     const delays = frameDelays([{ at: 0 }, { at: 50 }, { at: 1050 }, { at: 9000 }]);
     expect(delays).toEqual([200, 1000, 2000, 1500]);
@@ -168,6 +196,32 @@ describe("GIF recorder", () => {
     expect(r.frames).toHaveLength(MAX_FRAMES);
     expect(r.dropped).toBe(5);
     expect(r.frames[0]?.at).toBe(5);
+  });
+
+  it("drops the frame of a capture that ran while the recording restarted", async () => {
+    const r = new GifRecorder();
+    r.start(7, jpegFrame(8, 8, [0, 0, 0], 0));
+    const restart = jpegFrame(8, 8, [0, 0, 0], 1);
+    const request = vi.fn(() => {
+      // start_recording on the same tab during the capture.
+      r.start(7, restart);
+      return Promise.resolve({ ...jpegFrame(8, 8, [0, 0, 0], 2), scale: 1 });
+    });
+    const env = {
+      bridge: { request, waitReady: vi.fn() },
+      log: { warn: vi.fn() },
+    } as unknown as Parameters<typeof afterComputerAction>[2];
+    const result = { content: [{ type: "text" as const, text: "left_click at (10,20)" }] };
+    await afterComputerAction(
+      { tabId: 7, action: "left_click", coordinate: [10, 20] } as Parameters<
+        typeof afterComputerAction
+      >[0],
+      result,
+      env,
+      r,
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(r.frames).toEqual([restart]);
   });
 });
 
@@ -269,6 +323,22 @@ describe("gif_creator", () => {
     expect(text(second)).toMatch(/: frames=2 size=320x200 .*\nreplaced an existing file$/);
     expect(parseGif(readFileSync(path)).frames).toBe(2);
     expect(recorder.recording).toBe(true);
+  });
+
+  it("export gives the dropped count of the frames it copied", async () => {
+    const { ctx } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const frames = recorder.frames;
+    // A frame drop after the copy, during the encode, is for the next export.
+    frames.slice = (...args) => {
+      setImmediate(() => {
+        recorder.dropped = 9;
+      });
+      return Array.prototype.slice.apply(frames, args) as Frame[];
+    };
+    const result = await dispatch("gif_creator", { action: "export", filename: "d.gif" }, ctx);
+    expect(text(result)).toMatch(/ dropped=0$/);
+    expect(recorder.dropped).toBe(9);
   });
 
   it("export uses a default name recording-<timestamp>.gif", async () => {

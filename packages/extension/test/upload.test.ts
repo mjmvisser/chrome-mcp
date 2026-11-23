@@ -54,6 +54,25 @@ describe("page.upload", () => {
     );
   });
 
+  it("D-115: input and drag events are composed; change is not", () => {
+    const seen: [string, boolean, boolean][] = [];
+    const record = (event: Event): void => {
+      seen.push([event.type, event.bubbles, event.composed]);
+    };
+    for (const type of ["input", "change", "dragenter", "dragover", "drop"]) {
+      document.addEventListener(type, record);
+    }
+    upload.upload({ ref: refOf("#one"), files: [file("a.png", "image/png")] });
+    upload.upload({ ref: refOf("#btn"), files: [file("a.png", "image/png")] });
+    expect(seen).toEqual([
+      ["input", true, true],
+      ["change", true, false],
+      ["dragenter", true, true],
+      ["dragover", true, true],
+      ["drop", true, true],
+    ]);
+  });
+
   it("warns, but does not fail, for a file that does not match accept", () => {
     const ref = refOf("#many");
     const result = upload.upload({ ref, files: [file("a.gif", "image/gif")] });
@@ -74,5 +93,17 @@ describe("upload.mark", () => {
     expect(() => upload.markTarget({ ref: refOf("#btn"), nonce: "n2" })).toThrow(
       expect.objectContaining({ code: "INVALID_ARGUMENT" }),
     );
+  });
+
+  it("unmark removes the mark from a file input in an open shadow root", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<input id="inner" type="file" aria-label="Inner">`;
+    const inner = root.querySelector("#inner") as Element;
+    upload.markTarget({ ref: refs.refFor(inner), nonce: "n3" });
+    expect(inner.getAttribute("data-lcm-target")).toBe("n3");
+    upload.unmarkTarget({ nonce: "n3" });
+    expect(inner.hasAttribute("data-lcm-target")).toBe(false);
   });
 });

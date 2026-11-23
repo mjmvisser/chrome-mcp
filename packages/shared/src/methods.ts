@@ -223,7 +223,7 @@ export type PageFormInputResult = z.infer<typeof PageFormInputResultSchema>;
 /** A point `[x, y]` in screenshot px. */
 const PointSchema = z.tuple([z.number(), z.number()]);
 
-/** One file of `page.upload`. `base64` holds the decoded bytes of the file. */
+/** One file of `page.upload`. `base64` holds the bytes of the file, base64-encoded. */
 export const UploadFileSchema = z.object({
   name: z.string(),
   mimeType: z.string(),

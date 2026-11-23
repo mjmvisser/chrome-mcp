@@ -75,7 +75,7 @@ export function resizeBilinear(src: Rgba, width: number, height: number): Rgba {
  * Scales the frame to fit `width` x `height` without upscaling (D-114) and centers it on black.
  * Frames of another size occur after `resize_window` or from a reused `screenshot` image.
  */
-function fitFrame(src: Rgba, width: number, height: number): Uint8Array {
+export function fitFrame(src: Rgba, width: number, height: number): Uint8Array {
   const scale = Math.min(width / src.width, height / src.height, 1);
   const w = Math.max(1, Math.round(src.width * scale));
   const h = Math.max(1, Math.round(src.height * scale));

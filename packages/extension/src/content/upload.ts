@@ -15,6 +15,12 @@ export interface UploadOpParams {
 /** The attribute that marks the file input of the path variant for `DOM.querySelector`. */
 const TARGET_ATTRIBUTE = "data-lcm-target";
 
+/**
+ * The marked file input of each nonce. `upload.unmark` uses it, because `querySelectorAll`
+ * does not search shadow roots.
+ */
+const marked = new Map<string, Element>();
+
 function invalid(message: string): ContentError {
   return new ContentError("INVALID_ARGUMENT", message);
 }
@@ -59,7 +65,8 @@ function acceptWarning(input: HTMLInputElement, files: UploadFile[]): string | u
 
 function setFiles(input: HTMLInputElement, dt: DataTransfer): void {
   input.files = dt.files;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+  // D-115: `input` is composed, as the native event is. The native `change` is not composed.
+  input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
@@ -70,6 +77,8 @@ function drop(target: Element, dt: DataTransfer, x: number, y: number): void {
         dataTransfer: dt,
         bubbles: true,
         cancelable: true,
+        // D-115: a listener on a shadow host or on the document gets the drop.
+        composed: true,
         clientX: x,
         clientY: y,
       }),
@@ -132,14 +141,15 @@ export function markTarget(params: unknown): { target: string; selector: string 
     );
   }
   el.setAttribute(TARGET_ATTRIBUTE, nonce);
+  marked.set(nonce, el);
   return { target: `${describe(el)} [${ref}]`, selector: `[${TARGET_ATTRIBUTE}="${nonce}"]` };
 }
 
 /** `upload.unmark`: remove the target attribute (TSD-06 section 8, step 5). */
 export function unmarkTarget(params: unknown): null {
   const { nonce } = params as { nonce: string };
-  for (const el of document.querySelectorAll(`[${TARGET_ATTRIBUTE}="${nonce}"]`)) {
-    el.removeAttribute(TARGET_ATTRIBUTE);
-  }
+  const el = marked.get(nonce);
+  marked.delete(nonce);
+  if (el?.getAttribute(TARGET_ATTRIBUTE) === nonce) el.removeAttribute(TARGET_ATTRIBUTE);
   return null;
 }

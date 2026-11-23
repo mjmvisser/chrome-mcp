@@ -212,9 +212,9 @@ Notes:
 
 1. `DOM.getDocument { depth: 0 }`.
 2. Mark the target: the content script op `upload.mark` sets `data-lcm-target="<nonce>"` on the ref's element. The nonce is a random UUID. If the element is not an `input[type=file]`, the call fails with `INVALID_ARGUMENT`.
-3. `DOM.querySelector { nodeId: root, selector: "[data-lcm-target='<nonce>']" }`. This command does not search shadow roots. If it gives node id 0, the call fails with `INVALID_ARGUMENT`, and the message tells the agent to use `imageId` or `base64`.
+3. `DOM.querySelector { nodeId: root, selector: '[data-lcm-target="<nonce>"]' }`. This command does not search shadow roots. If it gives node id 0, the call fails with `INVALID_ARGUMENT`, and the message tells the agent to use `imageId` or `base64`.
 4. `DOM.setFileInputFiles { files: [path], nodeId }`. A "Not allowed" error maps to `FILE_ACCESS_REQUIRED`. Chrome needs "Allow access to file URLs" on the extension for host paths. Verified in Chromium 1255: Chrome sends "Not allowed" when file access is off, and sets the file when file access is on.
-5. The content script op `upload.unmark` removes the attribute. It runs also when step 3 or 4 fails. If it fails, for example because a `change` handler loaded a new document, the call result does not change.
+5. The content script op `upload.unmark` removes the attribute from the element that step 2 marked, also in an open shadow root. It runs also when step 3 or 4 fails. The service worker does not inject the content script for this op. If it fails, for example because a `change` handler loaded a new document, the call result does not change.
 
 `upload.path` uses the default debugger attach of gate step 7 (TSD-04 section 6), so an attach failure fails the call.
 
