@@ -122,6 +122,7 @@ Rules:
 | D-113 | 2026-11-22 | `gif_creator` export during a recording keeps the recording | Accepted |
 | D-114 | 2026-11-22 | `gif_creator` export does not upscale frames | Accepted |
 | D-115 | 2026-11-23 | `upload_image` input and drag events are composed | Accepted |
+| D-116 | 2026-11-23 | GIF palette from RGB444 bins | Accepted |
 
 ---
 
@@ -895,3 +896,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The content script dispatches the synthetic `input`, `dragenter`, `dragover`, and `drop` events of `upload_image` with `composed: true` and `bubbles: true`. The `change` event has `bubbles: true` only (B-070, TSD-05 section 8).
 - **Alternatives:** Keep `bubbles: true` only on all events; also set `composed: true` on `change`.
 - **Reason:** The product owner chose it on 2026-11-23, after the M7 code review. Without `composed`, a drop on an element in a shadow root does not reach a listener on the shadow host or on the document. Chrome dispatches native `input` and drag events as composed, and native `change` as not composed. The synthetic events then behave as the native events do.
+
+## D-116: GIF palette from RGB444 bins
+
+- **Decision:** The GIF export builds its palette with `gifenc` `quantize(…, 256, { format: "rgb444" })`, from at most 250000 sample pixels (B-116, TSD-03 section 5). The palette has 256 colors, chosen from 4096 RGB444 color bins. `applyPalette` maps each pixel to the nearest palette color with an RGB565 lookup (65536 bins).
+- **Alternatives:** Run `quantize` in a `worker_thread` with the full RGB565 bins; keep the event-loop block and leave B-116 open.
+- **Reason:** The product owner chose it on 2026-11-23, after the second M7 code review. With RGB565 bins, `quantize` blocked the server event loop for up to 2.5 s on 8 frames of JPEG noise at 1280 × 800 px, and a bridge request that runs at the same time can then return `TIMEOUT`. With RGB444 bins, the measured block was 24-166 ms. Trade-off: color gradients are a little coarser. The RGB565 lookup halves the text error: on text on white, the mean channel error (0-255) was 2.08 with RGB565 for both steps, 6.18 with RGB444 for both, and 3.43 with an RGB444 palette and an RGB565 lookup. The longest `applyPalette` call was 30 ms on a 1280 × 800 px frame. A worker thread keeps the full palette quality, but adds a second execution context to the server.

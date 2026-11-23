@@ -5,6 +5,7 @@ import { join } from "node:path";
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { BridgeError } from "../src/bridge/BridgeError.js";
 import { encodeGif, fitFrame, frameDelays, type Frame } from "../src/media/gif.js";
 import {
   afterComputerAction,
@@ -182,6 +183,24 @@ describe("GIF export", () => {
     }
   });
 
+  it("fills the export size with a frame of almost the same aspect ratio (no black column)", () => {
+    // 1280x719 at width 800 gives height 449. The fit scale 449/719 alone gives 799x449.
+    const data = new Uint8Array(1280 * 719 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([200, 100, 50, 255], i);
+    const out = fitFrame({ width: 1280, height: 719, data }, 800, 449);
+    expect(out).toHaveLength(800 * 449 * 4);
+    for (const [x, y] of [
+      [0, 0],
+      [799, 0],
+      [0, 448],
+      [799, 448],
+      [400, 224],
+    ] as const) {
+      const i = (y * 800 + x) * 4;
+      expect(Array.from(out.subarray(i, i + 4)), `${x},${y}`).toEqual([200, 100, 50, 255]);
+    }
+  });
+
   it("clamps frame delays to 200-2000 ms; the last frame shows for 1500 ms", () => {
     const delays = frameDelays([{ at: 0 }, { at: 50 }, { at: 1050 }, { at: 9000 }]);
     expect(delays).toEqual([200, 1000, 2000, 1500]);
@@ -305,6 +324,41 @@ describe("gif_creator", () => {
     expect(text(result)).toBe("left_click at (10,20)");
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("image readback failed"));
     expect(recorder.frames).toHaveLength(1);
+  });
+
+  it("adds no frame when the computer action returns isError", async () => {
+    const { ctx, request } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const answer = request.getMockImplementation() as (method: string) => Promise<unknown>;
+    request.mockImplementation((method: string) =>
+      method === "input.mouse"
+        ? Promise.reject(new BridgeError("TIMEOUT", "input.mouse timed out"))
+        : answer(method),
+    );
+    const result = await dispatch("computer", click, ctx);
+    expect(result.isError).toBe(true);
+    expect(recorder.frames).toHaveLength(1);
+    expect(captures(request)).toBe(1);
+  });
+
+  it("adds no frame for handle_dialog", async () => {
+    const { ctx, request } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const answer = request.getMockImplementation() as (method: string) => Promise<unknown>;
+    request.mockImplementation((method: string) =>
+      method === "dialog.handle"
+        ? Promise.resolve({ type: "alert", message: "hi" })
+        : answer(method),
+    );
+    const result = await dispatch(
+      "computer",
+      { tabId: 7, action: "handle_dialog", accept: true },
+      ctx,
+    );
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toBe('Dialog alert "hi" accepted');
+    expect(recorder.frames).toHaveLength(1);
+    expect(captures(request)).toBe(1);
   });
 
   it("D-113 and D-112: export during a recording keeps it; a second export replaces the file", async () => {

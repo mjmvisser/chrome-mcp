@@ -83,6 +83,36 @@ describe("upload_image mimeType inference (D-110)", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("rejects an empty base64 and an empty filename with INVALID_ARGUMENT before the bridge", async () => {
+    const { ctx, request } = ctxWith(inputResult);
+    const imageId = screenshots.add({
+      tabId: 1,
+      mimeType: "image/png",
+      base64: PNG,
+      width: 10,
+      height: 10,
+      scale: 1,
+      createdAt: 0,
+    });
+    const empty = await dispatch(
+      "upload_image",
+      { tabId: 1, base64: "", mimeType: "image/png", ref: "ref_3" },
+      ctx,
+    );
+    expect(text(empty)).toMatch(/^INVALID_ARGUMENT: base64 is empty\./);
+    for (const source of [{ base64: PNG }, { imageId }]) {
+      const result = await dispatch(
+        "upload_image",
+        { tabId: 1, ...source, filename: "", ref: "ref_3" },
+        ctx,
+      );
+      expect(text(result), JSON.stringify(source)).toMatch(
+        /^INVALID_ARGUMENT: filename is empty\./,
+      );
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("rejects base64 that is not valid", () => {
     expect(() => fileFromBase64("data:image/png;base64,AAAA")).toThrow(/not valid base64/);
     expect(() => fileFromBase64("AAA")).toThrow(/not valid base64/);

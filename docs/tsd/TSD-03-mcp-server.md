@@ -101,7 +101,7 @@ dispatch(name, args, ctx)
 
 - LRU map of 50 entries: `imageId → { tabId, mimeType, base64, width, height, scale, createdAt }`.
 - Ids: `img_<n>`, increasing per server process.
-- `upload_image` and `gif_creator` read from it.
+- `upload_image` reads from it. `gif_creator` does not: for a `screenshot` action, the recorder takes the image from the `computer` result.
 - When an entry is evicted, a later use returns `INVALID_ARGUMENT: imageId expired`.
 
 ## 5. GIF recorder (D-014)
@@ -122,12 +122,12 @@ Export:
 3. Decode each frame to RGBA: JPEG with `jpeg-js`, PNG with `pngjs`.
 4. Export size: width = the smaller of `width` and the width of the first frame (D-114). Height keeps the aspect ratio of the first frame.
 5. Resize each frame to the export size (bilinear, in-house function). A frame with another size, for example after `resize_window`, is scaled down to fit (never up) and centered on black.
-6. Build one global palette from up to 8 frames, evenly spaced, with `gifenc` `quantize(…, 256)`. This avoids palette flicker between frames.
+6. Build one global palette from up to 8 frames, evenly spaced, with `gifenc` `quantize(…, 256, { format: "rgb444" })` (D-116). This avoids palette flicker between frames. `applyPalette` uses `rgb565` bins for its lookup. It maps each pixel to the nearest palette color, so its format does not need to match the palette format. `quantize` gets at most 250000 pixels (`PALETTE_MAX_PIXELS`): every n-th pixel of the sample frames, with n = ceil(sample pixels / 250000). The export keeps the RGBA pixels of the sample frames for the frame encode, so it decodes each frame one time.
 7. Frame delay = time to the next frame, clamped to 200-2000 ms. The last frame shows for 1500 ms. The GIF loops forever.
 8. Write `<data dir>/recordings/<filename>`. Create the directory if needed. Replace a file with the same name (D-112).
 9. Return `Exported <path>: frames=<n> size=<w>x<h> bytes=<n> dropped=<n>`. If the export replaced a file, a second line says `replaced an existing file`. The GIF is not returned as image content, because Claude reads only the first frame of a GIF.
 
-The export yields to the event loop after each frame, so bridge and MCP messages are not held while it encodes.
+The export yields to the event loop after each frame and after the palette, so bridge and MCP messages are not held while it encodes.
 
 Load `gifenc` with `createRequire`. The package has a CommonJS build and an ES build with different default exports, and Vitest selects the ES build. `src/types/gifenc.d.ts` gives the types.
 

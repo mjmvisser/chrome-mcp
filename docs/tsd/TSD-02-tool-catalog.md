@@ -253,6 +253,7 @@ Output: `Set [ref_N] <role> "<name>" = <final value as JSON>`, for example `Set 
 - `mimeType` (D-110): with `base64`, it is optional. If it is missing, the server takes the type from the extension of `filename` (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `bmp`, `avif`, any case). If there is no `filename` or its extension is not in this list, the server detects PNG, JPEG, GIF, or WebP from the first bytes. If both fail, the call fails with `INVALID_ARGUMENT` and asks for `mimeType`. An `imageId` file has the type of the stored image, and the server does not use `mimeType`.
 - `filename` names the file for `base64` and for `imageId`. Default filename: `<imageId>.<ext>` or `upload.<ext>`. `<ext>` comes from the type, for example `jpg` for `image/jpeg`. A type that is not in the list above gives `bin`.
 - `base64` must be standard base64 without a `data:` URL prefix, else `INVALID_ARGUMENT`.
+- An empty `base64` gives `INVALID_ARGUMENT`. An empty `filename` gives `INVALID_ARGUMENT`, also with `imageId`.
 - Size limit: 25 MiB (26214400 bytes) decoded. A larger file gives `INVALID_ARGUMENT`.
 - An `imageId` that the screenshot store does not have gives `INVALID_ARGUMENT: imageId expired: <imageId>` (TSD-03 section 4).
 

@@ -24,6 +24,15 @@ export const MAX_DELAY_MS = 2000;
 export const LAST_DELAY_MS = 1500;
 /** Number of frames that the global palette is built from. */
 const PALETTE_SAMPLE_FRAMES = 8;
+/** Most pixels that go into `quantize`. It limits the time and memory of the palette step. */
+const PALETTE_MAX_PIXELS = 250_000;
+/** Color bins of `quantize` (D-116). 4096 bins keep `quantize` short on many-color frames. */
+const PALETTE_FORMAT = "rgb444";
+/**
+ * Cache bins of `applyPalette`. It maps each pixel to the nearest palette color, so this format
+ * does not need to match `PALETTE_FORMAT`. Finer bins give about half the error on text (D-116).
+ */
+const LOOKUP_FORMAT = "rgb565";
 
 interface Rgba {
   width: number;
@@ -77,8 +86,14 @@ export function resizeBilinear(src: Rgba, width: number, height: number): Rgba {
  */
 export function fitFrame(src: Rgba, width: number, height: number): Uint8Array {
   const scale = Math.min(width / src.width, height / src.height, 1);
-  const w = Math.max(1, Math.round(src.width * scale));
-  const h = Math.max(1, Math.round(src.height * scale));
+  let w = Math.max(1, Math.round(src.width * scale));
+  let h = Math.max(1, Math.round(src.height * scale));
+  // The export height is rounded, so a frame of almost the same aspect ratio can miss the
+  // target by 1 px. It fills the target and gets no black line.
+  if (Math.abs(width - w) <= 1 && Math.abs(height - h) <= 1) {
+    w = width;
+    h = height;
+  }
   const resized = resizeBilinear(src, w, h);
   if (w === width && h === height) return resized.data;
   const out = new Uint8Array(width * height * 4);
@@ -119,19 +134,35 @@ export async function encodeGif(frames: readonly Frame[], maxWidth: number): Pro
   const pixels = (frame: Frame): Uint8Array => fitFrame(decodeFrame(frame), width, height);
 
   const step = Math.max(1, Math.ceil(frames.length / PALETTE_SAMPLE_FRAMES));
-  const sample = frames.filter((_, i) => i % step === 0);
-  const sampled = new Uint8Array(sample.length * width * height * 4);
-  for (const [i, frame] of sample.entries()) {
-    sampled.set(pixels(frame), i * width * height * 4);
+  const sampleCount = Math.ceil(frames.length / step);
+  const framePixels = width * height;
+  // Takes every `stride`-th pixel of the sample frames into the palette input.
+  const stride = Math.max(1, Math.ceil((sampleCount * framePixels) / PALETTE_MAX_PIXELS));
+  const sampled = new Uint8Array(Math.ceil((sampleCount * framePixels) / stride) * 4);
+  // The pixels of the sample frames, kept for the encode pass so they are decoded once.
+  const kept = new Map<number, Uint8Array>();
+  let next = 0;
+  let out = 0;
+  for (let i = 0; i < frames.length; i += step) {
+    const data = pixels(frames[i] as Frame);
+    kept.set(i, data);
+    for (; next < framePixels; next += stride, out += 4) {
+      sampled.set(data.subarray(next * 4, next * 4 + 4), out);
+    }
+    next -= framePixels;
     // Lets the bridge and MCP messages run between frames.
     await nextTurn();
   }
-  const palette = gifenc.quantize(sampled, 256);
+  // `gifenc` reads the whole ArrayBuffer, so `sampled` has exactly `out` bytes.
+  const palette = gifenc.quantize(sampled, 256, { format: PALETTE_FORMAT });
+  await nextTurn();
 
   const encoder = gifenc.GIFEncoder();
   const delays = frameDelays(frames);
   for (const [i, frame] of frames.entries()) {
-    const index = gifenc.applyPalette(pixels(frame), palette);
+    const data = kept.get(i) ?? pixels(frame);
+    kept.delete(i);
+    const index = gifenc.applyPalette(data, palette, LOOKUP_FORMAT);
     encoder.writeFrame(index, width, height, {
       delay: delays[i] ?? LAST_DELAY_MS,
       ...(i === 0 ? { palette } : {}),
