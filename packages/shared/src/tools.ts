@@ -310,20 +310,25 @@ export const toolDefinitions = {
   gif_creator: {
     description:
       "Record a tab and export a GIF. start_recording (needs tabId) clears old frames, captures one frame, and records a frame after each later computer action on that tab. " +
-      "stop_recording keeps the frames. export writes the GIF to the data directory under recordings and returns the path, frame count, and size. " +
-      `Errors: INVALID_ARGUMENT (start_recording without tabId, or nothing to export), ${TAB_ERRORS}.`,
+      "stop_recording keeps the frames. export writes the GIF to the data directory under recordings and returns the path, frame count, and size. Export during a recording keeps the recording. " +
+      `Errors: INVALID_ARGUMENT (start_recording without tabId, bad filename, or nothing to export), ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({
       action: z.enum(["start_recording", "stop_recording", "export"]),
       tabId: tabId.optional().describe("Required for start_recording."),
-      filename: z.string().optional().describe('export: default "recording-<timestamp>.gif".'),
+      filename: z
+        .string()
+        .optional()
+        .describe(
+          'export: 1-100 characters from A-Z a-z 0-9 . _ -, not first ".", ends in ".gif". Default "recording-<timestamp>.gif". An existing file is replaced.',
+        ),
       width: z
         .number()
         .int()
         .min(200)
         .max(1600)
         .default(800)
-        .describe("export: keeps aspect ratio."),
+        .describe("export: keeps aspect ratio. Not larger than the recorded frames."),
     }),
   },
   shortcuts_list: {

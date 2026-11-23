@@ -16,11 +16,15 @@
   "dependencies": {
     "@local-chrome-mcp/shared": "*",
     "@modelcontextprotocol/server": "2.4.0",
+    "gifenc": "^1.0.3",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
     "ws": "^8.23.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
+    "@types/pngjs": "^6.0.5",
     "@types/ws": "^8.18.2"
   }
 }

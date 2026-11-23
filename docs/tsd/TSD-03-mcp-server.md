@@ -108,20 +108,28 @@ dispatch(name, args, ctx)
 
 | Item | Value |
 |---|---|
-| State | `{ tabId, recording: boolean, frames: Frame[] }`, one recording per server |
-| Frame | `{ jpegBase64, width, height, at: epoch ms }` |
-| Capture | After each `computer` action on the recorded tab: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. |
+| State | `{ tabId, recording: boolean, frames: Frame[], dropped }`, one recording per server (`media/recorder.ts`) |
+| Frame | `{ base64, mimeType, width, height, at: epoch ms }`. A frame is JPEG, or PNG if it reuses a PNG `screenshot` image. |
+| Capture | After each `computer` action on the recorded tab that does not return `isError`: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. The action waits for the frame. |
+| Failed capture | The server logs a warning to stderr and adds no frame. The result of the `computer` action does not change. |
 | Limit | 300 frames. The oldest frame is dropped and a counter goes up. |
 | Rate limit | `captureVisibleTab` allows about 2 calls per second. The extension queues captures (TSD-06 section 5.3), so recording adds up to 550 ms to an action. |
 
 Export:
 
-1. Decode each JPEG with `jpeg-js` to RGBA.
-2. Resize to the export `width` (bilinear, in-house function).
-3. Build one global palette from a sample of frames with `gifenc` `quantize(…, 256)`. This avoids palette flicker between frames.
-4. Frame delay = time to the next frame, clamped to 200-2000 ms. The last frame shows for 1500 ms.
-5. Write `<data dir>/recordings/<filename>`. Create the directory if needed.
-6. Return the path, frame count, byte size, and dropped-frame count. The GIF is not returned as image content, because Claude reads only the first frame of a GIF.
+1. Check `filename` (D-111). The default is `recording-<ISO time with ":" and "." changed to "-">.gif`.
+2. Copy the frame list. If a recording runs, it continues, and frames that it adds during the export go to the next export (D-113).
+3. Decode each frame to RGBA: JPEG with `jpeg-js`, PNG with `pngjs`.
+4. Export size: width = the smaller of `width` and the width of the first frame (D-114). Height keeps the aspect ratio of the first frame.
+5. Resize each frame to the export size (bilinear, in-house function). A frame with another size, for example after `resize_window`, is scaled down to fit (never up) and centered on black.
+6. Build one global palette from up to 8 frames, evenly spaced, with `gifenc` `quantize(…, 256)`. This avoids palette flicker between frames.
+7. Frame delay = time to the next frame, clamped to 200-2000 ms. The last frame shows for 1500 ms. The GIF loops forever.
+8. Write `<data dir>/recordings/<filename>`. Create the directory if needed. Replace a file with the same name (D-112).
+9. Return `Exported <path>: frames=<n> size=<w>x<h> bytes=<n> dropped=<n>`. If the export replaced a file, a second line says `replaced an existing file`. The GIF is not returned as image content, because Claude reads only the first frame of a GIF.
+
+The export yields to the event loop after each frame, so bridge and MCP messages are not held while it encodes.
+
+Load `gifenc` with `createRequire`. The package has a CommonJS build and an ES build with different default exports, and Vitest selects the ES build. `src/types/gifenc.d.ts` gives the types.
 
 ## 6. Shortcut runner (D-015)
 
@@ -165,6 +173,6 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 | MS-11 | The server started from another working directory finds the same data directory. |
 | MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
 | MS-13 | Tool names, parameter names, optional markers, defaults, types, enum members, and integer versus number in `shared/tools.ts` match the TypeScript blocks and the integer list in TSD-02 (the test parses the markdown, D-046). |
-| GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. |
+| GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. The harness sets `LOCAL_CHROME_MCP_DATA_DIR` to a temporary directory, so the file is not in the repository. |
 | SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |

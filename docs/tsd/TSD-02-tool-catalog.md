@@ -331,14 +331,19 @@ Output: a header line, then one line per request, `GET 200 Fetch 142ms 3.1kB htt
 {
   action: "start_recording" | "stop_recording" | "export",
   tabId?: number,                   // required for start_recording
-  filename?: string,                // export; default "recording-<timestamp>.gif"
+  filename?: string,                // export; default "recording-<timestamp>.gif"; D-111 rules
   width?: number = 800              // export; 200-1600, keeps aspect ratio
 }
 ```
 
-- `start_recording` clears old frames, captures one frame, and records a frame after each later `computer` action on that tab.
-- `stop_recording` keeps the frames for export.
-- `export` writes `<data dir>/recordings/<filename>` and returns the container path, frame count, and size.
+- `start_recording` clears old frames, captures one frame, and records a frame after each later `computer` action on that tab. Output: `Recording tabId 5: frames=1`.
+- `stop_recording` keeps the frames for export. Output: `Stopped recording tabId 5: frames=4 dropped=0`, or `No recording runs: frames=4 dropped=0`.
+- `export` writes `<data dir>/recordings/<filename>` and returns the container path, frame count, size in px, and byte size. Example: `Exported /workspaces/chrome-mcp/.local-chrome-mcp/recordings/run.gif: frames=4 size=800x500 bytes=48211 dropped=0`.
+- `filename` has 1-100 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, and `-`. It does not start with `.`, and it ends in `.gif` (any case). Else `INVALID_ARGUMENT` (D-111).
+- `export` replaces a file with the same name. The output then has a second line: `replaced an existing file` (D-112).
+- `export` during a recording writes the frames so far. The recording continues (D-113).
+- The export width is the smaller of `width` and the frame width. Frames are not scaled up (D-114).
+- `export` with no frames fails with `INVALID_ARGUMENT`.
 
 ### 3.15 `shortcuts_list`
 

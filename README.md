@@ -113,7 +113,7 @@ The server reads optional environment variables:
 | Variable | Default | Purpose |
 |---|---|---|
 | `LOCAL_CHROME_MCP_TOKEN` | (unset) | Token override. Must be 43 base64url characters. |
-| `LOCAL_CHROME_MCP_DATA_DIR` | `<repository>/.local-chrome-mcp` | Folder for the token file. |
+| `LOCAL_CHROME_MCP_DATA_DIR` | `<repository>/.local-chrome-mcp` | Folder for the token file and for the GIF files in `recordings/`. |
 | `LOCAL_CHROME_MCP_PORT` | `18765` | Bridge port. |
 | `LOCAL_CHROME_MCP_HOST` | `127.0.0.1` | Bind address. |
 | `LOCAL_CHROME_MCP_EXTENSION_ID` | (unset) | If set, the server accepts only the Origin `chrome-extension://<id>`. |

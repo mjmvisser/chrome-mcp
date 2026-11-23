@@ -1,6 +1,12 @@
-import { checkToolArgs, needsBridgeFor, type ToolName } from "@local-chrome-mcp/shared";
+import {
+  checkToolArgs,
+  needsBridgeFor,
+  type ToolArgs,
+  type ToolName,
+} from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { BridgeError } from "../bridge/BridgeError.js";
+import { afterComputerAction } from "../media/recorder.js";
 import type { DispatchContext, ToolHandler, ToolHandlers } from "./context.js";
 import { errorResult } from "./format.js";
 import { handlers as defaultHandlers } from "./handlers.js";
@@ -27,6 +33,20 @@ export async function dispatch(
   ctx: DispatchContext,
   handlers: ToolHandlers = defaultHandlers,
 ): Promise<CallToolResult> {
+  const result = await run(name, args, ctx, handlers);
+  // The recorder hook. It adds a GIF frame if a recording runs on the tab of the action.
+  if (name === "computer" && !result.isError) {
+    await afterComputerAction(args as ToolArgs<"computer">, result, ctx.env);
+  }
+  return result;
+}
+
+async function run(
+  name: ToolName,
+  args: unknown,
+  ctx: DispatchContext,
+  handlers: ToolHandlers,
+): Promise<CallToolResult> {
   try {
     const check = checkToolArgs(name, args);
     if (!check.ok) return errorResult("INVALID_ARGUMENT", check.message);
@@ -35,7 +55,6 @@ export async function dispatch(
     const handler = handlers[name] as ToolHandler<ToolName>;
     // A dialog or file chooser during the call replaces the tool output (TSD-03 section 3.3).
     const bridge = ctx.env.bridge && watchBridge(ctx.env.bridge);
-    // The recorder hook (TSD-03 section 3.3) goes after the handler, in the GIF task.
     return await handler(args as never, { ...ctx, env: { ...ctx.env, bridge } });
   } catch (error) {
     if (error instanceof Interrupted) return error.result;

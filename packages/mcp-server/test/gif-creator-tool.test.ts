@@ -1,0 +1,282 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import jpeg from "jpeg-js";
+import { PNG } from "pngjs";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeGif, frameDelays, type Frame } from "../src/media/gif.js";
+import {
+  FRAME_MAX_EDGE,
+  FRAME_QUALITY,
+  GifRecorder,
+  MAX_FRAMES,
+  recorder,
+} from "../src/media/recorder.js";
+import type { DispatchContext } from "../src/tools/context.js";
+import { dispatch } from "../src/tools/dispatch.js";
+import { filenameError } from "../src/tools/gifCreator.js";
+
+/** A JPEG frame of one color. */
+function jpegFrame(width: number, height: number, rgb: number[], at: number): Frame {
+  const data = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([...rgb, 255], i);
+  const encoded = jpeg.encode({ width, height, data }, 90);
+  return { base64: encoded.data.toString("base64"), mimeType: "image/jpeg", width, height, at };
+}
+
+/** A PNG frame of one color. */
+function pngFrame(width: number, height: number, rgb: number[], at: number): Frame {
+  const png = new PNG({ width, height });
+  for (let i = 0; i < png.data.length; i += 4) png.data.set([...rgb, 255], i);
+  const base64 = PNG.sync.write(png).toString("base64");
+  return { base64, mimeType: "image/png", width, height, at };
+}
+
+interface ParsedGif {
+  version: string;
+  width: number;
+  height: number;
+  /** Image descriptors in order. */
+  frames: number;
+  /** Graphic control extension delays in 1/100 s. */
+  delays: number[];
+}
+
+/** Walks the GIF blocks: header, screen descriptor, color table, extensions, images, trailer. */
+function parseGif(bytes: Uint8Array): ParsedGif {
+  const buf = Buffer.from(bytes);
+  const version = buf.toString("ascii", 0, 6);
+  const width = buf.readUInt16LE(6);
+  const height = buf.readUInt16LE(8);
+  const packed = buf[10] ?? 0;
+  let pos = 13;
+  if (packed & 0x80) pos += 3 * 2 ** ((packed & 7) + 1);
+  const skipSubBlocks = (): void => {
+    while ((buf[pos] ?? 0) !== 0) pos += (buf[pos] ?? 0) + 1;
+    pos++;
+  };
+  let frames = 0;
+  const delays: number[] = [];
+  for (;;) {
+    const block = buf[pos++];
+    if (block === 0x3b) break;
+    if (block === 0x21) {
+      const label = buf[pos++];
+      if (label === 0xf9) delays.push(buf.readUInt16LE(pos + 2));
+      skipSubBlocks();
+    } else if (block === 0x2c) {
+      frames++;
+      const local = buf[pos + 8] ?? 0;
+      pos += 9;
+      if (local & 0x80) pos += 3 * 2 ** ((local & 7) + 1);
+      pos++; // LZW minimum code size
+      skipSubBlocks();
+    } else {
+      throw new Error(`unexpected block 0x${block?.toString(16)} at ${pos - 1}`);
+    }
+  }
+  return { version, width, height, frames, delays };
+}
+
+const text = (r: { content: unknown }): string => (r.content as { text: string }[])[0]?.text ?? "";
+
+let dataDir = "";
+afterAll(async () => {
+  if (dataDir) await rm(dataDir, { recursive: true, force: true });
+});
+
+/** A context whose bridge answers `capture.screenshot` with a 640x400 frame. */
+async function setup(captureFails = false): Promise<{
+  ctx: DispatchContext;
+  request: ReturnType<typeof vi.fn>;
+  warn: ReturnType<typeof vi.fn>;
+}> {
+  dataDir ||= await mkdtemp(join(tmpdir(), "lcm-gif-"));
+  let n = 0;
+  const request = vi.fn((method: string) => {
+    if (method === "capture.screenshot") {
+      if (captureFails && n > 0) return Promise.reject(new Error("image readback failed"));
+      const f = jpegFrame(640, 400, [n * 40, 100, 200], 0);
+      n++;
+      return Promise.resolve({ ...f, scale: 2 });
+    }
+    if (method === "input.mouse") return Promise.resolve({ x: 10, y: 20 });
+    return Promise.reject(new Error(`unexpected ${method}`));
+  });
+  const warn = vi.fn();
+  const ctx = {
+    depth: 0,
+    signal: new AbortController().signal,
+    env: {
+      config: { token: { ok: true }, connectGraceMs: 0, dataDir, imageTier: "standard" },
+      log: { error: vi.fn(), warn, info: vi.fn(), debug: vi.fn() },
+      bridge: { request, waitReady: vi.fn(() => Promise.resolve()) },
+    },
+  } as unknown as DispatchContext;
+  return { ctx, request, warn };
+}
+
+const click = { tabId: 7, action: "left_click", coordinate: [10, 20] };
+const captures = (request: ReturnType<typeof vi.fn>): number =>
+  request.mock.calls.filter(([method]) => method === "capture.screenshot").length;
+
+beforeEach(() => {
+  recorder.stop();
+  recorder.frames = [];
+  recorder.dropped = 0;
+});
+
+describe("GIF export", () => {
+  it("MS-6: 3 synthetic frames give a valid GIF89a with 3 frames", async () => {
+    const frames = [
+      jpegFrame(320, 200, [255, 0, 0], 0),
+      jpegFrame(320, 200, [0, 255, 0], 500),
+      pngFrame(320, 200, [0, 0, 255], 1000),
+    ];
+    const gif = await encodeGif(frames, 800);
+    const parsed = parseGif(gif.bytes);
+    expect(parsed).toMatchObject({ version: "GIF89a", width: 320, height: 200, frames: 3 });
+    expect(parsed.delays).toEqual([50, 50, 150]);
+  });
+
+  it("D-114: the width is the smaller of width and the frame width, with the same aspect ratio", async () => {
+    const frames = [jpegFrame(640, 400, [10, 20, 30], 0)];
+    expect(await encodeGif(frames, 800)).toMatchObject({ width: 640, height: 400 });
+    const small = await encodeGif(frames, 320);
+    expect(small).toMatchObject({ width: 320, height: 200 });
+    expect(parseGif(small.bytes)).toMatchObject({ width: 320, height: 200, frames: 1 });
+  });
+
+  it("fits a frame of another size into the size of the first frame", async () => {
+    const frames = [jpegFrame(400, 200, [10, 20, 30], 0), jpegFrame(200, 400, [200, 0, 0], 300)];
+    const gif = await encodeGif(frames, 800);
+    expect(parseGif(gif.bytes)).toMatchObject({ width: 400, height: 200, frames: 2 });
+  });
+
+  it("clamps frame delays to 200-2000 ms; the last frame shows for 1500 ms", () => {
+    const delays = frameDelays([{ at: 0 }, { at: 50 }, { at: 1050 }, { at: 9000 }]);
+    expect(delays).toEqual([200, 1000, 2000, 1500]);
+  });
+});
+
+describe("GIF recorder", () => {
+  it(`keeps ${MAX_FRAMES} frames and counts the dropped ones`, () => {
+    const r = new GifRecorder();
+    r.start(1, jpegFrame(8, 8, [0, 0, 0], 0));
+    for (let i = 1; i < MAX_FRAMES + 5; i++) r.add({ ...jpegFrame(8, 8, [0, 0, 0], i) });
+    expect(r.frames).toHaveLength(MAX_FRAMES);
+    expect(r.dropped).toBe(5);
+    expect(r.frames[0]?.at).toBe(5);
+  });
+});
+
+describe("gif_creator", () => {
+  it("D-111: accepts strict basenames that end in .gif", () => {
+    for (const ok of ["a.gif", "Run_1-final.GIF", "a..gif", `${"x".repeat(96)}.gif`]) {
+      expect(filenameError(ok), ok).toBeUndefined();
+    }
+    for (const bad of [
+      "",
+      ".gif",
+      ".hidden.gif",
+      "a.png",
+      "a.gif.txt",
+      "../a.gif",
+      "sub/a.gif",
+      "a\\b.gif",
+      "a b.gif",
+      "été.gif",
+      `${"x".repeat(97)}.gif`,
+    ]) {
+      expect(filenameError(bad), bad).toBeDefined();
+    }
+  });
+
+  it("D-111: export with a bad filename fails with INVALID_ARGUMENT and writes nothing", async () => {
+    const { ctx } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const result = await dispatch(
+      "gif_creator",
+      { action: "export", filename: "../escape.gif" },
+      ctx,
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^INVALID_ARGUMENT: filename "\.\.\/escape\.gif" is not allowed/);
+    expect(existsSync(join(dataDir, "escape.gif"))).toBe(false);
+  });
+
+  it("export with no frames fails with INVALID_ARGUMENT", async () => {
+    const { ctx } = await setup();
+    const result = await dispatch("gif_creator", { action: "export" }, ctx);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/^INVALID_ARGUMENT: nothing to export/);
+  });
+
+  it("start_recording captures a frame with maxEdge 1280; a click adds a frame", async () => {
+    const { ctx, request } = await setup();
+    const started = await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    expect(text(started)).toBe("Recording tabId 7: frames=1");
+    expect(request).toHaveBeenCalledWith(
+      "capture.screenshot",
+      { tabId: 7, format: "jpeg", quality: FRAME_QUALITY, maxEdge: FRAME_MAX_EDGE },
+      expect.anything(),
+    );
+    expect(text(await dispatch("computer", click, ctx))).toBe("left_click at (10,20)");
+    const stopped = await dispatch("gif_creator", { action: "stop_recording" }, ctx);
+    expect(text(stopped)).toBe("Stopped recording tabId 7: frames=2 dropped=0");
+    // No frame after the recording stopped.
+    await dispatch("computer", click, ctx);
+    expect(recorder.frames).toHaveLength(2);
+  });
+
+  it("skips wait, actions on other tabs, and reuses the image of a screenshot action", async () => {
+    const { ctx, request } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    await dispatch("computer", { action: "wait", duration: 0 }, ctx);
+    await dispatch("computer", { ...click, tabId: 8 }, ctx);
+    expect(recorder.frames).toHaveLength(1);
+    const shot = await dispatch("computer", { tabId: 7, action: "screenshot" }, ctx);
+    expect(shot.isError).toBeFalsy();
+    expect(captures(request)).toBe(2);
+    expect(recorder.frames).toHaveLength(2);
+    expect(recorder.frames[1]).toMatchObject({ width: 640, height: 400 });
+  });
+
+  it("a failed frame capture does not fail the computer action", async () => {
+    const { ctx, warn } = await setup(true);
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const result = await dispatch("computer", click, ctx);
+    expect(result.isError).toBeFalsy();
+    expect(text(result)).toBe("left_click at (10,20)");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("image readback failed"));
+    expect(recorder.frames).toHaveLength(1);
+  });
+
+  it("D-113 and D-112: export during a recording keeps it; a second export replaces the file", async () => {
+    const { ctx } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const args = { action: "export", filename: "run.gif", width: 320 };
+    const first = await dispatch("gif_creator", args, ctx);
+    const path = join(dataDir, "recordings", "run.gif");
+    expect(text(first)).toBe(
+      `Exported ${path}: frames=1 size=320x200 bytes=${statSync(path).size} dropped=0`,
+    );
+    expect(recorder.recording).toBe(true);
+
+    await dispatch("computer", click, ctx);
+    const second = await dispatch("gif_creator", args, ctx);
+    expect(text(second)).toMatch(/: frames=2 size=320x200 .*\nreplaced an existing file$/);
+    expect(parseGif(readFileSync(path)).frames).toBe(2);
+    expect(recorder.recording).toBe(true);
+  });
+
+  it("export uses a default name recording-<timestamp>.gif", async () => {
+    const { ctx } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const result = await dispatch("gif_creator", { action: "export" }, ctx);
+    const name = /recordings\/(recording-[^:]+\.gif):/.exec(text(result))?.[1] ?? "";
+    expect(name, text(result)).toMatch(/^recording-\d{4}-\d\d-\d\dT[\d-]+Z\.gif$/);
+    expect(filenameError(name)).toBeUndefined();
+  });
+});

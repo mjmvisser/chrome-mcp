@@ -4,6 +4,7 @@ import { computer } from "./computer.js";
 import { errorResult } from "./format.js";
 import { find } from "./find.js";
 import { formInput } from "./formInput.js";
+import { gifCreator } from "./gifCreator.js";
 import { getPageText } from "./getPageText.js";
 import { javascriptTool } from "./javascriptTool.js";
 import { navigate } from "./navigate.js";
@@ -35,7 +36,7 @@ export const handlers: ToolHandlers = {
   resize_window: resizeWindow,
   read_console_messages: readConsoleMessages,
   read_network_requests: readNetworkRequests,
-  gif_creator: notImplemented,
+  gif_creator: gifCreator,
   shortcuts_list: notImplemented,
   shortcuts_execute: notImplemented,
   shortcuts_save: notImplemented,
