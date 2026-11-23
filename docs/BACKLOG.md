@@ -126,11 +126,11 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 
 ## M8: Shortcuts and plan
 
-- [ ] B-080 `shared/shortcuts.ts`: schema, placeholder interpolation, type-preserving substitution. (S) Decide: rules for `params[].required` and `default`, and whether each `{{x}}` must be a declared param.
+- [ ] B-080 `shared/shortcuts.ts`: schema, placeholder interpolation, type-preserving substitution. (S) Decide: rules for `params[].required` and `default`, and whether each `{{x}}` must be a declared param. Decided in D-117.
 - [ ] B-081 Tools `shortcuts_list`, `shortcuts_save`. Extension storage handlers. (S)
 - [ ] B-082 Shortcut runner and tool `shortcuts_execute`. (M)
 - [ ] B-083 Options page: list, JSON editor, import, export. (M)
-- [ ] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M) Decide: length limits for `title`, `steps`, and `domains`.
+- [ ] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M) Decide: length limits for `title`, `steps`, and `domains`. Decided in D-118.
 - [ ] B-085 Tests MS-4, MS-5, MS-12, SC-1, PL-1, EX-13. (S)
 
 ## M9: Release readiness

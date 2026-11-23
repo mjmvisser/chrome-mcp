@@ -123,6 +123,8 @@ Rules:
 | D-114 | 2026-11-22 | `gif_creator` export does not upscale frames | Accepted |
 | D-115 | 2026-11-23 | `upload_image` input and drag events are composed | Accepted |
 | D-116 | 2026-11-23 | GIF palette from RGB444 bins | Accepted |
+| D-117 | 2026-11-23 | Shortcut parameters and placeholders are strict | Accepted |
+| D-118 | 2026-11-23 | Length limits of `update_plan` | Accepted |
 
 ---
 
@@ -902,3 +904,19 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The GIF export builds its palette with `gifenc` `quantize(…, 256, { format: "rgb444" })`, from at most 250000 sample pixels (B-116, TSD-03 section 5). The palette has 256 colors, chosen from 4096 RGB444 color bins. `applyPalette` maps each pixel to the nearest palette color with an RGB565 lookup (65536 bins).
 - **Alternatives:** Run `quantize` in a `worker_thread` with the full RGB565 bins; keep the event-loop block and leave B-116 open.
 - **Reason:** The product owner chose it on 2026-11-23, after the second M7 code review. With RGB565 bins, `quantize` blocked the server event loop for up to 2.5 s on 8 frames of JPEG noise at 1280 × 800 px, and a bridge request that runs at the same time can then return `TIMEOUT`. With RGB444 bins, the measured block was 24-166 ms. Trade-off: color gradients are a little coarser. The RGB565 lookup halves the text error: on text on white, the mean channel error (0-255) was 2.08 with RGB565 for both steps, 6.18 with RGB444 for both, and 3.43 with an RGB444 palette and an RGB565 lookup. The longest `applyPalette` call was 30 ms on a 1280 × 800 px frame. A worker thread keeps the full palette quality, but adds a second execution context to the server.
+
+## D-117: Shortcut parameters and placeholders are strict
+
+- **Decision:** Rules for the `Shortcut` schema (B-080, TSD-02 sections 3.16 and 3.17):
+  - `required` is `false` when it is missing. A parameter with `required: true` and a `default` fails `shortcuts_save` with `INVALID_ARGUMENT`.
+  - Each `{{x}}` placeholder in the step `args` must be the name of a declared parameter or `tabId`. Else `shortcuts_save` fails with `INVALID_ARGUMENT`.
+  - `tabId` is a reserved name. A declared parameter with the name `tabId` fails `shortcuts_save`. The `tabId` argument of `shortcuts_execute` gives the value of `{{tabId}}`.
+  - `shortcuts_execute` checks the parameters before step 1. These conditions fail with `INVALID_ARGUMENT` that names the parameter: a required parameter is missing; `params` has a name that is not declared; a placeholder that a step uses has no value. A placeholder has no value when its parameter is optional, has no `default`, and is not in `params`, or when it is `{{tabId}}` and the call has no `tabId`.
+- **Alternatives:** The same rules, but `tabId` can be a declared parameter and `params.tabId` is rejected; lenient rules, where an undeclared placeholder takes its value from `params` and a placeholder with no value becomes an empty string.
+- **Reason:** The product owner chose it on 2026-11-23, at the start of M8. A mistyped placeholder fails at save, not later during a run. A run with a missing value fails before step 1, so no step runs with an empty or wrong value.
+
+## D-118: Length limits of `update_plan`
+
+- **Decision:** The `update_plan` schema has these limits (B-084, TSD-02 section 3.18): `title` has 1-200 characters; `steps` has 1-50 items; each step `description` has 1-500 characters; `domains` has 0-20 items; each domain has 1-253 characters. A value outside a limit fails schema validation.
+- **Alternatives:** The same limits with 0-50 steps, so that `steps: []` clears the plan; larger limits (`title` 500, 200 steps with descriptions of 2000 characters, 100 domains).
+- **Reason:** The product owner chose it on 2026-11-23, at the start of M8. The step limit is the same as the shortcut step limit (1-50). The limits keep the plan readable in the 360 px popup. A DNS name has at most 253 characters.
