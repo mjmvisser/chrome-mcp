@@ -83,7 +83,7 @@ describe("upload_image mimeType inference (D-110)", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("rejects an empty base64 and an empty filename with INVALID_ARGUMENT before the bridge", async () => {
+  it("rejects an empty base64, mimeType, or filename with INVALID_ARGUMENT before the bridge", async () => {
     const { ctx, request } = ctxWith(inputResult);
     const imageId = screenshots.add({
       tabId: 1,

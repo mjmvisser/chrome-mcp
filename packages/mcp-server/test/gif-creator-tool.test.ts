@@ -221,6 +221,17 @@ describe("GIF export", () => {
     expect(Array.from(out.subarray(i, i + 4))).toEqual([0, 0, 0, 255]);
   });
 
+  it("does not upscale a narrower frame of the export aspect ratio (D-114)", () => {
+    const data = new Uint8Array(400 * 225 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([200, 100, 50, 255], i);
+    const out = fitFrame({ width: 400, height: 225, data }, 800, 450);
+    // Centered at x 200-599 and y 112-336.
+    const at = (x: number, y: number) =>
+      Array.from(out.subarray((y * 800 + x) * 4, (y * 800 + x) * 4 + 4));
+    expect(at(0, 224)).toEqual([0, 0, 0, 255]);
+    expect(at(400, 224)).toEqual([200, 100, 50, 255]);
+  });
+
   it("clamps frame delays to 200-2000 ms; the last frame shows for 1500 ms", () => {
     const delays = frameDelays([{ at: 0 }, { at: 50 }, { at: 1050 }, { at: 9000 }]);
     expect(delays).toEqual([200, 1000, 2000, 1500]);
