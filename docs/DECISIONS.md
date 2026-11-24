@@ -129,6 +129,7 @@ Rules:
 | D-120 | 2026-11-23 | An unknown shortcut id fails | Accepted |
 | D-121 | 2026-11-23 | `shortcuts_save` with an existing id replaces the shortcut | Accepted |
 | D-122 | 2026-11-24 | `shortcuts_list` output has a fixed 80000-character cap | Accepted |
+| D-123 | 2026-11-24 | A dialog stops a shortcut run; a file chooser does not | Accepted |
 
 ---
 
@@ -948,3 +949,11 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** `shortcuts_list` cuts its output at 80000 characters, at the end of a whole line. It then adds the shared marker `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (B-081, TSD-02 sections 1 and 3.15). The schema does not change.
 - **Alternatives:** No cap, with an exception in TSD-02 section 1; a new `limit` parameter.
 - **Reason:** The product owner chose it on 2026-11-24, after the B-081 work. TSD-02 section 1 caps the text of each tool at 80000 characters. The tool has no `limit` or `max_chars` parameter, and a shortcut list is usually short, so a fixed cap is sufficient.
+
+## D-123: A dialog stops a shortcut run; a file chooser does not
+
+- **Decision:** In `shortcuts_execute` (B-082, TSD-03 section 6, TSD-02 section 3.16):
+  - A step that returns a `dialog` interruption stops the run. The step line is `<n> <tool> dialog <type> "<message>"`, and the output adds the hint to use `computer` `handle_dialog`. Later steps do not run. The result does not set `isError`, as D-074 says for the dialog result of a single tool.
+  - A step that returns a `fileChooser` interruption does not stop the run. The step line has the note, and the next step runs.
+- **Alternatives:** Both interruptions stop the run; both continue, and the next step after a dialog fails with `DIALOG_OPEN`.
+- **Reason:** The product owner chose it on 2026-11-24, before B-082. After a dialog, each later step fails with `DIALOG_OPEN`, so the agent must answer the dialog first. After a file chooser, the next step is usually `upload_image`, which needs no other action.
