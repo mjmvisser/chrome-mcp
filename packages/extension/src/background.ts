@@ -16,6 +16,9 @@ import {
   PageTextParamsSchema,
   PageFormInputParamsSchema,
   PageUploadParamsSchema,
+  ShortcutsGetParamsSchema,
+  ShortcutsListParamsSchema,
+  ShortcutsSaveParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
@@ -61,6 +64,7 @@ import {
 import { pageFind, pageRead } from "./pageRead.js";
 import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
+import { shortcutsGet, shortcutsList, shortcutsSave } from "./shortcuts.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 import { pageUpload, uploadPath } from "./upload.js";
@@ -129,6 +133,21 @@ registerMethod("tabs.navigate", {
   debugger: "ifPossible",
   params: TabsNavigateParamsSchema,
   handler: tabsNavigate,
+});
+registerMethod("shortcuts.list", {
+  gated: false,
+  params: ShortcutsListParamsSchema,
+  handler: shortcutsList,
+});
+registerMethod("shortcuts.get", {
+  gated: false,
+  params: ShortcutsGetParamsSchema,
+  handler: shortcutsGet,
+});
+registerMethod("shortcuts.save", {
+  gated: false,
+  params: ShortcutsSaveParamsSchema,
+  handler: shortcutsSave,
 });
 registerMethod("window.resize", {
   gated: true,

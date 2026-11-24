@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import {
   SHORTCUT_FORBIDDEN_TOOLS,
   ShortcutSchema,
@@ -246,3 +246,41 @@ export function resolveShortcutParams(
   }
   return { ok: true, values };
 }
+
+// Bridge methods `shortcuts.*` (TSD-01 section 4). They live here, not in methods.ts, because
+// tools.ts imports methods.ts and these schemas use `ShortcutSchema` from tools.ts.
+
+/** One shortcut in the `shortcuts.list` result (TSD-01 section 4). */
+export const ShortcutSummarySchema = ShortcutSchema.pick({
+  id: true,
+  name: true,
+  description: true,
+  params: true,
+});
+export type ShortcutSummary = z.infer<typeof ShortcutSummarySchema>;
+
+export const ShortcutsListParamsSchema = z.object({});
+export type ShortcutsListParams = z.infer<typeof ShortcutsListParamsSchema>;
+
+export const ShortcutsListResultSchema = z.object({ shortcuts: z.array(ShortcutSummarySchema) });
+export type ShortcutsListResult = z.infer<typeof ShortcutsListResultSchema>;
+
+export const ShortcutsGetParamsSchema = z.object({ id: z.string().min(1) });
+export type ShortcutsGetParams = z.infer<typeof ShortcutsGetParamsSchema>;
+
+export const ShortcutsGetResultSchema = z.object({ shortcut: ShortcutSchema });
+export type ShortcutsGetResult = z.infer<typeof ShortcutsGetResultSchema>;
+
+/** A save (`shortcut`) or a delete (`id` and `delete: true`). The server translates `deleteId`. */
+export const ShortcutsSaveParamsSchema = z.union([
+  z.object({ shortcut: ShortcutSchema }).strict(),
+  z.object({ id: z.string().min(1), delete: z.literal(true) }).strict(),
+]);
+export type ShortcutsSaveParams = z.infer<typeof ShortcutsSaveParamsSchema>;
+
+/** `created` or `replaced` for a save (D-121), `deleted` for a delete. */
+export const ShortcutsSaveResultSchema = z.object({
+  id: z.string(),
+  status: z.enum(["created", "replaced", "deleted"]),
+});
+export type ShortcutsSaveResult = z.infer<typeof ShortcutsSaveResultSchema>;

@@ -352,7 +352,17 @@ Output: a header line, then one line per request, `GET 200 Fetch 142ms 3.1kB htt
 {}
 ```
 
-Output: `id`, `name`, `description`, and parameters of each shortcut.
+Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for each shortcut, in storage order:
+
+```
+- id: login | name: "Log in" | description: Sign in to the app | params: email (required; Account email), remember (default true)
+- id: noop | name: "Nothing" | params: none
+```
+
+- The `description` field is not in the line if the shortcut has no description. Line breaks in a description become one space.
+- A parameter shows `required`, `default <JSON value>`, and its description, in this order, in parentheses with `; ` between them. A parameter with none of these shows only its name.
+- An empty list prints `No shortcuts saved. Call shortcuts_save to create one.`
+- The tool has no `limit` parameter. The output is at most 80000 characters. If more shortcuts exist, the server cuts after the last whole line that fits. It then adds `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (D-122).
 
 ### 3.16 `shortcuts_execute`
 
@@ -396,6 +406,12 @@ The `Shortcut` schema:
 - Each placeholder must be the name of a declared parameter or `tabId`. Other names fail with `INVALID_ARGUMENT` (D-117).
 - `tabId` is a reserved name. A declared parameter with the name `tabId` fails with `INVALID_ARGUMENT` (D-117).
 - A parameter name that is declared two or more times fails with `INVALID_ARGUMENT` and the message `parameter <name> is declared twice` (D-119).
+- A save that fails validation returns `INVALID_ARGUMENT`. The message has all errors, separated by `; `. The server sends nothing to the extension.
+- A save with the id of a stored shortcut replaces that shortcut and keeps its place in the list (D-121).
+- `deleteId` with an id that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
+- Output: `Saved shortcut <id>` for a new id, `Replaced existing shortcut <id>` for a stored id, `Deleted shortcut <id>` for `deleteId`.
+- The extension stores the shortcuts in `chrome.storage.local` under the key `shortcuts`. It checks each `shortcut` with `ShortcutSchema` before it stores it. It skips a stored entry that fails `ShortcutSchema` when it lists or reads shortcuts, and it keeps that entry in storage. The options page writes the same key.
+- The extension runs `shortcuts.save` calls one at a time, so two saves that arrive together both stay.
 
 ### 3.18 `update_plan`
 

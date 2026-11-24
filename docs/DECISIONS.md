@@ -128,6 +128,7 @@ Rules:
 | D-119 | 2026-11-23 | Duplicate shortcut parameter names fail | Accepted |
 | D-120 | 2026-11-23 | An unknown shortcut id fails | Accepted |
 | D-121 | 2026-11-23 | `shortcuts_save` with an existing id replaces the shortcut | Accepted |
+| D-122 | 2026-11-24 | `shortcuts_list` output has a fixed 80000-character cap | Accepted |
 
 ---
 
@@ -941,3 +942,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** `shortcuts_save { shortcut }` with the id of a stored shortcut replaces that shortcut. The output says that it replaced an existing shortcut (B-081, TSD-02 section 3.17).
 - **Alternatives:** Fail with `INVALID_ARGUMENT` (`shortcut <id> exists`), so the agent must delete it first.
 - **Reason:** The product owner chose it on 2026-11-23, before B-081. D-005 makes `shortcuts_save` the tool for create, update, and delete, and it has no other update path. D-112 uses the same rule for GIF files.
+
+## D-122: `shortcuts_list` output has a fixed 80000-character cap
+
+- **Decision:** `shortcuts_list` cuts its output at 80000 characters, at the end of a whole line. It then adds the shared marker `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (B-081, TSD-02 sections 1 and 3.15). The schema does not change.
+- **Alternatives:** No cap, with an exception in TSD-02 section 1; a new `limit` parameter.
+- **Reason:** The product owner chose it on 2026-11-24, after the B-081 work. TSD-02 section 1 caps the text of each tool at 80000 characters. The tool has no `limit` or `max_chars` parameter, and a shortcut list is usually short, so a fixed cap is sufficient.
