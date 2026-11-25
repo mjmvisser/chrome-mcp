@@ -193,9 +193,10 @@ for (const f of files) dt.items.add(new File([base64ToBytes(f.base64)], f.name, 
 | Target | Steps |
 |---|---|
 | `ref` is `input[type=file]` | `input.files = dt.files`. Dispatch `input` with `bubbles: true` and `composed: true`. Dispatch `change` with `bubbles: true` only (D-115). |
-| `ref` is another element, or `coordinate` | Target = the element, or `elementFromPoint` (CSS px). Dispatch `dragenter`, `dragover`, `drop` as `DragEvent` with `dataTransfer: dt`, `bubbles: true`, `cancelable: true`, `composed: true` (D-115), and `clientX`/`clientY` at the target center or the coordinate. |
+| `ref` is another element, or `coordinate` | Target = the element, or the deepest element at the coordinate (CSS px). The deep hit test is the same as in `geom.hitTest` (section 2): it goes into open shadow roots (D-132). Dispatch `dragenter`, `dragover`, `drop` as `DragEvent` with `dataTransfer: dt`, `bubbles: true`, `cancelable: true`, `composed: true` (D-115), and `clientX`/`clientY` at the target center or the coordinate. |
 
 - A `coordinate` is always a drop target, also when the element at the point is a file input.
+- The output names the target of a `coordinate` drop: the innermost element in open shadow roots, not the shadow host.
 - The service worker converts the `coordinate` from screenshot px to CSS px, as `input.mouse` does (TSD-06 section 1). A point outside the viewport gives `INVALID_ARGUMENT`. If no element is at the point, the call fails with `INVALID_ARGUMENT`.
 - If the input lacks `multiple` and more than one file is given, return `INVALID_ARGUMENT`. The server sends one file, so this check applies only to other callers of `page.upload`.
 - The `accept` attribute is checked. A mismatch is a warning in the output, not an error. A token that starts with `.` matches the end of the filename. A token that ends with `/*` matches the start of the type. Other tokens match the full type. The comparison ignores case. An empty `accept` matches all files.
@@ -221,3 +222,4 @@ Unit tests run with Vitest and happy-dom. Visibility checks need a layout engine
 | CS-13 | `read_page` with `filter: "all"`, `depth: 2`, and `ref_id` on the login fixture | E2E |
 | CS-14 | Hit test inside an open shadow root names the inner button, with no "covered by" warning | E2E |
 | CS-15 | Tree builder: slotted content inside `<slot>`, children of a `display: contents` wrapper, and a `visibility: visible` child of a `visibility: hidden` parent all appear; a file input inside a `display: none` wrapper appears with `hidden` | Unit |
+| CS-16 | A `coordinate` drop on a drop zone whose listeners are on an element in an open shadow root: the drop handler receives the file, and the output names the inner element | E2E |

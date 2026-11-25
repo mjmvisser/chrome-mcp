@@ -15,6 +15,8 @@
     <h1>Drop zone</h1>
     <div id="zone">Drop files here</div>
     <p id="status">No drop</p>
+    <div id="shadow-host"></div>
+    <p id="shadow-status">No shadow drop</p>
     <script>
       const zone = document.getElementById("zone");
       zone.addEventListener("dragover", (event) => event.preventDefault());
@@ -22,6 +24,20 @@
         event.preventDefault();
         const names = [...event.dataTransfer.files].map((file) => file.name);
         document.getElementById("status").textContent =
+          `${names.length} file(s): ${names.join(", ")}`;
+      });
+
+      // A drop zone in an open shadow root. Its listeners are on the inner element, so a drop
+      // on the shadow host does not reach them.
+      const root = document.getElementById("shadow-host").attachShadow({ mode: "open" });
+      root.innerHTML = `<div id="inner" role="region" aria-label="Shadow drop zone"
+        style="width: 300px; height: 150px; border: 2px dashed #333">Drop files here</div>`;
+      const inner = root.getElementById("inner");
+      inner.addEventListener("dragover", (event) => event.preventDefault());
+      inner.addEventListener("drop", (event) => {
+        event.preventDefault();
+        const names = [...event.dataTransfer.files].map((file) => file.name);
+        document.getElementById("shadow-status").textContent =
           `${names.length} file(s): ${names.join(", ")}`;
       });
     </script>

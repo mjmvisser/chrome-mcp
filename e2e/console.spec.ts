@@ -1,4 +1,9 @@
+import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
 import { expect, openMcpTab, test, type Harness } from "./harness.js";
+
+/** An extension that logs from its content script and from a script that it adds to the page. */
+const consoleExtensionDir = fileURLToPath(new URL("fixtures/console-extension", import.meta.url));
 
 /** The entry lines of a `read_console_messages` result: the lines that start with a time. */
 const entryLines = (text: string): string[] =>
@@ -136,4 +141,69 @@ test("1500 logs from one loop: 1000 kept, dropped 500, none lost to the dedupe",
   const lines = entryLines(text);
   expect(lines[0]).toMatch(/ log {3}n500$/);
   expect(lines[999]).toMatch(/ log {3}n1499$/);
+});
+
+test.describe("with another extension that logs in the page", () => {
+  test.use({ harnessOptions: { otherExtensionDirs: [consoleExtensionDir] } });
+
+  test("OB-14: the messages and exceptions of the other extension do not appear (D-131)", async ({
+    harness,
+  }) => {
+    const tabId = await openMcpTab(harness, "console.html");
+    const page = harness.context
+      .pages()
+      .find((p) => p.url() === harness.fixtureUrl("console.html"));
+    expect(page).toBeDefined();
+    const html = page!.locator("html");
+    await expect(html).toHaveAttribute("data-ext-injected", "1");
+    // The content script listeners log and throw during the dispatch. The message listeners of
+    // the injected script run later, from a task.
+    const trigger = await harness.callTool("javascript_tool", {
+      tabId,
+      code: 'document.dispatchEvent(new Event("ext-log")); window.postMessage("ext-log", "*"); 1',
+    });
+    expect(trigger.isError, trigger.text).toBe(false);
+    await expect(html).toHaveAttribute("data-ext-logged", "1");
+    const run = await harness.callTool("javascript_tool", {
+      tabId,
+      code: 'console.log("page after the event"); 1',
+    });
+    expect(run.isError, run.text).toBe(false);
+    const text = await read(harness, tabId);
+    expect(text).not.toContain("ext: ");
+    expect(entryLines(text).map((l) => l.slice(15))).toEqual([
+      expect.stringMatching(/^log {3}plain log 42 /),
+      expect.stringMatching(/^warn {2}API warning /),
+      expect.stringMatching(/^error api failure /),
+      expect.stringMatching(/^info {2}Not an api line /),
+      expect.stringMatching(/^error Uncaught Error: fixture boom$/),
+      "log   page after the event",
+    ]);
+  });
+
+  test("OB-14: a first read drops the extension entries that Runtime.enable replays", async ({
+    harness,
+  }) => {
+    // tabs_create_mcp does not attach the debugger, so all entries come from the replay.
+    const created = await harness.callTool("tabs_create_mcp", {
+      url: harness.fixtureUrl("console.html"),
+    });
+    const tabId = Number(/^Created tabId (\d+) /.exec(created.text)?.[1]);
+    const pageOf = (): Page | undefined =>
+      harness.context.pages().find((p) => p.url() === harness.fixtureUrl("console.html"));
+    await expect.poll(pageOf).toBeDefined();
+    const page = pageOf();
+    const html = page!.locator("html");
+    await expect(html).toHaveAttribute("data-ext-injected", "1");
+    // The content script listeners log with a page frame on the stack. Only the context rule
+    // drops them.
+    await page!.evaluate(
+      `document.dispatchEvent(new Event("ext-log")); window.postMessage("ext-log", "*")`,
+    );
+    await expect(html).toHaveAttribute("data-ext-logged", "1");
+    const text = await read(harness, tabId);
+    expect(text).toContain("Capture started at");
+    expect(text).not.toContain("ext: ");
+    expect(entryLines(text)).toHaveLength(5);
+  });
 });

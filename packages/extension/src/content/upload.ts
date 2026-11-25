@@ -3,6 +3,7 @@
 import type { PageUploadResult, UploadFile } from "@local-chrome-mcp/shared";
 import { describe } from "./describe.js";
 import { ContentError } from "./error.js";
+import { deepElementFromPoint } from "./geom.js";
 import { refFor, resolve } from "./refs.js";
 
 export interface UploadOpParams {
@@ -93,7 +94,8 @@ export function upload(params: unknown): PageUploadResult {
   if (ref !== undefined) {
     target = resolve(ref);
   } else if (point) {
-    const hit = document.elementFromPoint(point.x, point.y);
+    // D-132: the deep hit test goes into open shadow roots, as `geom.hitTest` does.
+    const hit = deepElementFromPoint(point.x, point.y);
     if (!hit) throw invalid("No element is at the drop point.");
     target = hit;
   } else {

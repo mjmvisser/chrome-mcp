@@ -87,8 +87,8 @@ export function resolveRef(params: { ref: string }): ResolvedRef {
   return { rect, center, description: `${describe(el)} [${params.ref}]`, documentId };
 }
 
-/** The deepest element at the point, through open shadow roots. */
-function deepElementFromPoint(x: number, y: number): Element | null {
+/** The deepest element at the point, through open shadow roots. `page.upload` also uses it. */
+export function deepElementFromPoint(x: number, y: number): Element | null {
   let hit = document.elementFromPoint(x, y);
   while (hit?.shadowRoot) {
     const inner = hit.shadowRoot.elementFromPoint(x, y);

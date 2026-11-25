@@ -8,6 +8,9 @@ import {
   formatArgs,
   handleConsoleApiCalled,
   handleExceptionThrown,
+  handleExecutionContextCreated,
+  handleExecutionContextDestroyed,
+  handleExecutionContextsCleared,
   handleFrameNavigated,
   handleLogEntryAdded,
   initObserve,
@@ -30,16 +33,22 @@ const num = (value: number): ConsoleArg => ({ type: "number", value, description
 
 /** A `Runtime.consoleAPICalled` event. Each call gets a new timestamp unless one is given. */
 let clock = 1_700_000_000_000;
-function log(text: string, extra: { type?: string; ts?: number; contextId?: number } = {}): void {
+function log(
+  text: string,
+  extra: { type?: string; ts?: number; contextId?: number; urls?: string[] } = {},
+): void {
   clock += 1;
+  const urls = extra.urls ?? ["http://a.test/app.js"];
   handleConsoleApiCalled(TAB, {
     type: extra.type ?? "log",
     args: [str(text)],
     executionContextId: extra.contextId ?? 1,
     timestamp: extra.ts ?? clock,
-    stackTrace: { callFrames: [{ url: "http://a.test/app.js", lineNumber: 40, columnNumber: 6 }] },
+    stackTrace: { callFrames: urls.map((url) => ({ url, lineNumber: 40, columnNumber: 6 })) },
   });
 }
+
+const EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 
 function params(p: Partial<ConsoleReadParams> = {}): ConsoleReadParams {
   return { tabId: TAB, onlyErrors: false, limit: 100, clear: false, ...p };
@@ -145,6 +154,9 @@ describe("console buffer", () => {
       "Runtime.consoleAPICalled",
       "Runtime.exceptionThrown",
       "Log.entryAdded",
+      "Runtime.executionContextCreated",
+      "Runtime.executionContextDestroyed",
+      "Runtime.executionContextsCleared",
       "Network.requestWillBeSent",
       "Network.responseReceived",
       "Network.loadingFinished",
@@ -209,6 +221,78 @@ describe("console buffer", () => {
     handleExceptionThrown(TAB, exception);
     handleExceptionThrown(TAB, exception);
     expect(await texts({ onlyErrors: true })).toEqual(["Uncaught"]);
+  });
+
+  it("OB-12: drops the console entries and exceptions of extension contexts (D-131)", async () => {
+    handleExecutionContextCreated(TAB, {
+      context: { id: 1, origin: "http://a.test", auxData: { type: "default" } },
+    });
+    handleExecutionContextCreated(TAB, {
+      context: { id: 2, origin: "http://a.test", auxData: { type: "isolated" } },
+    });
+    handleExecutionContextCreated(TAB, { context: { id: 3, origin: EXT } });
+    log("page");
+    // A content script in an isolated world: dropped by the context, also with no stack.
+    log("content script", { contextId: 2, urls: [] });
+    log("extension frame", { contextId: 3 });
+    handleExceptionThrown(TAB, {
+      timestamp: 1,
+      exceptionDetails: { text: "Uncaught", lineNumber: 0, columnNumber: 0, executionContextId: 2 },
+    });
+    expect(await texts()).toEqual(["page"]);
+    // The context ids leave the set when Chrome destroys or clears the contexts.
+    handleExecutionContextDestroyed(TAB, { executionContextId: 2 });
+    log("context 2 again", { contextId: 2 });
+    handleExecutionContextsCleared(TAB);
+    log("context 3 again", { contextId: 3 });
+    expect(await texts()).toEqual(["page", "context 2 again", "context 3 again"]);
+  });
+
+  it("OB-13: drops main-world entries whose stack has only chrome-extension URLs (D-131)", async () => {
+    log("injected script", { urls: [`${EXT}/inject.js`, `${EXT}/inject.js`] });
+    log("page through an extension wrapper", {
+      urls: [`${EXT}/inject.js`, "http://a.test/app.js"],
+    });
+    log("page called by an extension", { urls: ["http://a.test/app.js", `${EXT}/inject.js`] });
+    log("no stack", { urls: [] });
+    handleExceptionThrown(TAB, {
+      timestamp: 1,
+      exceptionDetails: {
+        text: "Uncaught extension error",
+        lineNumber: 0,
+        columnNumber: 0,
+        url: `${EXT}/inject.js`,
+        executionContextId: 1,
+      },
+    });
+    handleExceptionThrown(TAB, {
+      timestamp: 2,
+      exceptionDetails: {
+        text: "Uncaught page error",
+        lineNumber: 0,
+        columnNumber: 0,
+        url: "http://a.test/app.js",
+        executionContextId: 1,
+        stackTrace: {
+          callFrames: [{ url: "http://a.test/app.js", lineNumber: 0, columnNumber: 0 }],
+        },
+      },
+    });
+    handleLogEntryAdded(TAB, {
+      entry: { level: "error", text: "extension resource", timestamp: 3, url: `${EXT}/x.png` },
+    });
+    handleLogEntryAdded(TAB, {
+      entry: { level: "error", text: "page resource", timestamp: 4, url: "http://a.test/x.png" },
+    });
+    handleLogEntryAdded(TAB, { entry: { level: "warning", text: "no url", timestamp: 5 } });
+    expect(await texts()).toEqual([
+      "page through an extension wrapper",
+      "page called by an extension",
+      "no stack",
+      "Uncaught page error",
+      "page resource",
+      "no url",
+    ]);
   });
 
   it("filters onlyErrors, then pattern, then keeps the last limit entries", async () => {

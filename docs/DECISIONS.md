@@ -140,6 +140,7 @@ Rules:
 | D-131 | 2026-11-25 | The console buffer drops entries from extension contexts | Accepted |
 | D-132 | 2026-11-25 | An `upload_image` coordinate drop uses the deep hit test | Accepted |
 | D-133 | 2026-11-25 | Length limits in the shortcut schema | Accepted |
+| D-134 | 2026-11-25 | An entry or request counts as from an extension only when all its stack frames are extension frames | Accepted |
 
 ---
 
@@ -1047,3 +1048,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** `ShortcutSchema` has these limits (B-118, TSD-02): `name` has 1-100 characters; `description` has at most 1000 characters; `params` has at most 20 items; each parameter `name` has 1-64 characters; each parameter `description` has at most 500 characters. A value outside a limit fails schema validation.
 - **Alternatives:** No schema change, and `shortcuts_list` skips a line that does not fit in the 80000-character cap (D-122) and shows the later shortcuts; both the limits and the skip rule.
 - **Reason:** The product owner chose it on 2026-11-25, at the start of M9. Without limits, one shortcut with a description of about 80000 characters hides itself and all later shortcuts, so the agent cannot see their ids to delete them. With the limits, one line has at most about 12000 characters (an estimate), so each line fits. The style is the same as the `update_plan` limits (D-118).
+
+## D-134: An entry or request counts as from an extension only when all its stack frames are extension frames
+
+- **Decision:** The console buffer and the network buffer use one stack rule (B-111, TSD-07). A console entry, an exception, or a request counts as from an extension, and the buffer drops it, when every frame of its stack (or initiator stack) has a `chrome-extension:` URL. The console buffer also drops each entry from an extension execution context (D-131).
+- **Alternatives:** The top frame decides in both buffers; the console buffer uses all frames and the network buffer keeps the top frame.
+- **Reason:** The product owner chose it on 2026-11-25, after the B-111 work. Some extensions wrap `console` or `fetch` in the main world, for example React DevTools. With a top-frame rule, their frame is on top of each page call, so the buffers would hide page messages and page requests. The cost: an extension listener that page code calls synchronously still shows, because its stack also has a page frame.

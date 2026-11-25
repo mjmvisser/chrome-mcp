@@ -71,6 +71,35 @@ test("CS-10: drop upload onto a drop zone: the drop handler receives one file", 
   await expect(page.locator("#status")).toHaveText("1 file(s): photo.png");
 });
 
+test("CS-16: a coordinate drop reaches a drop zone in an open shadow root and names it (D-132)", async ({
+  harness,
+}) => {
+  const tabId = await openMcpTab(harness, "drop-zone.html");
+  const header = (await harness.callTool("read_page", { tabId })).text.split("\n")[0] ?? "";
+  const scale = Number(/ scale: ([\d.]+)$/.exec(header)?.[1]);
+  expect(scale, header).toBeGreaterThanOrEqual(1);
+  const page = pageOf(harness, "drop-zone.html");
+  const center = (await page.evaluate(`(() => {
+    const inner = document.querySelector("#shadow-host").shadowRoot.querySelector("#inner");
+    const r = inner.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  })()`)) as number[];
+  const coordinate = center.map((v) => Math.round(v / scale));
+
+  const result = await harness.callTool("upload_image", {
+    tabId,
+    base64: PNG_BASE64,
+    filename: "shadow.png",
+    coordinate,
+  });
+  expect(result.isError, result.text).toBe(false);
+  expect(result.text).toMatch(
+    /^Dropped shadow\.png \(image\/png, 70 bytes\) on region "Shadow drop zone" \[ref_\d+\]$/,
+  );
+  await expect(page.locator("#shadow-status")).toHaveText("1 file(s): shadow.png");
+  await expect(page.locator("#status")).toHaveText("No drop");
+});
+
 test.describe("without file access", () => {
   test.use({ harnessOptions: { fileAccess: false } });
 

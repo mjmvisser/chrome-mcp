@@ -177,6 +177,34 @@ describe("network events", () => {
     ]);
   });
 
+  it("OB-15: drops a request whose initiator stack has only extension frames; a page fetch through an extension wrapper stays (D-134)", async () => {
+    const frame = (url: string) => ({ url, lineNumber: 0, columnNumber: 0 });
+    const stack = (...urls: string[]) => ({
+      type: "script",
+      stack: { callFrames: urls.map(frame) },
+    });
+    request("only-ext", "http://a.test/only-ext", {
+      initiator: stack("chrome-extension://abc/inject.js", "chrome-extension://abc/inject.js"),
+    });
+    request("wrapper", "http://a.test/wrapper", {
+      initiator: stack("chrome-extension://abc/inject.js", "http://a.test/app.js"),
+    });
+    request("called-by-ext", "http://a.test/called-by-ext", {
+      initiator: stack("http://a.test/app.js", "chrome-extension://abc/inject.js"),
+    });
+    // With stack frames, the initiator URL does not decide.
+    request("stack-wins", "http://a.test/stack-wins", {
+      initiator: { ...stack("http://a.test/app.js"), url: "chrome-extension://abc/" },
+    });
+    request("parser", "http://a.test/parser", { initiator: { type: "parser" } });
+    expect((await networkRead(params())).requests.map((r) => r.requestId)).toEqual([
+      "wrapper",
+      "called-by-ext",
+      "stack-wins",
+      "parser",
+    ]);
+  });
+
   it("keeps 1000 entries and counts the overflow in dropped; clear resets both", async () => {
     for (let i = 0; i < 1500; i++) request(`r${i}`, `http://a.test/${i}`);
     // r0 to r499 are dropped from the buffer: their events have no effect.

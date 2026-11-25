@@ -63,7 +63,22 @@ interface ExceptionThrownParams {
 }
 
 interface LogEntryAddedParams {
-  entry: { level: string; text: string; timestamp: number; url?: string; lineNumber?: number };
+  entry: {
+    level: string;
+    text: string;
+    timestamp: number;
+    url?: string;
+    lineNumber?: number;
+    stackTrace?: StackTrace;
+  };
+}
+
+interface ExecutionContextCreatedParams {
+  context: { id: number; origin: string; auxData?: { type?: string } };
+}
+
+interface ExecutionContextDestroyedParams {
+  executionContextId: number;
 }
 
 interface CdpResponse {
@@ -164,6 +179,11 @@ interface TabCapture {
   console: Stored[];
   consoleKeys: Set<string>;
   consoleDropped: number;
+  /**
+   * The execution contexts of extensions, by id: content script isolated worlds and
+   * `chrome-extension:` documents. Their console entries are dropped (D-131).
+   */
+  extensionContexts: Set<number>;
   network: StoredRequest[];
   /** Entries that wait for more events, by `requestId`. A redirect hop leaves this map. */
   networkOpen: Map<string, StoredRequest>;
@@ -199,6 +219,7 @@ function captureOf(tabId: number): TabCapture {
     console: [],
     consoleKeys: new Set(),
     consoleDropped: 0,
+    extensionContexts: new Set(),
     network: [],
     networkOpen: new Map(),
     networkDropped: 0,
@@ -361,8 +382,54 @@ const LOG_LEVELS: Record<string, ConsoleEntry["level"]> = {
   error: "error",
 };
 
+const EXTENSION_SCHEME = "chrome-extension:";
+
+/** Track the contexts of extensions: isolated worlds and `chrome-extension:` origins (D-131). */
+export function handleExecutionContextCreated(tabId: number, params: unknown): void {
+  const { context } = params as ExecutionContextCreatedParams;
+  if (context.auxData?.type === "isolated" || context.origin.startsWith(EXTENSION_SCHEME)) {
+    captureOf(tabId).extensionContexts.add(context.id);
+  }
+}
+
+export function handleExecutionContextDestroyed(tabId: number, params: unknown): void {
+  const { executionContextId } = params as ExecutionContextDestroyedParams;
+  captures.get(tabId)?.extensionContexts.delete(executionContextId);
+}
+
+export function handleExecutionContextsCleared(tabId: number): void {
+  captures.get(tabId)?.extensionContexts.clear();
+}
+
+/**
+ * True if each frame of the stack has a `chrome-extension:` URL (D-134). Without stack frames,
+ * `url` is the only frame. A page call through an extension wrapper keeps a page frame, so it
+ * gives false. The console buffer and the network buffer use it.
+ */
+function hasOnlyExtensionFrames(stack: StackTrace | undefined, url: string | undefined): boolean {
+  const frames = stack?.callFrames.length ? stack.callFrames.map((f) => f.url) : [url ?? ""];
+  return frames.every((frameUrl) => frameUrl.startsWith(EXTENSION_SCHEME));
+}
+
+/**
+ * True if the console entry comes from an extension: its execution context is the context of
+ * an extension (D-131), or its stack has only extension frames (D-134).
+ */
+function isFromExtension(
+  tabId: number,
+  contextId: number | undefined,
+  stack: StackTrace | undefined,
+  url?: string,
+): boolean {
+  if (contextId !== undefined && captures.get(tabId)?.extensionContexts.has(contextId)) {
+    return true;
+  }
+  return hasOnlyExtensionFrames(stack, url);
+}
+
 export function handleConsoleApiCalled(tabId: number, params: unknown): void {
   const p = params as ConsoleApiCalledParams;
+  if (isFromExtension(tabId, p.executionContextId, p.stackTrace)) return;
   const top = p.stackTrace?.callFrames[0];
   push(
     tabId,
@@ -381,6 +448,7 @@ export function handleConsoleApiCalled(tabId: number, params: unknown): void {
 export function handleExceptionThrown(tabId: number, params: unknown): void {
   const p = params as ExceptionThrownParams;
   const d = p.exceptionDetails;
+  if (isFromExtension(tabId, d.executionContextId, d.stackTrace, d.url)) return;
   const text = d.exception ? `${d.text} ${argText(d.exception)}` : d.text;
   const top = d.stackTrace?.callFrames[0];
   const location = d.url
@@ -395,6 +463,7 @@ export function handleExceptionThrown(tabId: number, params: unknown): void {
 
 export function handleLogEntryAdded(tabId: number, params: unknown): void {
   const { entry } = params as LogEntryAddedParams;
+  if (isFromExtension(tabId, undefined, entry.stackTrace, entry.url)) return;
   push(tabId, {
     ts: entry.timestamp,
     level: LOG_LEVELS[entry.level] ?? "log",
@@ -489,11 +558,15 @@ export function whenNetworkIdle(tabId: number, quietMs: number, onIdle: () => vo
   };
 }
 
-/** Data URLs and requests from extensions (URL or initiator script) are not captured. */
+/**
+ * Data URLs and requests from extensions are not captured: a `chrome-extension:` request URL,
+ * or an initiator stack with only extension frames (D-134). Without stack frames, the initiator
+ * URL is the only frame.
+ */
 function isIgnored(p: RequestWillBeSentParams): boolean {
-  if (p.request.url.startsWith("data:")) return true;
-  const urls = [p.request.url, p.initiator?.url, p.initiator?.stack?.callFrames[0]?.url];
-  return urls.some((url) => url?.startsWith("chrome-extension:"));
+  const { url } = p.request;
+  if (url.startsWith("data:") || url.startsWith(EXTENSION_SCHEME)) return true;
+  return hasOnlyExtensionFrames(p.initiator?.stack, p.initiator?.url);
 }
 
 /**
@@ -634,6 +707,9 @@ export function initObserve(): void {
   on("Runtime.consoleAPICalled", handleConsoleApiCalled);
   on("Runtime.exceptionThrown", handleExceptionThrown);
   on("Log.entryAdded", handleLogEntryAdded);
+  on("Runtime.executionContextCreated", handleExecutionContextCreated);
+  on("Runtime.executionContextDestroyed", handleExecutionContextDestroyed);
+  on("Runtime.executionContextsCleared", handleExecutionContextsCleared);
   on("Network.requestWillBeSent", handleRequestWillBeSent);
   on("Network.responseReceived", handleResponseReceived);
   on("Network.loadingFinished", handleLoadingFinished);

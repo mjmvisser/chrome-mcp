@@ -28,6 +28,22 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/observe.ts` · Tools: 
 
 CDP lines and columns start at 0. Entries add 1, as DevTools shows them. For `Log.entryAdded`, the start at 0 is not verified.
 
+### 2.1.1 Entries from extensions
+
+The buffer does not keep the entries of extensions (D-131). An entry is from an extension if one of these conditions is true:
+
+- Its `executionContextId` is the id of an extension context. `Log.entryAdded` has no context id.
+- Each frame of its stack trace has a URL that starts with `chrome-extension:` (D-134). The network buffer uses the same rule (section 3.1). If the entry has no stack frames, its `url` is the only frame. An entry with no frames and no `url` stays.
+
+An extension context is a context from `Runtime.executionContextCreated` whose `auxData.type` is `isolated` or whose `origin` starts with `chrome-extension:`. Content scripts run in isolated worlds. `Runtime.executionContextDestroyed` removes the id. `Runtime.executionContextsCleared` removes all ids of the tab.
+
+- The context rule drops a content script entry also when page code called the content script, for example through a DOM event dispatch.
+- An extension can add a `<script>` with a `chrome-extension:` URL to the page. That script runs in the main world of the page. The stack rule drops its entries when only its frames are on the stack, for example at its start or in a listener that Chrome calls.
+- The stack rule keeps an entry if a page frame is on the stack. Thus a page `console.error` call through an extension wrapper of `console.error` stays. A listener of a main-world extension script that page code calls synchronously also stays: the stack cannot show which of the two cases it is.
+- Our content script also runs in an isolated world. It does not log to the page console. It sends its errors to the service worker as operation errors.
+- `Runtime.enable` sends `executionContextCreated` for the contexts that exist before it replays old messages. Thus the context rule also drops replayed entries. Verified in Chromium 1255 (OB-14, first read).
+- A service worker that adopted a session runs `Runtime.enable` again. Not verified: whether Chrome then sends `executionContextCreated` again for a session that has `Runtime` on. If it does not, only the stack rule applies to the contexts that existed before, until the next navigation.
+
 ### 2.2 Argument formatting
 
 | `RemoteObject` | Text |
@@ -89,7 +105,12 @@ page: https://app.acme.test/home
 - `fromCache` is true if `fromDiskCache` or `fromPrefetchCache` is true.
 - Events for a `requestId` without an open entry have no effect, for example the events of an ignored request.
 
-Data URLs and requests from extensions are ignored. A request is from an extension if its URL, `initiator.url`, or the URL of the first frame of `initiator.stack` starts with `chrome-extension:`.
+Data URLs and requests from extensions are ignored. A request is from an extension if one of these conditions is true:
+
+- Its URL starts with `chrome-extension:`.
+- Each frame of `initiator.stack` has a URL that starts with `chrome-extension:` (D-134). If the initiator has no stack frames, `initiator.url` is the only frame. Thus a request that the parser of an extension page starts is from an extension. A request whose initiator has no frames and no URL is not from an extension.
+
+The console buffer uses the same stack rule (section 2.1.1). A page `fetch` call through an extension wrapper of `fetch` has a page frame on the stack, so the request stays.
 
 Limit: the tab session does not get all Network events of an out-of-process iframe. Site isolation puts a cross-site iframe in a different process. Verified in Chromium 1255 (E2E test "a cross-site iframe"):
 
@@ -201,3 +222,7 @@ Implementation rules:
 | OB-9 | 1500 logs: 1000 kept, `dropped: 500` | Unit |
 | OB-10 | `navigate { waitUntil: "networkidle" }` on a page with a 1 s delayed fetch waits for that fetch | E2E |
 | OB-11 | `Runtime.enable` replays messages already in the buffer: no duplicates (dedupe by `executionContextId` and `timestamp`) | Unit |
+| OB-12 | Entries of an isolated-world context and of a `chrome-extension:` origin are dropped, also without a stack. After `executionContextDestroyed` and `executionContextsCleared`, entries of those ids stay | Unit |
+| OB-13 | Entries whose stack frames, or whose `url` without a stack, all start with `chrome-extension:` are dropped. An entry with a page frame on the stack, or with no frames and no `url`, stays | Unit |
+| OB-14 | A second extension logs and throws from its content script, also in a listener that the page calls, and from a main-world `chrome-extension:` script. None of these entries appear, also on a first read that gets them from the replay. The page entries appear | E2E |
+| OB-15 | A request whose initiator stack has only `chrome-extension:` frames is dropped. A request with a page frame on the initiator stack stays, also with the extension frame on top (a `fetch` wrapper) or with a `chrome-extension:` `initiator.url`. A request from a `parser` initiator with no URL stays | Unit |
