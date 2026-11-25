@@ -716,11 +716,13 @@ describe("B-021: close codes 4001, 4002, 4003", () => {
     expect(FakeWebSocket.instances).toHaveLength(count + 1);
     // After the window the failures count: the hint appears after 3 failures.
     for (let i = 0; i < 2; i++) {
-      await advance(31_000);
       FakeWebSocket.instances.at(-1)!.serverClose(1006);
       await flush();
+      // Advance by the backoff step only. A longer advance can pass the D-107 deadline of the
+      // next socket, and that deadline also counts as a failure (B-119).
+      await advance(BACKOFF_DELAYS_MS[i + 1]!);
+      expect(FakeWebSocket.instances).toHaveLength(count + 2 + i);
     }
-    await advance(31_000);
     FakeWebSocket.instances.at(-1)!.serverClose(1006);
     await flush();
     expect(getConnectionState()).toMatchObject({ state: "error", lastError: CANNOT_CONNECT_TEXT });

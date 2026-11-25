@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { formatTable, metricRow, parseBenchArgs, type Metric } from "./bench-stats.js";
 import { builtExtensionDir } from "./launch.js";
+import { assertStdoutClean } from "./stdout-check.js";
 import {
   envWithoutServerSettings,
   openMcpTab,
@@ -167,4 +168,11 @@ try {
   process.exitCode = 1;
 } finally {
   await cleanUp();
+}
+// MS-3: a benchmark server must write only JSON-RPC to stdout.
+try {
+  assertStdoutClean();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
+  process.exitCode = 1;
 }

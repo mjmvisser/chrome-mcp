@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { expect, test as base, type BrowserContext, type Worker } from "@playwright/test";
+import type { ChildProcess } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createServer as createHttpServer, type Server } from "node:http";
@@ -9,6 +10,12 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { builtExtensionDir, launchExtension } from "./launch.js";
+import {
+  StdoutChecker,
+  assertNoViolations,
+  assertStdoutClean,
+  trackStdout,
+} from "./stdout-check.js";
 
 // Assumes `npm run build` ran before the E2E tests.
 const serverFile = fileURLToPath(new URL("../packages/mcp-server/dist/index.js", import.meta.url));
@@ -147,19 +154,45 @@ export function envWithoutServerSettings(): Record<string, string> {
   return env;
 }
 
+/** The SDK transport, plus a read-only tap on the child stdout. It does not change the data flow. */
+class TappedTransport extends StdioClientTransport {
+  constructor(
+    private readonly checker: StdoutChecker,
+    params: ConstructorParameters<typeof StdioClientTransport>[0],
+  ) {
+    super(params);
+  }
+
+  override start(): Promise<void> {
+    const started = super.start();
+    // `_process` is set synchronously in `start`, so the tap sees the first byte.
+    const child = (this as unknown as { _process?: ChildProcess })._process;
+    // Fail loudly if an SDK change removes `_process`, so MS-3 cannot pass without a check.
+    if (!child?.stdout) throw new Error("MS-3: the stdio transport has no _process.stdout to tap");
+    child.stdout.on("data", (chunk: Buffer) => this.checker.feed(chunk));
+    return started;
+  }
+}
+
 export interface McpServer {
   callTool(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
   /** Close the MCP client. The server sees the end of stdin and exits. */
   close(): Promise<void>;
 }
 
-/** Start the server with `env` in `cwd` and connect an MCP client to it over stdio. */
+/**
+ * Start the server with `env` in `cwd` and connect an MCP client to it over stdio. MS-3: a checker
+ * reads the raw stdout, because the SDK drops a line that is not JSON without an error. A violation
+ * fails `close` and the next `assertStdoutClean`.
+ */
 export async function startServer(
   env: Record<string, string>,
   cwd: string,
   clientName = "e2e-harness",
 ): Promise<McpServer> {
-  const transport = new StdioClientTransport({
+  const checker = new StdoutChecker();
+  trackStdout(checker);
+  const transport = new TappedTransport(checker, {
     command: process.execPath,
     args: [serverFile],
     env,
@@ -179,7 +212,11 @@ export async function startServer(
       const content = result.content as { text?: string }[];
       return { isError: result.isError === true, text: content[0]?.text ?? "", content };
     },
-    close: () => client.close(),
+    close: async () => {
+      await client.close();
+      checker.end();
+      assertNoViolations(checker.violations);
+    },
   };
 }
 
@@ -296,6 +333,7 @@ export const test = base.extend<{ harness: Harness; harnessOptions: Partial<Harn
       await use(harness);
     } finally {
       await stop();
+      assertStdoutClean();
     }
   },
 });

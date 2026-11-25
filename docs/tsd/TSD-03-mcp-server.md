@@ -174,7 +174,7 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 |---|---|
 | MS-1 | MCP `listTools` returns 18 tools. Each input schema has `type: "object"`. |
 | MS-2 | A tool call with no extension returns `NOT_CONNECTED` within the grace period plus 200 ms. |
-| MS-3 | Nothing except JSON-RPC lines appears on stdout during a full E2E run. Check by parsing every stdout line. |
+| MS-3 | Nothing except JSON-RPC lines appears on stdout during a full E2E run. `startServer` in `e2e/harness.ts` starts every E2E server, also the servers of `e2e/bench.ts`. A read-only tap on the child stdout (`e2e/stdout-check.ts`) parses each line as JSON and checks `jsonrpc: "2.0"`. The tap reads the raw bytes, because the SDK transport drops a non-JSON line without an error. A bad line fails `McpServer.close`, the harness fixture, and the benchmark. `e2e/stdout-check.spec.ts` shows that a bad line fails. |
 | MS-4 | Shortcut with a `{{tabId}}` number placeholder passes a number, not a string. |
 | MS-5 | Shortcut step 2 fails: step 3 does not run, and the output names step 2. |
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |
