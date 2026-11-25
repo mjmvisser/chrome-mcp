@@ -354,7 +354,10 @@ describe("connection", () => {
     for (let i = 0; i < 3; i++) {
       expect(getConnectionState().lastError).toBeUndefined();
       FakeWebSocket.instances.at(-1)!.serverClose(1006);
-      await advance(31_000);
+      // Advance by the backoff step only. A longer advance can pass the D-107 deadline of the
+      // next socket, and that deadline also counts as a failure (B-113).
+      await advance(BACKOFF_DELAYS_MS[i]!);
+      expect(FakeWebSocket.instances).toHaveLength(i + 2);
     }
     expect(getConnectionState().lastError).toBe(CANNOT_CONNECT_TEXT);
     expect(session.data["connection"]).toMatchObject({ lastError: CANNOT_CONNECT_TEXT });
