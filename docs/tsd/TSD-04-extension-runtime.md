@@ -391,12 +391,13 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-27 | The frame of a second extension loads after the attach: the session ends; `key` returns `DEBUGGER_BLOCKED`, and `read_page` works | E2E |
 | EX-28 | Gate step 7: the DOM tools run when `attachIfPossible` fails; `capture.screenshot` and `capture.zoom` do not attach and do not reload a discarded tab. E2E: a screenshot and a zoom on a painted new tab leave `attachedTabIds` empty (D-095). | Unit (mocked debugger) and E2E |
 | EX-29 | A command that Chrome detaches (`Detached while handling command`), with `onDetach` before and after the rejection: the call returns `DEBUGGER_DETACHED` with the hint that the action may have run, the command is not sent again, and the next call attaches again. A cleanup command resolves and keeps the `declined` mark (D-100). | Unit |
+| EX-30 | Router registrations in `background.ts`: `upload.path` is gated and has no `debugger` option, so it uses the default attach and an attach refusal gives `DEBUGGER_BLOCKED`. `page.upload` is gated and uses `ifPossible` (D-094). The test checks the registration options only. | Unit (stubbed `chrome`, `background.ts` loaded) |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
 | NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |
 | NV-3 | Hash change completes without a full load | E2E |
 | NV-4 | `javascript:alert(1)` and `data:` URLs return `INVALID_ARGUMENT` | E2E |
-| NV-5 | Allowlist mode: the gate passes a `file://` URL when file access is on, and returns `RESTRICTED_URL` when it is off | Unit (Playwright cannot turn on file access) |
+| NV-5 | Allowlist mode: the gate passes a `file://` URL when file access is on, and returns `RESTRICTED_URL` when it is off | Unit (mocked `isAllowedFileSchemeAccess`). In the test browser, an unpacked extension has file access. The harness option `fileAccess: false` turns it off (DL-5). |
 | NV-6 | `onTabReplaced` during `navigate`: the result has the new tab id, and the new tab is an MCP tab | Unit (mocked events) |
 | RW-1 | `resize_window` 800 × 600: window size matches; output gives the viewport size | E2E |
 | OP-1 | Options page: an editor save, a list update after a `shortcuts_save` of the agent, Export, Delete with `confirm()` (cancel and OK), an invalid file that imports nothing, and an import of the exported file that gives the same stored list in the same order | E2E |

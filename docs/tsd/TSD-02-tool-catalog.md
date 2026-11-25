@@ -415,13 +415,16 @@ The `Shortcut` schema:
 ```ts
 {
   id: string,                       // [a-z0-9-]{1,64}
-  name: string,
-  description?: string,
-  params?: { name: string, description?: string, required?: boolean, default?: string | number | boolean }[],
+  name: string,                     // 1-100 characters
+  description?: string,             // at most 1000 characters
+  params?: { name: string,          // 1-64 characters
+             description?: string,  // at most 500 characters
+             required?: boolean, default?: string | number | boolean }[],  // at most 20 params
   steps: { tool: ToolName, args: Record<string, unknown> }[]  // 1-50 steps
 }
 ```
 
+- A value outside a limit fails `ShortcutSchema` with `INVALID_ARGUMENT` (D-133). With the limits, one line of `shortcuts_list` has at most about 12000 characters (an estimate), so each line fits in the 80000-character cap.
 - String values in `args` can contain `{{param}}` placeholders. A value that is only a placeholder keeps the parameter type.
 - Steps cannot call `shortcuts_execute`, `shortcuts_save`, or `update_plan`.
 - `shortcuts_save` validates each step's `args` against that tool's schema and the cross-field rules, with placeholders replaced by type-correct sample values. An error names the step (1-based) and the problem.

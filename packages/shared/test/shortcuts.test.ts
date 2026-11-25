@@ -141,6 +141,54 @@ describe("validateShortcut: D-117 rules", () => {
   });
 });
 
+describe("validateShortcut: length limits (D-133)", () => {
+  const param = (over: object) => ({ name: "p", ...over });
+  const cases: [string, Partial<Shortcut>, Partial<Shortcut>, string][] = [
+    ["name", { name: "n".repeat(100) }, { name: "n".repeat(101) }, "name"],
+    ["name minimum", { name: "n" }, { name: "" }, "name"],
+    [
+      "description",
+      { description: "d".repeat(1000) },
+      { description: "d".repeat(1001) },
+      "description",
+    ],
+    [
+      "params count",
+      { params: Array.from({ length: 20 }, (_, i) => param({ name: `p${i}` })) },
+      { params: Array.from({ length: 21 }, (_, i) => param({ name: `p${i}` })) },
+      "params",
+    ],
+    [
+      "param name",
+      { params: [param({ name: "n".repeat(64) })] },
+      { params: [param({ name: "n".repeat(65) })] },
+      "params.0.name",
+    ],
+    [
+      "param name minimum",
+      { params: [param({ name: "n" })] },
+      { params: [param({ name: "" })] },
+      "params.0.name",
+    ],
+    [
+      "param description",
+      { params: [param({ description: "d".repeat(500) })] },
+      { params: [param({ description: "d".repeat(501) })] },
+      "params.0.description",
+    ],
+  ];
+
+  it.each(cases)(
+    "%s: a value at the limit passes, one over fails",
+    (_label, atLimit, over, path) => {
+      expect(validateShortcut(shortcut(atLimit)).ok).toBe(true);
+      const list = errors(shortcut(over));
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatch(new RegExp(`^${path.replace(".", "\\.")}`));
+    },
+  );
+});
+
 describe("validateShortcut: steps", () => {
   it("labels a shape error under a step with the 1-based step number", () => {
     const list = errors(
