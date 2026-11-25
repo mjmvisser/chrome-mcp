@@ -133,11 +133,19 @@ Load `gifenc` with `createRequire`. The package has a CommonJS build and an ES b
 
 ## 6. Shortcut runner (D-015)
 
-1. `shortcuts.get { id }` from the extension.
-2. Validate params (D-117, TSD-02 section 3.16): required present, defaults applied, unknown names rejected. Fail if a placeholder that a step uses has no value. `resolveShortcutParams` in `packages/shared` does these checks. The error names the parameter.
-3. For each step: interpolate `{{name}}` placeholders (`substitutePlaceholders`), validate against the tool schema and the cross-field rules, then call `dispatch(step.tool, args, { depth: ctx.depth + 1 })`.
-4. `depth > 1` is rejected, so a shortcut cannot run a shortcut.
-5. Stop at the first `isError` result. Report the step index and error.
+The handler is `tools/shortcutsExecute.ts`.
+
+1. If `ctx.depth` is 1 or more, fail with `INVALID_ARGUMENT: a shortcut cannot run a shortcut`. A step runs at `ctx.depth + 1`, and a step depth more than 1 is rejected.
+2. `shortcuts.get { id }` from the extension. An unknown id fails in the extension with `INVALID_ARGUMENT` (D-120).
+3. Check the stored shortcut again with `validateShortcut`, because the options page also writes the storage. This check also rejects a step that calls a tool in `SHORTCUT_FORBIDDEN_TOOLS`. A failure gives `INVALID_ARGUMENT`, and no step runs.
+4. Validate params (D-117, TSD-02 section 3.16): required present, defaults applied, unknown names rejected. Fail if a placeholder that a step uses has no value. `resolveShortcutParams` in `packages/shared` does these checks. The error names the parameter.
+5. For each step:
+   1. If `ctx.signal` aborted, stop and add `cancelled before step <n>`.
+   2. Replace the `{{name}}` placeholders (`substitutePlaceholders`).
+   3. Parse the args with the tool schema (`toolDefinitions[tool].inputSchema`). The MCP SDK validates only the top-level call, so the runner does this parse. The parse applies the schema defaults, as the SDK does for a call. A failure gives `INVALID_ARGUMENT` with the issue paths (`args.<path>: <issue>`) for this step, and `dispatch` is not called.
+   4. Call `dispatch(step.tool, args, { ...ctx, depth: ctx.depth + 1 })`. `dispatch` checks the cross-field rules and `needsBridge`, runs the recorder hook, and formats interruptions, as for an MCP call.
+6. Stop at the first `isError` result. Stop at a `dialog` interruption. Continue after a `fileChooser` interruption (D-123). `interruptionOf(result)` in `tools/interruption.ts` gives the interruption behind a result.
+7. Format the output as TSD-02 section 3.16 says.
 
 ## 7. Plan state
 
@@ -174,5 +182,5 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 | MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
 | MS-13 | Tool names, parameter names, optional markers, defaults, types, enum members, and integer versus number in `shared/tools.ts` match the TypeScript blocks and the integer list in TSD-02 (the test parses the markdown, D-046). |
 | GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. The harness sets `LOCAL_CHROME_MCP_DATA_DIR` to a temporary directory, so the file is not in the repository. |
-| SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it. |
+| SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it, and `shortcuts_list` does not show it. The steps use no ref, because refs exist only after `read_page` or `find` at run time: `navigate`, `javascript_tool` focuses the email field, `computer` `type`, `computer` `key` `Enter`. A submit of the login fixture adds `Signed in as <email>` to the page, and the test checks this text. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |

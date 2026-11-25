@@ -130,6 +130,8 @@ Rules:
 | D-121 | 2026-11-23 | `shortcuts_save` with an existing id replaces the shortcut | Accepted |
 | D-122 | 2026-11-24 | `shortcuts_list` output has a fixed 80000-character cap | Accepted |
 | D-123 | 2026-11-24 | A dialog stops a shortcut run; a file chooser does not | Accepted |
+| D-124 | 2026-11-25 | Save-time sample search also checks the cross-field rules | Accepted |
+| D-125 | 2026-11-25 | `shortcuts_execute` output: skipped steps, hints, images, cancel | Accepted |
 
 ---
 
@@ -957,3 +959,19 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - A step that returns a `fileChooser` interruption does not stop the run. The step line has the note, and the next step runs.
 - **Alternatives:** Both interruptions stop the run; both continue, and the next step after a dialog fails with `DIALOG_OPEN`.
 - **Reason:** The product owner chose it on 2026-11-24, before B-082. After a dialog, each later step fails with `DIALOG_OPEN`, so the agent must answer the dialog first. After a file chooser, the next step is usually `upload_image`, which needs no other action.
+
+## D-124: Save-time sample search also checks the cross-field rules
+
+- **Decision:** When `validateShortcut` replaces a placeholder with a sample value (TSD-02 section 3.17), it accepts a set of samples only if the tool schema and `checkToolArgs` both pass. For a placeholder in an enum field, it tries each enum value. If no sample passes, it reports the errors of the first sample. The search has a fixed bound, so a shortcut with many placeholders cannot block the server (B-080, review of B-080 and B-081).
+- **Alternatives:** Skip `checkToolArgs` at save when a placeholder is in a field that a cross-field rule reads, and let the runner check at run time; keep the first value that the schema accepts, and document the false rejects.
+- **Reason:** The product owner chose it on 2026-11-25, after the code review of B-080 and B-081. With the first enum value as the sample, `computer` `action: "{{a}}"` failed with `computer action screenshot needs tabId`, an action that the author did not write. The new search rejects a step only when no value of the placeholder can pass.
+
+## D-125: `shortcuts_execute` output: skipped steps, hints, images, cancel
+
+- **Decision:** The `shortcuts_execute` output (B-082, TSD-02 section 3.16):
+  - A step that did not run has no line.
+  - An error step line is followed by a line `Hint: <hint>`.
+  - If the last step returns an image, the output adds the content of that step after the step lines: the image and its metadata text. Images of earlier steps are not included.
+  - If the MCP request is cancelled, no more steps run. The output adds `cancelled before step <n>`, and the result sets `isError`.
+- **Alternatives:** List each step that did not run as `<n> <tool> not run`; no hint line, so each step has exactly one line.
+- **Reason:** The product owner chose it on 2026-11-25, after the B-082 work. The output stays short, and the last line names the step that stopped the run (MS-5). The hint line gives the next action, as the error format of TSD-02 section 1 does.

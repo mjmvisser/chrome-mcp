@@ -352,7 +352,7 @@ describe("dispatch pipeline", () => {
 
   it("a stub gives INTERNAL: not implemented", async () => {
     const { ctx } = makeCtx({ bridge: fakeBridge(), start: "listening" });
-    const result = await dispatch("shortcuts_execute", { id: "x" }, ctx);
+    const result = await dispatch("update_plan", { steps: [] }, ctx);
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/^INTERNAL: not implemented\nHint: /);
   });

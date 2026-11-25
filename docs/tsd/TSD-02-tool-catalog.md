@@ -378,7 +378,28 @@ Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for e
 - A parameter that is not in `params` takes its `default`.
 - Steps run in order. The first failed step stops the run.
 - A step cannot use a result of an earlier step (for example the `tabId` from `tabs_create_mcp`). Pass values in as parameters instead.
-- Output: one line per step (`1 navigate ok`, `2 form_input ok`, `3 computer error REF_NOT_FOUND ...`). If the last step returns an image, the image is included.
+- An `id` that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
+- The server checks the stored shortcut again with the `shortcuts_save` rules before step 1, because the options page also writes the storage. A failure gives `INVALID_ARGUMENT: stored shortcut <id> is not valid: <errors>`, with the hint to save a corrected shortcut with `shortcuts_save`.
+- A step that calls `shortcuts_execute`, `shortcuts_save`, or `update_plan` fails that check, so no step runs.
+- A substituted value that does not match the tool schema fails that step with `INVALID_ARGUMENT`, for example a string parameter in a number field.
+- Output: one line for each step that ran. Steps that did not run have no line (D-125).
+
+  | Step result | Line |
+  |---|---|
+  | Success | `<n> <tool> ok` |
+  | File chooser (D-123) | `<n> <tool> ok: <note>`. The next step runs. |
+  | Error | `<n> <tool> error <CODE> <message>`, then a line `Hint: <hint>`. Line breaks in the message become one space. The run stops. |
+  | Dialog (D-123) | `<n> <tool> dialog <type> "<message>"`, then a line ``Hint: Use `computer` `handle_dialog`.``. The message is a JSON string. The run stops. |
+
+  ```
+  1 navigate ok
+  2 computer error REF_NOT_FOUND ref_4 is not on the page.
+  Hint: Call `read_page` or `find` again.
+  ```
+
+- The result sets `isError` when a step failed. A dialog does not set `isError` (D-074).
+- If the last step returns an image, the output adds the content of that step after the step lines: the image and its metadata text. The image of an earlier step is not included.
+- If the MCP request is cancelled, the server runs no more steps. The output adds the line `cancelled before step <n>`, and the result sets `isError`.
 
 ### 3.17 `shortcuts_save`
 
