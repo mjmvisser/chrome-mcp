@@ -153,14 +153,24 @@ describe("shortcuts_execute (TSD-03 section 6)", () => {
     );
   });
 
-  it("D-120: an empty id gives INVALID_ARGUMENT before the bridge call", async () => {
+  it("D-120: an empty id gives INVALID_ARGUMENT before the bridge check", async () => {
     const { ctx, calls } = setup(login, loginReplies);
     const result = await dispatch("shortcuts_execute", { id: "" }, ctx);
     expect(result.isError).toBe(true);
     expect(text(result)).toBe(
-      "INVALID_ARGUMENT: id is empty\nHint: Call shortcuts_list to see the saved shortcut ids.",
+      "INVALID_ARGUMENT: id is empty\nHint: Fix the arguments as the message says.",
     );
     expect(calls).toEqual([]);
+    expect(ctx.env.ownership?.ensure).not.toHaveBeenCalled();
+    expect(ctx.env.bridge?.waitReady).not.toHaveBeenCalled();
+  });
+
+  it("D-120: an empty id gives INVALID_ARGUMENT, not NOT_CONNECTED, with no bridge", async () => {
+    const { ctx } = setup(login, loginReplies);
+    const noBridge = { ...ctx, env: { ...ctx.env, bridge: undefined } } as DispatchContext;
+    const result = await dispatch("shortcuts_execute", { id: "" }, noBridge);
+    expect(text(result)).toMatch(/^INVALID_ARGUMENT: id is empty\n/);
+    expect(ctx.env.ownership?.ensure).not.toHaveBeenCalled();
   });
 
   describe("D-128: an error without a known code", () => {
@@ -196,8 +206,25 @@ describe("shortcuts_execute (TSD-03 section 6)", () => {
     });
 
     it("does not take a page text that starts with an error code as a code", async () => {
-      const result = await run("NOT_FOUND: x\n    at <anonymous>:1:1");
-      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error NOT_FOUND: x\n${HINT}`);
+      const result = await run("TIMEOUT: y\n    at <anonymous>:1:1");
+      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error TIMEOUT: y\n${HINT}`);
+    });
+
+    it("uses the first non-empty line", async () => {
+      const result = await run("\n  \nError: boom\n    at <anonymous>:1:1");
+      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error Error: boom\n${HINT}`);
+    });
+
+    it("says no message for an empty exception text", async () => {
+      const result = await run("");
+      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error (no message)\n${HINT}`);
+    });
+
+    it("cuts by code points, so a surrogate pair stays whole", async () => {
+      const result = await run("\u{1F600}".repeat(201));
+      expect(text(result)).toBe(
+        `1 navigate ok\n2 javascript_tool error ${"\u{1F600}".repeat(200)}\n${HINT}`,
+      );
     });
 
     it("a text with an unknown upper-case prefix is not a code", async () => {

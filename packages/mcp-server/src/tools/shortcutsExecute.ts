@@ -51,14 +51,6 @@ function parseStepArgs(
 export const shortcutsExecute: ToolHandler<"shortcuts_execute"> = async (args, ctx) => {
   // A step runs at depth + 1. Only depth 1 is allowed, so a shortcut cannot run a shortcut.
   if (ctx.depth + 1 > 1) return errorResult("INVALID_ARGUMENT", "a shortcut cannot run a shortcut");
-  // The bridge schema needs at least 1 character. Fail here, not with INTERNAL from the bridge.
-  if (args.id === "") {
-    return errorResult(
-      "INVALID_ARGUMENT",
-      "id is empty",
-      "Call shortcuts_list to see the saved shortcut ids.",
-    );
-  }
   // An unknown id fails in the extension with INVALID_ARGUMENT (D-120).
   const raw = await ctx.env.bridge?.request(
     "shortcuts.get",
@@ -94,13 +86,23 @@ export const shortcutsExecute: ToolHandler<"shortcuts_execute"> = async (args, c
     if (result.isError) {
       const text = firstText(result);
       const match = ERROR_TEXT.exec(text);
-      if (match?.[1] !== undefined && (ERROR_CODES as readonly string[]).includes(match[1])) {
+      // A page exception can start with a code name (`e.name = "TIMEOUT"`). Only `errorResult` adds the hint line.
+      if (
+        match?.[1] !== undefined &&
+        match[3] !== undefined &&
+        (ERROR_CODES as readonly string[]).includes(match[1])
+      ) {
         lines.push(`${n} ${step.tool} error ${match[1]} ${oneLine(match[2] ?? "")}`);
-        if (match[3] !== undefined) lines.push(`Hint: ${match[3]}`);
+        lines.push(`Hint: ${match[3]}`);
       } else {
         // No known code: the exception text of `javascript_tool` (D-128).
-        const first = (text.split("\n")[0] ?? "").slice(0, NO_CODE_MAX_CHARS);
-        lines.push(`${n} ${step.tool} error ${first}`);
+        // The cut is by code points, so a surrogate pair stays whole. It has no marker (D-128).
+        const first = text.split("\n").find((line) => line.trim() !== "");
+        const shown =
+          first === undefined
+            ? "(no message)"
+            : Array.from(first).slice(0, NO_CODE_MAX_CHARS).join("");
+        lines.push(`${n} ${step.tool} error ${shown}`);
         lines.push(`Hint: ${NO_CODE_HINT}`);
       }
       return { isError: true, content: [{ type: "text", text: lines.join("\n") }] };

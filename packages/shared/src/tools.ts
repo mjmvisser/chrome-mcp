@@ -481,11 +481,17 @@ function checkUploadImage(args: Record<string, unknown>): CheckResult {
   return { ok: true };
 }
 
+/** The bridge schema needs at least 1 character. Fail here, not with INTERNAL from the bridge. */
+function checkShortcutsExecute(args: Record<string, unknown>): CheckResult {
+  return args.id === "" ? fail("id is empty") : { ok: true };
+}
+
 function checkShortcutsSave(args: Record<string, unknown>): CheckResult {
   const given = ["shortcut", "deleteId"].filter((key) => has(args, key));
   if (given.length !== 1) {
     return fail(`shortcuts_save needs exactly one of shortcut, deleteId; got ${listed(given)}`);
   }
+  if (args.deleteId === "") return fail("deleteId is empty");
   const steps = isRecord(args.shortcut) ? args.shortcut.steps : undefined;
   if (Array.isArray(steps)) {
     for (const [index, step] of steps.entries()) {
@@ -509,6 +515,8 @@ export function checkToolArgs(name: ToolName, args: unknown): CheckResult {
       return checkComputer(args);
     case "upload_image":
       return checkUploadImage(args);
+    case "shortcuts_execute":
+      return checkShortcutsExecute(args);
     case "shortcuts_save":
       return checkShortcutsSave(args);
     case "gif_creator":

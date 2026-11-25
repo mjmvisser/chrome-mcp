@@ -21,7 +21,7 @@ macOS host                                     Linux Dev Container
 │ │   ├─ chrome.debugger (CDP)     │ │  │      │   ├─ bridge: ws server                │
 │ │   ├─ chrome.scripting ─┐       │ │  │      │   │  127.0.0.1:18765                  │
 │ │   ├─ declarativeNetRequest     │ │  │      │   ├─ screenshot store, GIF encoder    │
-│ │   └─ tabs / tabGroups  │       │ │  │      │   ├─ shortcut runner, plan state      │
+│ │   └─ tabs / tabGroups  │       │ │  │      │   ├─ shortcut runner                  │
 │ │ content script (per page) ◄────┘ │  │      │   └─ token file (.local-chrome-mcp/) │
 │ │ popup / options                │ │  │      └──────────────▲────────────────────────┘
 │ └────────────────────────────────┘ │  │                     │
@@ -65,8 +65,8 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 | `tools/*.ts` | One file per tool: schema from `shared`, a handler that calls bridge methods, output formatting. |
 | `media/screenshots.ts` | LRU store of captured images by `imageId`. |
 | `media/gif.ts` | Recording state, frame store, GIF encoder. |
-| `shortcuts/runner.ts` | Run a shortcut through the tool dispatcher. |
-| `plan/state.ts` | Current plan from `update_plan`. |
+| `tools/shortcutsExecute.ts` | Shortcut runner: run each step through the tool dispatcher. |
+| `tools/updatePlan.ts` | Handler of `update_plan`. Send the plan to the extension. The server keeps no plan (D-129). |
 
 ### 3.3 `packages/extension`
 
@@ -154,7 +154,7 @@ Session B server                 Session A server (owner)           Extension
 | Ref registry | Content script | `Map<string, WeakRef<Element>>` and `WeakMap<Element, string>` | Until the document unloads |
 | Screenshots by `imageId` | Server | Memory LRU (50) | Server process lifetime |
 | GIF frames | Server | Memory (max 300 frames) | Server process lifetime |
-| Plan | Server (source) and extension (display) | Memory and `storage.session` | Server process lifetime. The extension clears it on `hello` from a different session. |
+| Plan | Extension | `chrome.storage.session` (D-129) | Worker restart, not browser restart. The extension clears it on `hello` from a different session. |
 
 ## 6. Security model
 

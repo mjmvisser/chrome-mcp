@@ -143,6 +143,9 @@ describe("checkToolArgs", () => {
     expect(message("shortcuts_save", { shortcut, deleteId: "a" })).toMatch(/exactly one/);
     expect(message("shortcuts_save", { shortcut })).toBeUndefined();
     expect(message("shortcuts_save", { deleteId: "a" })).toBeUndefined();
+    expect(message("shortcuts_save", { deleteId: "" })).toBe("deleteId is empty");
+    expect(message("shortcuts_execute", { id: "" })).toBe("id is empty");
+    expect(message("shortcuts_execute", { id: "a" })).toBeUndefined();
     const nested = {
       ...shortcut,
       steps: [

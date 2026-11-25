@@ -135,17 +135,18 @@ Load `gifenc` with `createRequire`. The package has a CommonJS build and an ES b
 
 The handler is `tools/shortcutsExecute.ts`.
 
-1. If `ctx.depth` is 1 or more, fail with `INVALID_ARGUMENT: a shortcut cannot run a shortcut`. A step runs at `ctx.depth + 1`, and a step depth more than 1 is rejected.
-2. `shortcuts.get { id }` from the extension. An unknown id fails in the extension with `INVALID_ARGUMENT` (D-120).
-3. Check the stored shortcut again with `validateShortcut`, because the options page also writes the storage. This check also rejects a step that calls a tool in `SHORTCUT_FORBIDDEN_TOOLS`. A failure gives `INVALID_ARGUMENT`, and no step runs.
-4. Validate params (D-117, TSD-02 section 3.16): required present, defaults applied, unknown names rejected. Fail if a placeholder that a step uses has no value. `resolveShortcutParams` in `packages/shared` does these checks. The error names the parameter.
-5. For each step:
+1. If `id` is empty, fail with `INVALID_ARGUMENT: id is empty`. `checkToolArgs` in `packages/shared` does this check, and `dispatch` runs it before the bridge check (section 3.3). The result has the default hint of `INVALID_ARGUMENT`.
+2. If `ctx.depth` is 1 or more, fail with `INVALID_ARGUMENT: a shortcut cannot run a shortcut`. A step runs at `ctx.depth + 1`, and a step depth more than 1 is rejected.
+3. `shortcuts.get { id }` from the extension. An unknown id fails in the extension with `INVALID_ARGUMENT` (D-120).
+4. Check the stored shortcut again with `validateShortcut`, because the options page also writes the storage. This check also rejects a step that calls a tool in `SHORTCUT_FORBIDDEN_TOOLS`. A failure gives `INVALID_ARGUMENT`, and no step runs.
+5. Validate params (D-117, TSD-02 section 3.16): required present, defaults applied, unknown names rejected. Fail if a placeholder that a step uses has no value. `resolveShortcutParams` in `packages/shared` does these checks. The error names the parameter.
+6. For each step:
    1. If `ctx.signal` aborted, stop and add `cancelled before step <n>`.
    2. Replace the `{{name}}` placeholders (`substitutePlaceholders`).
    3. Parse the args with the tool schema (`toolDefinitions[tool].inputSchema`). The MCP SDK validates only the top-level call, so the runner does this parse. The parse applies the schema defaults, as the SDK does for a call. A failure gives `INVALID_ARGUMENT` with the issue paths (`args.<path>: <issue>`) for this step, and `dispatch` is not called.
    4. Call `dispatch(step.tool, args, { ...ctx, depth: ctx.depth + 1 })`. `dispatch` checks the cross-field rules and `needsBridge`, runs the recorder hook, and formats interruptions, as for an MCP call.
-6. Stop at the first `isError` result. Stop at a `dialog` interruption. Continue after a `fileChooser` interruption (D-123). `interruptionOf(result)` in `tools/interruption.ts` gives the interruption behind a result.
-7. Format the output as TSD-02 section 3.16 says.
+7. Stop at the first `isError` result. Stop at a `dialog` interruption. Continue after a `fileChooser` interruption (D-123). `interruptionOf(result)` in `tools/interruption.ts` gives the interruption behind a result.
+8. Format the output as TSD-02 section 3.16 says.
 
 ## 7. Plan state
 

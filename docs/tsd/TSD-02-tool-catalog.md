@@ -13,7 +13,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
-- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`.
+- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`. The one exception is the cut of an error line in the output of `shortcuts_execute` (D-128, section 3.16), which has no marker.
 - **Images:** returned as MCP `ImageContent` (`type: "image"`, `data`, `mimeType`) plus a text item with metadata.
 
 ## 2. Tool list
@@ -380,7 +380,7 @@ Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for e
 - Steps run in order. The first failed step stops the run.
 - A step cannot use a result of an earlier step (for example the `tabId` from `tabs_create_mcp`). Pass values in as parameters instead.
 - An `id` that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
-- An empty `id` fails in the server with `INVALID_ARGUMENT` and the message `id is empty`, before any bridge call. The hint is the same (D-120).
+- An empty `id` fails in the server with `INVALID_ARGUMENT` and the message `id is empty`, before the bridge check. `dispatch` does this check with the cross-field rules, so the hint is the default hint of `INVALID_ARGUMENT`. (D-120).
 - The server checks the stored shortcut again with the `shortcuts_save` rules before step 1, because the options page also writes the storage. A failure gives `INVALID_ARGUMENT: stored shortcut <id> is not valid: <errors>`, with the hint to save a corrected shortcut with `shortcuts_save`.
 - A step that calls `shortcuts_execute`, `shortcuts_save`, or `update_plan` fails that check, so no step runs.
 - A substituted value that does not match the tool schema fails that step with `INVALID_ARGUMENT`, for example a string parameter in a number field.
@@ -391,7 +391,7 @@ Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for e
   | Success | `<n> <tool> ok` |
   | File chooser (D-123) | `<n> <tool> ok: <note>`. The next step runs. |
   | Error | `<n> <tool> error <CODE> <message>`, then a line `Hint: <hint>`. Line breaks in the message become one space. The run stops. The text must start with `<CODE>: ` and `<CODE>` must be in `ERROR_CODES`. |
-  | Error without a known code (D-128) | `<n> <tool> error <first line of the text>`, cut to 200 characters, then the line `Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.`. The run stops. Today only the exception of `javascript_tool` gives this result. |
+  | Error without a known code (D-128) | The text has no known code if the text does not start with a code in `ERROR_CODES`, or if it has no `Hint: ` line. Every error of the server has a `Hint: ` line, and an exception of the page does not, also if its `name` is a code. The line is `<n> <tool> error <first non-empty line of the text>`, cut to 200 code points with no marker, or `<n> <tool> error (no message)` if no line has text. Then the line `Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.`. The run stops. Today only the exception of `javascript_tool` gives this result. |
   | Dialog (D-123) | `<n> <tool> dialog <type> "<message>"`, then a line ``Hint: Use `computer` `handle_dialog`.``. The message is a JSON string. The run stops. |
 
   ```
@@ -437,7 +437,7 @@ The `Shortcut` schema:
 - A parameter name that is declared two or more times fails with `INVALID_ARGUMENT` and the message `parameter <name> is declared twice` (D-119).
 - A save that fails validation returns `INVALID_ARGUMENT`. The message has all errors, separated by `; `. The server sends nothing to the extension.
 - A save with the id of a stored shortcut replaces that shortcut and keeps its place in the list (D-121).
-- An empty `deleteId` fails with `INVALID_ARGUMENT` and the message `deleteId is empty`. The hint tells the agent to call `shortcuts_list`. The server sends nothing to the extension.
+- An empty `deleteId` fails with `INVALID_ARGUMENT` and the message `deleteId is empty`. The check is a cross-field rule that `dispatch` runs before the bridge check, so the hint is the default hint of `INVALID_ARGUMENT`. The server sends nothing to the extension.
 - `deleteId` with an id that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
 - Output: `Saved shortcut <id>` for a new id, `Replaced existing shortcut <id>` for a stored id, `Deleted shortcut <id>` for `deleteId`.
 - The extension stores the shortcuts in `chrome.storage.local` under the key `shortcuts`. It checks each `shortcut` with `ShortcutSchema` before it stores it. It skips a stored entry that fails `ShortcutSchema` when it lists or reads shortcuts, and it keeps that entry in storage. The options page sends its writes to the service worker, which stores them in the same key (TSD-04 section 12).

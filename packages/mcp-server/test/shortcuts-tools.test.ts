@@ -1,6 +1,7 @@
 import { methodTimeoutMs } from "@local-chrome-mcp/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
+import { dispatch } from "../src/tools/dispatch.js";
 import { shortcutsList } from "../src/tools/shortcutsList.js";
 import { shortcutsSave } from "../src/tools/shortcutsSave.js";
 
@@ -144,13 +145,19 @@ describe("shortcuts_save", () => {
     expect(text(result)).toBe("Deleted shortcut login");
   });
 
-  it("fails for an empty deleteId and does not call the bridge", async () => {
+  it("fails for an empty deleteId before the bridge check", async () => {
     const { ctx, request } = ctxWith({});
-    const result = await shortcutsSave({ deleteId: "" }, ctx);
+    const ensure = vi.fn();
+    const guarded = {
+      ...ctx,
+      env: { ...ctx.env, bridge: undefined, ownership: { ensure } },
+    } as unknown as DispatchContext;
+    const result = await dispatch("shortcuts_save", { deleteId: "" }, guarded);
     expect(result.isError).toBe(true);
     expect(text(result)).toBe(
-      "INVALID_ARGUMENT: deleteId is empty\nHint: Call shortcuts_list to see the saved shortcut ids.",
+      "INVALID_ARGUMENT: deleteId is empty\nHint: Fix the arguments as the message says.",
     );
+    expect(ensure).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
 

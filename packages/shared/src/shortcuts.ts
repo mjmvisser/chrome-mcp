@@ -234,7 +234,7 @@ export function validateShortcut(input: unknown): ShortcutCheck {
     return {
       ok: false,
       errors: shape.error.issues.map((i) => {
-        // A path under `steps.<i>` shows the 1-based step label, as the argument errors do.
+        // A path under `steps.<i>` uses the same 1-based step number as the argument errors.
         const [head, index, ...rest] = i.path;
         if (head === "steps" && typeof index === "number") {
           return [`step ${index + 1}`, ...rest.map(String), i.message].join(": ");
