@@ -42,10 +42,10 @@ Rules:
 | D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Accepted |
 | D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Accepted |
 | D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Accepted |
-| D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Proposed |
-| D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Proposed |
+| D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Accepted |
+| D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Accepted |
 | D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
-| D-039 | 2026-11-20 | Integer and tuple types in tool schemas | Proposed |
+| D-039 | 2026-11-20 | Integer and tuple types in tool schemas | Accepted |
 | D-040 | 2026-11-20 | Mutual HMAC authentication, no raw token on the wire | Accepted |
 | D-041 | 2026-11-21 | Takeover race: "not the owner" reply and control idle limit | Superseded by D-043 |
 | D-042 | 2026-11-21 | Close 4003 counts only from a verified server; stop-code triggers | Accepted |
@@ -88,9 +88,9 @@ Rules:
 | D-079 | 2026-11-21 | `format` and `quality` on other actions are ignored | Accepted |
 | D-080 | 2026-11-21 | The zoom region must be ordered and inside the viewport | Accepted |
 | D-081 | 2026-11-21 | An empty `code` fails schema validation | Accepted |
-| D-082 | 2026-11-21 | Debugger attach for `tabs.navigate` does not fail the call | Proposed |
-| D-083 | 2026-11-21 | A dialog also resolves queued calls, and they do not run | Proposed |
-| D-084 | 2026-11-21 | A file chooser result is not an error | Proposed |
+| D-082 | 2026-11-21 | Debugger attach for `tabs.navigate` does not fail the call | Accepted |
+| D-083 | 2026-11-21 | A dialog also resolves queued calls, and they do not run | Accepted |
+| D-084 | 2026-11-21 | A file chooser result is not an error | Accepted |
 | D-085 | 2026-11-21 | A screenshot activates the target tab in its own window | Accepted |
 | D-086 | 2026-11-21 | Wait for the debugging infobar after the first attach | Accepted |
 | D-087 | 2026-11-21 | A `javascript_tool` timeout cannot stop code after an `await` | Superseded by D-089 |
@@ -109,8 +109,8 @@ Rules:
 | D-100 | 2026-11-22 | A command that ends with the debugger session gives `DEBUGGER_DETACHED` | Accepted |
 | D-101 | 2026-11-22 | Console times are UTC | Accepted |
 | D-102 | 2026-11-22 | Console and network output show the page URL when it changes | Accepted |
-| D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Proposed |
-| D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Proposed |
+| D-103 | 2026-11-22 | The truncation marker unit `bytes` for network bodies | Accepted |
+| D-104 | 2026-11-22 | The benchmark is a TypeScript file in `e2e/` that Node runs directly | Accepted |
 | D-105 | 2026-11-22 | `clear` keeps the network requests that are still pending | Accepted |
 | D-106 | 2026-11-22 | Iframe document requests do not hold `networkidle` | Superseded by D-108 |
 | D-107 | 2026-11-22 | A connection attempt has a 10 s deadline, and each worker start checks the keep-alive alarm | Accepted |
@@ -136,6 +136,10 @@ Rules:
 | D-127 | 2026-11-25 | `update_plan` domain classes and output | Accepted |
 | D-128 | 2026-11-25 | A shortcut step error without a code shows its first line | Accepted |
 | D-129 | 2026-11-25 | The server keeps no plan state | Accepted |
+| D-130 | 2026-11-25 | `type` warns when no editable page element has the focus | Accepted |
+| D-131 | 2026-11-25 | The console buffer drops entries from extension contexts | Accepted |
+| D-132 | 2026-11-25 | An `upload_image` coordinate drop uses the deep hit test | Accepted |
+| D-133 | 2026-11-25 | Length limits in the shortcut schema | Accepted |
 
 ---
 
@@ -376,6 +380,7 @@ Rules:
 - **Decision:** Pin TypeScript `6.0.3` (exact). Use ESLint 10 with `typescript-eslint` 8. Use `eslint-plugin-import-x` for `import/no-extraneous-dependencies`, registered under the plugin name `import` so the rule name stays the same as in D-010 and B-003. `npm run lint` runs ESLint and then `prettier --check`. Prettier does not format Markdown files, `.claude/`, or `.devcontainer/`.
 - **Alternatives:** TypeScript 7 (the latest release); ESLint 9 with `eslint-plugin-import`.
 - **Reason:** `typescript-eslint` 8.73 requires TypeScript `<6.1.0`, so TypeScript 7 breaks lint. `eslint-plugin-import` 2.32 supports ESLint up to 9 only, and ESLint 9 is out of maintenance. Prettier would reformat the hand-written tables in the docs, so Markdown stays out of the format check.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-037: Scope of the privacy and stdout lint rules
 
@@ -387,6 +392,7 @@ Rules:
   - In `packages/*/src/`, imports of dev dependencies fail lint.
 - **Alternatives:** URL literal and network-module rules in tests too; `no-console` in the server only.
 - **Reason:** Allowlist tests need remote URL literals, and port tests need `node:net`. The bridge is the one server module that needs a socket API. Lint cannot catch every pattern (for example `Reflect.get(globalThis, "fetch")`), so NFR-1 also depends on code review and the bundle check in B-094.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-038: No Paste button in the popup
 
@@ -399,6 +405,7 @@ Rules:
 - **Decision:** In `shared/tools.ts` and TSD-02, ids, counts, sizes, character caps, and times in milliseconds are integers. Coordinates are arrays of exactly 2 numbers, and the zoom region is an array of exactly 4 numbers.
 - **Alternatives:** Plain numbers as TSD-02 wrote them; JSON Schema tuples with `prefixItems`.
 - **Reason:** A fractional tab id or count is always a caller error, and the schema rejects it before the handler runs. Zod arrays with a fixed length give `minItems`/`maxItems`, which all MCP clients understand. `prefixItems` is newer JSON Schema, and clients may not support it.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-040: Mutual HMAC authentication, no raw token on the wire
 
@@ -691,18 +698,21 @@ Superseded by [D-093](#d-093-capture-of-an-agent-window-that-macos-does-not-pain
 - **Decision:** For `tabs.navigate`, gate step 7 tries to attach the debugger, but an attach failure does not fail the call. A tab marked `declined` stays declined, and the next other gated call returns `DEBUGGER_DETACHED` (B-050, TSD-04 sections 6 and 7).
 - **Alternatives:** Fail `tabs.navigate` when the attach fails; skip the attach for `tabs.navigate`.
 - **Reason:** `tabs.navigate` skips the URL checks on the current page, so the agent can leave a restricted page or the block page (D-047). Chrome refuses a debugger on some of these pages, so a failed attach would block the way out. Without any attach, a `beforeunload` dialog on the first call to a tab would not reach the extension (DL-3).
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-083: A dialog also resolves queued calls, and they do not run
 
 - **Decision:** When a dialog opens, every gated call in the tab queue resolves with the dialog, also the calls that did not start. A call that did not start does not run later. The queue does not wait for the abandoned call (B-059, TSD-04 section 8).
 - **Alternatives:** Resolve only the running call, and let the queued calls fail with `DIALOG_OPEN` when they start.
 - **Reason:** SDD section 4.6 says that any pending call on the tab resolves at once. If a queued call ran after the agent answered the dialog, it would do an action that the agent saw as not done. If the queue waited for the abandoned call, a `navigate` interrupted by `beforeunload` would block the tab until its timeout.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-084: A file chooser result is not an error
 
 - **Decision:** When a file chooser opens during a call, the result is `{ fileChooser: { note } }`, and the server returns the note without `isError` (B-059, TSD-03 section 3.3).
 - **Alternatives:** Return an error code with the note as the message.
 - **Reason:** The action ran, as for a dialog (D-074). The note tells the agent the next step: `upload_image`. The error model has no code for this event.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-085: A screenshot activates the target tab in its own window
 
@@ -835,12 +845,14 @@ Superseded by [D-089](#d-089-navigate-crashes-a-renderer-that-a-timed-out-javasc
 - **Decision:** A body that `maxBodyBytes` cuts in `read_network_requests` ends with `[truncated: <n> more bytes; use a larger maxBodyBytes]`. TSD-02 section 1 adds `bytes` to the units of the one marker format (B-061).
 - **Alternatives:** A second marker format for bodies; the unit `characters`, which gives a wrong count for text that is not ASCII.
 - **Reason:** `maxBodyBytes` counts UTF-8 bytes (TSD-07 section 3.3), so the marker must count the same unit. One marker format for all tools stays.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-104: The benchmark is a TypeScript file in `e2e/` that Node runs directly
 
 - **Decision:** The benchmark (B-064) is `e2e/bench.ts`. It uses the E2E harness to start Playwright Chromium, the extension, and the servers. The root script `bench` runs it with `node --import ./e2e/ts-loader.mjs e2e/bench.ts`. Node 22 removes the TypeScript types. `e2e/ts-loader.mjs` maps the `./name.js` imports to `./name.ts`. The `mcp-server` workspace has no `bench` script.
 - **Alternatives:** A script in `packages/mcp-server`, which cannot use the harness without a copy of it; an esbuild bundle, which breaks the harness paths that come from `import.meta.url`; a `tsx` dependency; a Playwright test file, which cannot take the `--real` argument.
 - **Reason:** One harness for the E2E tests and the benchmark. No new dependency. The `e2e/` TypeScript project typechecks the file.
+- **Review:** The product owner accepted it on 2026-11-25 (B-095).
 
 ## D-105: `clear` keeps the network requests that are still pending
 
@@ -1011,3 +1023,27 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** `update_plan` does not store the plan in the server. The extension stores the plan in `chrome.storage.session` key `plan` (TSD-04 section 4), and the popup reads it there. TSD-03 section 7 says this.
 - **Alternatives:** Keep the plan in server memory, as TSD-03 section 7 said.
 - **Reason:** The product owner chose it on 2026-11-25, after the M8 code review. D-127 says that the server does not send a stored plan again after a takeover, so no code read the plan in server memory.
+
+## D-130: `type` warns when no editable page element has the focus
+
+- **Decision:** Before `computer` `type` inserts text, the extension checks the focused element of the page. If no editable element has the focus, `type` still inserts the text and returns success. The result then adds a warning line that names the focused element, for example an iframe of another extension (B-110).
+- **Alternatives:** Fail with an error code when no editable element has the focus; no code change, and a note in TSD-06 and README only.
+- **Reason:** The product owner chose it on 2026-11-25, at the start of M9. In the M6 manual check, `type` reported 18 inserted characters while the field stayed empty, because the 1Password inline menu frame probably had the focus. A warning tells the agent to check the field. An error would block pages where text goes to a focused element that the check does not count as editable.
+
+## D-131: The console buffer drops entries from extension contexts
+
+- **Decision:** `read_console_messages` does not keep console messages and exceptions that come from the execution contexts of extensions: content script isolated worlds and `chrome-extension://` scripts (B-111, TSD-07).
+- **Alternatives:** Keep the entries and mark each with the extension source; keep the entries with no change.
+- **Reason:** The product owner chose it on 2026-11-25, at the start of M9. In the M6 manual check, the buffer showed messages of other extensions (Enkrypt, `ObjectMultiplex`). They are not page messages. The network buffer already drops the requests of extensions, so both buffers then follow one rule.
+
+## D-132: An `upload_image` coordinate drop uses the deep hit test
+
+- **Decision:** `upload_image` with a `coordinate` finds the drop target with the deep hit test of `geom.hitTest`, which goes into open shadow roots (B-117, TSD-05 section 8).
+- **Alternatives:** Keep `document.elementFromPoint`, and document that a coordinate drop targets the shadow host.
+- **Reason:** The product owner chose it on 2026-11-25, at the start of M9. `elementFromPoint` stops at the shadow host, so a drop zone that listens inside an open shadow root does not get the drop, and the output names the host. Clicks and `ref` drops already reach the inner element, and the drop events are composed (D-115).
+
+## D-133: Length limits in the shortcut schema
+
+- **Decision:** `ShortcutSchema` has these limits (B-118, TSD-02): `name` has 1-100 characters; `description` has at most 1000 characters; `params` has at most 20 items; each parameter `name` has 1-64 characters; each parameter `description` has at most 500 characters. A value outside a limit fails schema validation.
+- **Alternatives:** No schema change, and `shortcuts_list` skips a line that does not fit in the 80000-character cap (D-122) and shows the later shortcuts; both the limits and the skip rule.
+- **Reason:** The product owner chose it on 2026-11-25, at the start of M9. Without limits, one shortcut with a description of about 80000 characters hides itself and all later shortcuts, so the agent cannot see their ids to delete them. With the limits, one line has at most about 12000 characters (an estimate), so each line fits. The style is the same as the `update_plan` limits (D-118).
