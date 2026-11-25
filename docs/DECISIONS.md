@@ -132,6 +132,7 @@ Rules:
 | D-123 | 2026-11-24 | A dialog stops a shortcut run; a file chooser does not | Accepted |
 | D-124 | 2026-11-25 | Save-time sample search also checks the cross-field rules | Accepted |
 | D-125 | 2026-11-25 | `shortcuts_execute` output: skipped steps, hints, images, cancel | Accepted |
+| D-126 | 2026-11-25 | Options page: import merges all or nothing, export is a plain array, delete asks first | Accepted |
 
 ---
 
@@ -975,3 +976,12 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - If the MCP request is cancelled, no more steps run. The output adds `cancelled before step <n>`, and the result sets `isError`.
 - **Alternatives:** List each step that did not run as `<n> <tool> not run`; no hint line, so each step has exactly one line.
 - **Reason:** The product owner chose it on 2026-11-25, after the B-082 work. The output stays short, and the last line names the step that stopped the run (MS-5). The hint line gives the next action, as the error format of TSD-02 section 1 does.
+
+## D-126: Options page: import merges all or nothing, export is a plain array, delete asks first
+
+- **Decision:** On the options page (B-083, TSD-04 section 12):
+  - Export writes `shortcuts.json`: a JSON array of `Shortcut` objects in storage order, with a 2-space indent. Import reads the same format.
+  - Import validates each shortcut in the file with `validateShortcut`. If one or more fail, it imports nothing and shows each error with the index and the id of the shortcut. If all pass, it saves each one. A shortcut with a stored id replaces the stored one (D-121). Other stored shortcuts stay.
+  - Delete shows a `confirm()` dialog that names the shortcut before it deletes it.
+- **Alternatives:** Import replaces the whole stored list; import saves the valid shortcuts and lists the others. A versioned export object (`{ "version": 1, "shortcuts": [...] }`). Delete with no confirmation.
+- **Reason:** The product owner chose it on 2026-11-25, before B-083. An import with an error changes nothing, so the user can correct the file and import it again. The export array has the same objects that `shortcuts_save` takes. A delete cannot be undone, except from an earlier export.
