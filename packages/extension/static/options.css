@@ -1,0 +1,132 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1f2328;
+  --bg: #ffffff;
+  --muted: #656d76;
+  --line: #d0d7de;
+  --accent: #1f6feb;
+  --red: #cf222e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e6edf3;
+    --bg: #0d1117;
+    --muted: #8d96a0;
+    --line: #30363d;
+    --red: #ff7b72;
+  }
+}
+body {
+  margin: 0;
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+main {
+  max-width: 760px;
+  padding: 16px;
+  margin: 0 auto;
+}
+h1 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+section {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+h2 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+p {
+  margin: 4px 0;
+}
+label {
+  display: block;
+  margin: 6px 0 2px;
+}
+label.inline {
+  display: inline;
+  margin: 0;
+}
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px;
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+button {
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+button.primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+th {
+  font-weight: 600;
+  color: var(--muted);
+}
+td.actions {
+  text-align: right;
+  white-space: nowrap;
+}
+td.actions button + button {
+  margin-left: 6px;
+}
+ul.error {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+.error {
+  color: var(--red);
+}
+.note {
+  color: var(--muted);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+[hidden] {
+  display: none;
+}

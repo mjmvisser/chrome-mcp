@@ -11,10 +11,10 @@ const watch = process.argv.includes("--watch");
 // extension replaces an older content script (TSD-04 section 9).
 const buildId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-// Add options.ts here when it exists.
 const entries = [
   { entry: "src/background.ts", format: "esm" },
   { entry: "src/popup.ts", format: "esm" },
+  { entry: "src/options.ts", format: "esm" },
   { entry: "src/blocked.ts", format: "esm" },
   {
     entry: { in: "src/content/index.ts", out: "content" },

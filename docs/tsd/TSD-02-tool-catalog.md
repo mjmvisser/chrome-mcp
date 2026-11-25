@@ -438,8 +438,8 @@ The `Shortcut` schema:
 - An empty `deleteId` fails with `INVALID_ARGUMENT` and the message `deleteId is empty`. The hint tells the agent to call `shortcuts_list`. The server sends nothing to the extension.
 - `deleteId` with an id that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
 - Output: `Saved shortcut <id>` for a new id, `Replaced existing shortcut <id>` for a stored id, `Deleted shortcut <id>` for `deleteId`.
-- The extension stores the shortcuts in `chrome.storage.local` under the key `shortcuts`. It checks each `shortcut` with `ShortcutSchema` before it stores it. It skips a stored entry that fails `ShortcutSchema` when it lists or reads shortcuts, and it keeps that entry in storage. The options page writes the same key.
-- The extension runs `shortcuts.save` calls one at a time, so two saves that arrive together both stay.
+- The extension stores the shortcuts in `chrome.storage.local` under the key `shortcuts`. It checks each `shortcut` with `ShortcutSchema` before it stores it. It skips a stored entry that fails `ShortcutSchema` when it lists or reads shortcuts, and it keeps that entry in storage. The options page sends its writes to the service worker, which stores them in the same key (TSD-04 section 12).
+- The extension runs `shortcuts.save` calls and the options page writes one at a time, so two saves that arrive together both stay.
 
 ### 3.18 `update_plan`
 

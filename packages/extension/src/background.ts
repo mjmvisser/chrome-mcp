@@ -63,8 +63,9 @@ import {
 } from "./netRules.js";
 import { pageFind, pageRead } from "./pageRead.js";
 import { tabsCreateChecked } from "./permissions.js";
+import { parseOptionsMessage } from "./optionsModel.js";
 import { parsePopupMessage } from "./popupModel.js";
-import { shortcutsGet, shortcutsList, shortcutsSave } from "./shortcuts.js";
+import { handleOptionsMessage, shortcutsGet, shortcutsList, shortcutsSave } from "./shortcuts.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 import { pageUpload, uploadPath } from "./upload.js";
@@ -239,7 +240,12 @@ registerMethod("dialog.handle", {
 
 setRequestHandler(route);
 
-chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
+chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
+  const options = parseOptionsMessage(raw, sender, chrome.runtime.id);
+  if (options) {
+    void handleOptionsMessage(options).then(sendResponse);
+    return true; // Keep the channel open for the asynchronous reply.
+  }
   const message = parsePopupMessage(raw, sender, chrome.runtime.id);
   if (!message) return;
   void (message.type === "popup-open" ? connectUnlessReplaced() : reconnectNow());

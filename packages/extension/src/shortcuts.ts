@@ -1,31 +1,30 @@
 import {
   JSONRPC_ERRORS,
-  ShortcutSchema,
   type Shortcut,
   type ShortcutsGetResult,
   type ShortcutsListResult,
   type ShortcutsSaveParams,
   type ShortcutsSaveResult,
 } from "@local-chrome-mcp/shared";
+import {
+  SHORTCUTS_KEY,
+  storedShortcuts,
+  type OptionsMessage,
+  type OptionsReply,
+} from "./optionsModel.js";
 import { RouterError } from "./router.js";
+import { messageOf } from "./util.js";
 
-export const SHORTCUTS_KEY = "shortcuts";
-
-/** The options page (B-083) writes the same key, so a stored entry can be wrong. */
+/** A copy of the stored list. An older build or a manual edit can leave a wrong entry in it. */
 async function readRaw(): Promise<unknown[]> {
   const stored = await chrome.storage.local.get(SHORTCUTS_KEY);
   const value: unknown = stored[SHORTCUTS_KEY];
-  return Array.isArray(value) ? (value as unknown[]) : [];
+  return Array.isArray(value) ? [...(value as unknown[])] : [];
 }
 
 /** The stored entries that pass `ShortcutSchema`. An entry that fails is skipped. */
 async function readValid(): Promise<Shortcut[]> {
-  const found: Shortcut[] = [];
-  for (const entry of await readRaw()) {
-    const parsed = ShortcutSchema.safeParse(entry);
-    if (parsed.success) found.push(parsed.data);
-  }
-  return found;
+  return storedShortcuts(await readRaw());
 }
 
 const idOf = (entry: unknown): unknown => (entry as { id?: unknown } | null)?.id;
@@ -73,6 +72,14 @@ export async function shortcutsGet(params: { id: string }): Promise<ShortcutsGet
   return { shortcut };
 }
 
+/** Put `shortcut` in `all`: in the place of the entry with the same id (D-121), else at the end. */
+function merge(all: unknown[], shortcut: Shortcut): "created" | "replaced" {
+  const index = all.findIndex((entry) => idOf(entry) === shortcut.id);
+  if (index >= 0) all[index] = shortcut;
+  else all.push(shortcut);
+  return index >= 0 ? "replaced" : "created";
+}
+
 /** A save with an existing id replaces that shortcut (D-121). A delete of an unknown id fails (D-120). */
 export function shortcutsSave(params: ShortcutsSaveParams): Promise<ShortcutsSaveResult> {
   return serialized(async () => {
@@ -84,12 +91,53 @@ export function shortcutsSave(params: ShortcutsSaveParams): Promise<ShortcutsSav
       });
       return { id: params.id, status: "deleted" };
     }
-    const { shortcut } = params;
-    const index = all.findIndex((entry) => idOf(entry) === shortcut.id);
-    const next = [...all];
-    if (index >= 0) next[index] = shortcut;
-    else next.push(shortcut);
-    await chrome.storage.local.set({ [SHORTCUTS_KEY]: next });
-    return { id: shortcut.id, status: index >= 0 ? "replaced" : "created" };
+    const status = merge(all, params.shortcut);
+    await chrome.storage.local.set({ [SHORTCUTS_KEY]: all });
+    return { id: params.shortcut.id, status };
   });
+}
+
+/**
+ * Save all shortcuts of an options page import in one storage write (D-126), so the import is
+ * all or nothing. Each one is merged in file order, as a save of each one would do.
+ */
+export function shortcutsImport(
+  shortcuts: readonly Shortcut[],
+): Promise<{ created: number; replaced: number }> {
+  return serialized(async () => {
+    const all = await readRaw();
+    const counts = { created: 0, replaced: 0 };
+    for (const shortcut of shortcuts) counts[merge(all, shortcut)] += 1;
+    await chrome.storage.local.set({ [SHORTCUTS_KEY]: all });
+    return counts;
+  });
+}
+
+const plural = (n: number): string => (n === 1 ? "1 shortcut" : `${n} shortcuts`);
+
+/** Run an options page message (TSD-04 section 12). The reply never rejects. */
+export async function handleOptionsMessage(message: OptionsMessage): Promise<OptionsReply> {
+  try {
+    switch (message.type) {
+      case "options-save": {
+        const { id, status } = await shortcutsSave({ shortcut: message.shortcut });
+        return {
+          ok: true,
+          text: status === "replaced" ? `Replaced existing shortcut ${id}` : `Saved shortcut ${id}`,
+        };
+      }
+      case "options-delete":
+        await shortcutsSave({ id: message.id, delete: true });
+        return { ok: true, text: `Deleted shortcut ${message.id}` };
+      case "options-import": {
+        const { created, replaced } = await shortcutsImport(message.shortcuts);
+        return {
+          ok: true,
+          text: `Imported ${plural(message.shortcuts.length)}: ${created} new, ${replaced} replaced`,
+        };
+      }
+    }
+  } catch (err) {
+    return { ok: false, message: messageOf(err) };
+  }
 }

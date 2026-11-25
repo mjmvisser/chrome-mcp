@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-126
 
 ## 1. Manifest
 
@@ -56,6 +56,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 | `upload.ts` | `page.upload` and `upload.path` for `upload_image` (TSD-05 section 8, TSD-06 section 8). |
 | `observe.ts` | Console and network buffers (TSD-07). |
 | `shortcuts.ts`, `plan.ts` | Storage-backed handlers. |
+| `optionsModel.ts` | Options page messages and their sender check, which the worker uses; the page checks, export text, and import checks (section 12). |
 
 ## 3. Connection and badge
 
@@ -307,9 +308,43 @@ Token generation: 32 bytes from `crypto.getRandomValues`, base64url without padd
 
 ## 12. Options page
 
-- List of shortcuts: name, id, step count, Delete.
-- JSON editor (`textarea`) for one shortcut, with validation through `shared/shortcuts.ts` on Save.
-- Export all as a `.json` download (a `Blob` URL; no `downloads` permission). Import from a file input.
+Plain TypeScript and CSS (`options.ts`, `optionsModel.ts`, `options.css`). No framework, no remote resources. Decision: D-126.
+
+| Section | Content |
+|---|---|
+| Shortcuts | One row for each stored shortcut that passes `ShortcutSchema`, in storage order: name, id, step count (`1 step`, `<n> steps`), Edit, Delete. An empty list shows "No shortcuts saved." |
+| Editor | A `textarea` for the JSON of one shortcut, with New and Save. Edit puts the stored shortcut in the editor with a 2-space indent. New puts a template that passes validation: id `new-shortcut`, name `New shortcut`, and one `tabs_context_mcp` step. |
+| Export and import | Export all button; file input for the import. |
+
+Page behavior:
+
+- Save:
+  1. If the text is not JSON, the page shows `The text is not valid JSON: <parser message>`.
+  2. The page checks the shortcut with `validateShortcut` (TSD-02 section 3.17). It shows each error as a list item and sends nothing.
+  3. Else the page sends `options-save` and shows the reply: `Saved shortcut <id>` or `Replaced existing shortcut <id>` (D-121).
+- Delete shows `confirm()` with the text `Delete the shortcut "<name>" (<id>)? You cannot undo this.` Cancel does nothing. OK sends `options-delete`. If the shortcut was already deleted, the page shows `no shortcut with id <id>` below the list (D-120).
+- Export writes `shortcuts.json`: a JSON array of the listed shortcuts in storage order, with a 2-space indent and a line break at the end. The page uses a `Blob` URL and an `<a download>` element, so it needs no `downloads` permission. A stored entry that fails `ShortcutSchema` is not in the list and not in the export.
+- Import reads the same format:
+  1. If the file is not JSON, the page shows the parser message. If it is not an array, the page shows `The file must contain a JSON array of shortcuts.`
+  2. The page checks each shortcut with `validateShortcut`. Each error has the form `shortcut <n> (id "<id>"): <error>`, where `<n>` starts at 1. A shortcut with no string id shows `id missing`.
+  3. If one or more errors occur, the page imports nothing and shows each error.
+  4. Else the page sends all shortcuts in one `options-import` message. The reply is `Imported <n> shortcuts: <c> new, <r> replaced`.
+- The import merges in file order. A shortcut with a stored id replaces the stored one in its place (D-121). A new id goes at the end. Other stored shortcuts stay. If the file has the same id two times, the later shortcut replaces the earlier one in its place, as two saves in file order do.
+- The page reads `chrome.storage.local` directly, because it is a trusted context (D-058). It listens to `chrome.storage.onChanged` for the key `shortcuts`, so a `shortcuts_save` of the agent shows in the list at once.
+
+Writes:
+
+- The page does not write `chrome.storage.local`. It sends each write to the service worker with `chrome.runtime.sendMessage`. The worker runs the write in the same queue as `shortcuts.save` (TSD-02 section 3.17). A write from the page and a save from the agent that arrive together both stay.
+
+  | Message | Service worker action | Reply text |
+  |---|---|---|
+  | `{ type: "options-save", shortcut }` | `shortcutsSave({ shortcut })` | `Saved shortcut <id>` or `Replaced existing shortcut <id>` |
+  | `{ type: "options-delete", id }` | `shortcutsSave({ id, delete: true })` | `Deleted shortcut <id>` |
+  | `{ type: "options-import", shortcuts }` | `shortcutsImport(shortcuts)`: one read, the merge, one `chrome.storage.local.set` | `Imported <n> shortcuts: <c> new, <r> replaced` |
+
+- The reply is `{ ok: true, text } | { ok: false, message }`. The page shows the message of a failed write. If no reply arrives, the page shows the Chrome error text, or `The service worker did not answer.`
+- The worker accepts an options message only if `sender.id` is the extension id and `sender.url`, without its query and fragment, is `chrome-extension://<id>/options.html`. The options page runs in a tab, so `sender.tab` is set and the popup check (no `sender.tab`) does not apply. Verified by OP-1. The worker parses the message with `ShortcutSchema` and ignores a message that fails. It does not run `validateShortcut` again.
+- One `chrome.storage.local.set` call writes the whole list after an import, so the import is all or nothing (D-126). If the worker stops before that call, nothing is stored. One save for each shortcut could leave a part of the import if the worker stopped between two saves.
 
 ## 13. Tests
 
@@ -354,3 +389,5 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | NV-5 | Allowlist mode: the gate passes a `file://` URL when file access is on, and returns `RESTRICTED_URL` when it is off | Unit (Playwright cannot turn on file access) |
 | NV-6 | `onTabReplaced` during `navigate`: the result has the new tab id, and the new tab is an MCP tab | Unit (mocked events) |
 | RW-1 | `resize_window` 800 × 600: window size matches; output gives the viewport size | E2E |
+| OP-1 | Options page: an editor save, a list update after a `shortcuts_save` of the agent, Export, Delete with `confirm()` (cancel and OK), an invalid file that imports nothing, and an import of the exported file that gives the same stored list in the same order | E2E |
+| OP-2 | Options page checks, import errors with index and id, export text, sender check, merge in one storage write, and the replies of the service worker | Unit |
