@@ -134,6 +134,8 @@ Rules:
 | D-125 | 2026-11-25 | `shortcuts_execute` output: skipped steps, hints, images, cancel | Accepted |
 | D-126 | 2026-11-25 | Options page: import merges all or nothing, export is a plain array, delete asks first | Accepted |
 | D-127 | 2026-11-25 | `update_plan` domain classes and output | Accepted |
+| D-128 | 2026-11-25 | A shortcut step error without a code shows its first line | Accepted |
+| D-129 | 2026-11-25 | The server keeps no plan state | Accepted |
 
 ---
 
@@ -997,3 +999,15 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The popup has one Approve button for each blocked domain. It classifies the domains again from the current settings, so an approved domain is no longer blocked.
 - **Alternatives:** In `all` mode, classify by the allowlist anyway; a `plan.set` result with all three classes; one Approve button for all blocked domains; on a failed `plan.set`, succeed with the not-sent text.
 - **Reason:** The product owner accepted it on 2026-11-25, after the B-084 work. D-031 calls the domains that fail with `DOMAIN_NOT_ALLOWED` blocked. In `all` mode no domain fails, so a blocked domain would make the agent ask the user for an approval that has no effect. The same `validatePattern` runs in the server and in the extension, so the two give the same rejected set, and TSD-01 does not change. One button for each domain lets the user read the scope of each pattern before Approve.
+
+## D-128: A shortcut step error without a code shows its first line
+
+- **Decision:** In the `shortcuts_execute` output (TSD-02 section 3.16), the runner reads `<CODE>: ` at the start of an error result as a code only if `<CODE>` is in `ERROR_CODES`. An error result without such a code (today the exception of `javascript_tool`) gives the line `<n> <tool> error <first line of the text>`, cut to 200 characters. The next line is `Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.` No new error code is added. This extends D-125.
+- **Alternatives:** Show the error as `INVALID_ARGUMENT` with its hint; show the whole exception text (up to 20000 characters) on one line.
+- **Reason:** The product owner chose it on 2026-11-25, after the M8 code review. Before, a page exception showed as `error INTERNAL` with the whole stack and no hint line, and the agent read it as a server bug. A check against `ERROR_CODES` stops page text such as `NOT_FOUND: ...` from showing as a code.
+
+## D-129: The server keeps no plan state
+
+- **Decision:** `update_plan` does not store the plan in the server. The extension stores the plan in `chrome.storage.session` key `plan` (TSD-04 section 4), and the popup reads it there. TSD-03 section 7 says this.
+- **Alternatives:** Keep the plan in server memory, as TSD-03 section 7 said.
+- **Reason:** The product owner chose it on 2026-11-25, after the M8 code review. D-127 says that the server does not send a stored plan again after a takeover, so no code read the plan in server memory.
