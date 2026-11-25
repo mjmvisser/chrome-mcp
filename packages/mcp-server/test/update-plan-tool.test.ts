@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BridgeError } from "../src/bridge/BridgeError.js";
 import type { DispatchContext } from "../src/tools/context.js";
 import { dispatch } from "../src/tools/dispatch.js";
-import { APPROVE_TEXT, NOT_SENT_TEXT, storedPlan, updatePlan } from "../src/tools/updatePlan.js";
+import { APPROVE_TEXT, NOT_SENT_TEXT, updatePlan } from "../src/tools/updatePlan.js";
 
 type Args = ToolArgs<"update_plan">;
 
@@ -60,7 +60,6 @@ describe("update_plan", () => {
         "\n",
       ),
     );
-    expect(storedPlan()).toEqual(args);
   });
 
   it("no blocked domains: no request to approve", async () => {
@@ -118,7 +117,6 @@ describe("update_plan", () => {
     expect(text(result)).toBe(
       ["Plan (1 step)", "- [ ] Pay", NOT_SENT_TEXT, "Domains: none."].join("\n"),
     );
-    expect(storedPlan()).toEqual({ steps: [steps[2]], domains: [] });
   });
 
   it("through dispatch: no takeover, and a failed plan.set gives the bridge error", async () => {

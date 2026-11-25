@@ -1,5 +1,6 @@
 import {
   defaultHint,
+  ERROR_CODES,
   methodTimeoutMs,
   resolveShortcutParams,
   ShortcutsGetResultSchema,
@@ -21,6 +22,11 @@ const firstText = (result: CallToolResult): string => {
   const item = result.content.find((c) => c.type === "text");
   return item?.type === "text" ? item.text : "";
 };
+
+/** The line cut for an error text that has no code (D-128). */
+const NO_CODE_MAX_CHARS = 200;
+const NO_CODE_HINT =
+  "The page code threw an exception. Run the step alone with javascript_tool to see the full stack.";
 
 const oneLine = (text: string): string => text.replace(/\s*\n\s*/g, " ");
 
@@ -45,6 +51,14 @@ function parseStepArgs(
 export const shortcutsExecute: ToolHandler<"shortcuts_execute"> = async (args, ctx) => {
   // A step runs at depth + 1. Only depth 1 is allowed, so a shortcut cannot run a shortcut.
   if (ctx.depth + 1 > 1) return errorResult("INVALID_ARGUMENT", "a shortcut cannot run a shortcut");
+  // The bridge schema needs at least 1 character. Fail here, not with INTERNAL from the bridge.
+  if (args.id === "") {
+    return errorResult(
+      "INVALID_ARGUMENT",
+      "id is empty",
+      "Call shortcuts_list to see the saved shortcut ids.",
+    );
+  }
   // An unknown id fails in the extension with INVALID_ARGUMENT (D-120).
   const raw = await ctx.env.bridge?.request(
     "shortcuts.get",
@@ -78,10 +92,17 @@ export const shortcutsExecute: ToolHandler<"shortcuts_execute"> = async (args, c
         ? await dispatch(step.tool, parsed.args, { ...ctx, depth: ctx.depth + 1 })
         : parsed;
     if (result.isError) {
-      const match = ERROR_TEXT.exec(firstText(result));
-      const code = match?.[1] ?? "INTERNAL";
-      lines.push(`${n} ${step.tool} error ${code} ${oneLine(match?.[2] ?? firstText(result))}`);
-      if (match?.[3] !== undefined) lines.push(`Hint: ${match[3]}`);
+      const text = firstText(result);
+      const match = ERROR_TEXT.exec(text);
+      if (match?.[1] !== undefined && (ERROR_CODES as readonly string[]).includes(match[1])) {
+        lines.push(`${n} ${step.tool} error ${match[1]} ${oneLine(match[2] ?? "")}`);
+        if (match[3] !== undefined) lines.push(`Hint: ${match[3]}`);
+      } else {
+        // No known code: the exception text of `javascript_tool` (D-128).
+        const first = (text.split("\n")[0] ?? "").slice(0, NO_CODE_MAX_CHARS);
+        lines.push(`${n} ${step.tool} error ${first}`);
+        lines.push(`Hint: ${NO_CODE_HINT}`);
+      }
       return { isError: true, content: [{ type: "text", text: lines.join("\n") }] };
     }
     const interruption = interruptionOf(result);

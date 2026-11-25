@@ -7,7 +7,7 @@ import type { ToolHandler } from "./context.js";
 import { textResult, truncationMarker } from "./format.js";
 
 /** The text cap of TSD-02 section 1 (D-122). */
-export const SHORTCUTS_LIST_MAX_CHARS = 80000;
+const SHORTCUTS_LIST_MAX_CHARS = 80000;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 

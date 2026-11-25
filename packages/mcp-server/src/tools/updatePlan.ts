@@ -8,14 +8,6 @@ import {
 import type { ToolHandler } from "./context.js";
 import { textResult } from "./format.js";
 
-/** The current plan (TSD-03 section 7). Each `update_plan` replaces it. */
-let currentPlan: Plan | undefined;
-
-/** The plan that the last `update_plan` stored, or undefined. */
-export function storedPlan(): Plan | undefined {
-  return currentPlan;
-}
-
 export const APPROVE_TEXT = "Ask the user to approve blocked domains in the extension popup.";
 export const NOT_SENT_TEXT =
   "The extension is not connected to this server, so the popup does not show this plan and the domain check did not run.";
@@ -75,7 +67,6 @@ export const updatePlan: ToolHandler<"update_plan"> = async (args, ctx) => {
     steps: args.steps,
     domains: args.domains ?? [],
   };
-  currentPlan = plan;
   const lines = checklist(plan);
   const bridge = ctx.env.bridge;
   // `needsBridge: optional` (TSD-03 section 3.2): no takeover. `ready` means this server owns

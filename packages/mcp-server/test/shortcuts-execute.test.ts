@@ -153,6 +153,59 @@ describe("shortcuts_execute (TSD-03 section 6)", () => {
     );
   });
 
+  it("D-120: an empty id gives INVALID_ARGUMENT before the bridge call", async () => {
+    const { ctx, calls } = setup(login, loginReplies);
+    const result = await dispatch("shortcuts_execute", { id: "" }, ctx);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe(
+      "INVALID_ARGUMENT: id is empty\nHint: Call shortcuts_list to see the saved shortcut ids.",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  describe("D-128: an error without a known code", () => {
+    const jsShortcut = (): Shortcut => ({
+      id: "js",
+      name: "Js",
+      steps: [
+        { tool: "navigate", args: { tabId: 1, url: "https://a.test/" } },
+        { tool: "javascript_tool", args: { tabId: 1, code: "x" } },
+      ],
+    });
+    const run = async (exception: string) => {
+      const { ctx } = setup(jsShortcut(), {
+        "tabs.navigate": navigated,
+        "js.evaluate": () => ({ exception }),
+      });
+      return dispatch("shortcuts_execute", { id: "js" }, ctx);
+    };
+    const HINT =
+      "Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.";
+
+    it("shows the first line and the exception hint", async () => {
+      const result = await run("Error: boom\n    at <anonymous>:1:1");
+      expect(result.isError).toBe(true);
+      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error Error: boom\n${HINT}`);
+    });
+
+    it("cuts the first line to 200 characters", async () => {
+      const result = await run("E".repeat(500));
+      expect(text(result)).toBe(
+        `1 navigate ok\n2 javascript_tool error ${"E".repeat(200)}\n${HINT}`,
+      );
+    });
+
+    it("does not take a page text that starts with an error code as a code", async () => {
+      const result = await run("NOT_FOUND: x\n    at <anonymous>:1:1");
+      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error NOT_FOUND: x\n${HINT}`);
+    });
+
+    it("a text with an unknown upper-case prefix is not a code", async () => {
+      const result = await run("FOO_BAR: y");
+      expect(text(result)).toBe(`1 navigate ok\n2 javascript_tool error FOO_BAR: y\n${HINT}`);
+    });
+  });
+
   it("rejects depth > 1: a shortcut cannot run a shortcut", async () => {
     const { ctx, calls } = setup(login, loginReplies, 1);
     const result = await dispatch("shortcuts_execute", { id: "login" }, ctx);

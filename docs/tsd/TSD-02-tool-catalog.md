@@ -363,7 +363,7 @@ Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for e
 - The `name` field is a JSON string. Line breaks in a parameter name and in a parameter description become one space, so each shortcut has exactly one line.
 - A parameter shows `required`, `default <JSON value>`, and its description, in this order, in parentheses with `; ` between them. A parameter with none of these shows only its name. A parameter description of only whitespace is not shown.
 - An empty list prints `No shortcuts saved. Call shortcuts_save to create one.`
-- The tool has no `limit` parameter. The output is at most 80000 characters. If more shortcuts exist, the server cuts after the last whole line that fits. It then adds `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (D-122).
+- The tool has no `limit` parameter. The text before the truncation marker is at most 80000 characters. If more shortcuts exist, the server cuts after the last whole line that fits. It then adds the marker `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (D-122).
 
 ### 3.16 `shortcuts_execute`
 
@@ -380,6 +380,7 @@ Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for e
 - Steps run in order. The first failed step stops the run.
 - A step cannot use a result of an earlier step (for example the `tabId` from `tabs_create_mcp`). Pass values in as parameters instead.
 - An `id` that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
+- An empty `id` fails in the server with `INVALID_ARGUMENT` and the message `id is empty`, before any bridge call. The hint is the same (D-120).
 - The server checks the stored shortcut again with the `shortcuts_save` rules before step 1, because the options page also writes the storage. A failure gives `INVALID_ARGUMENT: stored shortcut <id> is not valid: <errors>`, with the hint to save a corrected shortcut with `shortcuts_save`.
 - A step that calls `shortcuts_execute`, `shortcuts_save`, or `update_plan` fails that check, so no step runs.
 - A substituted value that does not match the tool schema fails that step with `INVALID_ARGUMENT`, for example a string parameter in a number field.
@@ -389,7 +390,8 @@ Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for e
   |---|---|
   | Success | `<n> <tool> ok` |
   | File chooser (D-123) | `<n> <tool> ok: <note>`. The next step runs. |
-  | Error | `<n> <tool> error <CODE> <message>`, then a line `Hint: <hint>`. Line breaks in the message become one space. The run stops. |
+  | Error | `<n> <tool> error <CODE> <message>`, then a line `Hint: <hint>`. Line breaks in the message become one space. The run stops. The text must start with `<CODE>: ` and `<CODE>` must be in `ERROR_CODES`. |
+  | Error without a known code (D-128) | `<n> <tool> error <first line of the text>`, cut to 200 characters, then the line `Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.`. The run stops. Today only the exception of `javascript_tool` gives this result. |
   | Dialog (D-123) | `<n> <tool> dialog <type> "<message>"`, then a line ``Hint: Use `computer` `handle_dialog`.``. The message is a JSON string. The run stops. |
 
   ```

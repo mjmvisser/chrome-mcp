@@ -142,6 +142,19 @@ describe("validateShortcut: D-117 rules", () => {
 });
 
 describe("validateShortcut: steps", () => {
+  it("labels a shape error under a step with the 1-based step number", () => {
+    const list = errors(
+      shortcut({
+        steps: [
+          { tool: "navigate", args: { tabId: 1, url: "https://example.com" } },
+          { tool: "no_such_tool" as "navigate", args: {} },
+        ],
+      }),
+    );
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatch(/^step 2: tool: /);
+  });
+
   it("rejects forbidden tools and names the step", () => {
     const list = errors(
       shortcut({

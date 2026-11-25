@@ -149,7 +149,7 @@ The handler is `tools/shortcutsExecute.ts`.
 
 ## 7. Plan state
 
-- `update_plan` stores the plan in memory. It sends `plan.set` when section 3.2 allows it.
+- The server keeps no plan (D-129). The extension stores the plan in `chrome.storage.session` key `plan`. `update_plan` sends `plan.set` when section 3.2 allows it.
 - The server sends `plan.set` only if `bridge.ready` is true. `ready` is true only while this server owns the port and the extension has completed `hello`.
 - The server does not send a stored plan again after a later takeover or `hello`. The agent calls `update_plan` again.
 - The server finds the rejected domains with `validatePattern` from `shared/allowlist.ts`. The `plan.set` result gives the blocked domains. The other domains are allowed (TSD-02 section 3.18).

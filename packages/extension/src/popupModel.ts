@@ -187,7 +187,7 @@ export function createPermissionWriter(io: {
   };
 }
 
-export const STEP_STATUS_TEXT: Record<PlanStepStatus, string> = {
+const STEP_STATUS_TEXT: Record<PlanStepStatus, string> = {
   pending: "To do",
   in_progress: "In progress",
   done: "Done",

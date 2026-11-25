@@ -226,16 +226,21 @@ function stepProblems(tool: ToolName, parsed: ReturnType<z.ZodObject["safeParse"
 
 /**
  * Save-time validation of a whole shortcut (TSD-02 sections 3.16 and 3.17, D-117).
- * Each error names the step (1-based) and the problem, so the caller can build `INVALID_ARGUMENT: ...`.
+ * Each error names the step (1-based, also for a shape error under `steps`) and the problem, so the caller can build `INVALID_ARGUMENT: ...`.
  */
 export function validateShortcut(input: unknown): ShortcutCheck {
   const shape = ShortcutSchema.safeParse(input);
   if (!shape.success) {
     return {
       ok: false,
-      errors: shape.error.issues.map((i) =>
-        i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message,
-      ),
+      errors: shape.error.issues.map((i) => {
+        // A path under `steps.<i>` shows the 1-based step label, as the argument errors do.
+        const [head, index, ...rest] = i.path;
+        if (head === "steps" && typeof index === "number") {
+          return [`step ${index + 1}`, ...rest.map(String), i.message].join(": ");
+        }
+        return i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message;
+      }),
     };
   }
   const shortcut = shape.data;
