@@ -158,6 +158,44 @@ test("IN-9: type with a newline into a textarea gives two lines", async ({ harne
   await expect(pageOf(harness, "input.html").locator("#notes")).toHaveValue("first\nsecond");
 });
 
+test("IN-22: with the focus in a cross-origin iframe, type inserts into the frame and warns", async ({
+  harness,
+}) => {
+  const tabId = await openMcpTab(harness, "focus-frame.html");
+  const page = pageOf(harness, "focus-frame.html");
+  const frameUrl = harness.fixtureUrl("input.html", "frame.test");
+  await expect.poll(() => page.frames().some((f) => f.url() === frameUrl)).toBe(true);
+  const frame = page.frames().find((f) => f.url() === frameUrl);
+  if (!frame) throw new Error("no frame");
+  const email = await refFor(harness, tabId, /textbox "Email"/);
+  await call(harness, { tabId, action: "left_click", ref: email });
+
+  // A trusted click moves the focus into a field of the frame.
+  const field = frame.locator("#first");
+  await field.scrollIntoViewIfNeeded();
+  const box = await field.boundingBox();
+  if (!box) throw new Error("no box for #first");
+  const scale = await scaleOf(harness, tabId);
+  const coordinate = [box.x + box.width / 2, box.y + box.height / 2].map((v) =>
+    Math.round(v / scale),
+  );
+  await call(harness, { tabId, action: "left_click", coordinate });
+
+  // Input.insertText goes to the focused frame. The field of the top document stays empty.
+  expect(await call(harness, { tabId, action: "type", text: "a@b.test" })).toMatch(
+    /^type: inserted 8 characters\nwarning: focus is on iframe "Other origin" \[ref_\d+\], not on an editable element$/,
+  );
+  await expect(field).toHaveValue("a@b.test");
+  await expect(page.locator("#email")).toHaveValue("");
+
+  // With the focus on the field of the top document, type gives no warning.
+  await call(harness, { tabId, action: "left_click", ref: email });
+  expect(await call(harness, { tabId, action: "type", text: "x" })).toBe(
+    "type: inserted 1 characters",
+  );
+  await expect(page.locator("#email")).toHaveValue("x");
+});
+
 test("IN-15: Enter submits a form, Tab moves focus, Escape closes a modal", async ({ harness }) => {
   const tabId = await openMcpTab(harness, "input.html");
   const page = pageOf(harness, "input.html");

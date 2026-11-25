@@ -2,6 +2,7 @@ import { readPage, type ReadPageParams } from "./readPage.js";
 import { pageText } from "./text.js";
 import { formInput } from "./formInput.js";
 import { find, type FindParams } from "./find.js";
+import { focusDescribe } from "./focus.js";
 import { hitTest, resolveRef, scrollToRef, viewport } from "./geom.js";
 import { markTarget, unmarkTarget, upload } from "./upload.js";
 
@@ -20,4 +21,5 @@ export const ops: Record<string, Op> = {
   "geom.resolveRef": (params) => resolveRef(params as { ref: string }),
   "geom.hitTest": (params) => hitTest(params as { x: number; y: number; ref?: string }),
   "geom.scrollToRef": (params) => scrollToRef(params as { ref: string }),
+  "focus.describe": focusDescribe,
 };

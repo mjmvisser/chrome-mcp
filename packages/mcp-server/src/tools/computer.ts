@@ -137,8 +137,9 @@ export const computer: ToolHandler<"computer"> = async (args, ctx) => {
     }
     case "type": {
       const raw = await request(ctx, "input.type", { tabId: args.tabId, text: args.text });
-      const { length } = InputTypeResultSchema.parse(raw);
-      return textResult(`type: inserted ${length} characters`);
+      const { length, warning } = InputTypeResultSchema.parse(raw);
+      const text = `type: inserted ${length} characters`;
+      return textResult(warning === undefined ? text : `${text}\nwarning: ${warning}`);
     }
     case "key": {
       const keys = args.text ?? "";

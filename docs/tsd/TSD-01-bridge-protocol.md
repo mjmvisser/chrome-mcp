@@ -132,7 +132,7 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `js.evaluate` | yes | `tabId`, `code`, `timeoutMs` | `type` and `value`, or `exception` | `timeoutMs` + 2 s |
 | `input.mouse` | yes | `tabId`, `action`, `coordinate` or `ref`, `modifiers` | `x`, `y`, `target?`, `warning?` | 10 s |
 | `input.drag` | yes | `tabId`, `from`, `to`, `modifiers` | `mode` (`mouse` or `dnd`) | 10 s |
-| `input.type` | yes | `tabId`, `text` | `length` | 15 s |
+| `input.type` | yes | `tabId`, `text` | `length`, `warning?` | 15 s |
 | `input.key` | yes | `tabId`, `keys`, `repeat` | `pressed[]` | 10 s |
 | `input.scroll` | yes | `tabId`, `coordinate?`, `direction`, `amount` | `x`, `y`, `scrollX`, `scrollY` | 5 s |
 | `input.scrollTo` | yes | `tabId`, `ref` | `rect` | 5 s |

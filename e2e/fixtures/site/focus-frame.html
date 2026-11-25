@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Focus Frame</title>
+  </head>
+  <body>
+    <p><input id="email" type="email" aria-label="Email" /></p>
+    <iframe id="frame" title="Other origin" width="600" height="400"></iframe>
+    <script>
+      document.getElementById("frame").src = "http://frame.test:" + location.port + "/input.html";
+    </script>
+  </body>
+</html>

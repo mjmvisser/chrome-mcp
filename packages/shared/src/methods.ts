@@ -310,7 +310,11 @@ export type InputDragResult = z.infer<typeof InputDragResultSchema>;
 export const InputTypeParamsSchema = z.object({ tabId: z.number().int(), text: z.string().min(1) });
 export type InputTypeParams = z.infer<typeof InputTypeParamsSchema>;
 
-export const InputTypeResultSchema = z.object({ length: z.number().int() });
+/** `warning` is set when no editable element has the focus (D-130). */
+export const InputTypeResultSchema = z.object({
+  length: z.number().int(),
+  warning: z.string().optional(),
+});
 export type InputTypeResult = z.infer<typeof InputTypeResultSchema>;
 
 /** `input.key` (TSD-06 section 3.2). `keys` is the `computer` `key` text. */

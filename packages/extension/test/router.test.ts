@@ -20,6 +20,7 @@ vi.mock("../src/debugger.js", () => ({
   attachIfPossible: vi.fn(() => Promise.resolve(true)),
   on: vi.fn(),
   onDetached: vi.fn(),
+  reportDetached: vi.fn(),
   send: vi.fn(() => Promise.resolve({})),
 }));
 

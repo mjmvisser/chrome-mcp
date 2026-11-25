@@ -24,6 +24,7 @@ import {
   type KeyDefinition,
   type MouseModifier,
 } from "@local-chrome-mcp/shared";
+import type { FocusInfo } from "./content/focus.js";
 import type { HitTest, Rect, ResolvedRef, Viewport } from "./content/geom.js";
 import { sendToContent, sendToCurrentContent } from "./contentBridge.js";
 import { on, send, sendIfAttached } from "./debugger.js";
@@ -274,18 +275,39 @@ export async function inputKey(params: InputKeyParams): Promise<InputKeyResult> 
   return { pressed: params.keys.split(" ").filter((c) => c !== "") };
 }
 
-/** `input.type` (TSD-06 section 3.4): `Input.insertText` per line, `Enter` between lines. */
+/**
+ * The warning of `type` when no editable element of the page has the focus (D-130), else
+ * undefined. A content script that cannot answer gives no warning.
+ */
+async function focusWarning(tabId: number): Promise<string | undefined> {
+  let focus: FocusInfo;
+  try {
+    focus = (await sendToContent(tabId, "focus.describe")) as FocusInfo;
+  } catch {
+    return undefined;
+  }
+  if (focus.editable) return undefined;
+  return `focus is on ${focus.description} [${focus.ref}], not on an editable element`;
+}
+
+/**
+ * `input.type` (TSD-06 section 3.4): `Input.insertText` per line, `Enter` between lines. CDP
+ * inserts the text into the focused frame, so a check of the focus comes first (D-130).
+ */
 export async function inputType(params: InputTypeParams): Promise<InputTypeResult> {
   const parsed = parseKeys("Enter");
   if (!parsed.ok) throw new Error(parsed.message);
   const [enter] = parsed.combos as [KeyCombo];
+  const warning = await focusWarning(params.tabId);
   const mac = await isMac();
   const lines = params.text.split("\n");
   for (const [i, line] of lines.entries()) {
     if (i > 0) await pressCombo(params.tabId, enter, mac);
     if (line !== "") await send(params.tabId, "Input.insertText", { text: line });
   }
-  return { length: params.text.length };
+  return warning === undefined
+    ? { length: params.text.length }
+    : { length: params.text.length, warning };
 }
 
 const WHEEL: Record<InputScrollParams["direction"], [number, number]> = {

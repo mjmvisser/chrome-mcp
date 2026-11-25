@@ -5,8 +5,8 @@ import {
   type ErrorCode,
 } from "@local-chrome-mcp/shared";
 import type { ZodType } from "zod";
-import { attach, attachIfPossible } from "./debugger.js";
-import { assertNoDialog, watchInterruptions } from "./dialogs.js";
+import { attach, attachIfPossible, reportDetached } from "./debugger.js";
+import { assertNoDialog, watchInterruptions, type InterruptionWatch } from "./dialogs.js";
 import { gateTab } from "./permissions.js";
 
 /** An error with an explicit JSON-RPC number. `connection.ts` maps it to a Failure. */
@@ -170,6 +170,24 @@ function enqueue(tabId: number, task: () => Promise<unknown>): Promise<unknown> 
   return result;
 }
 
+/**
+ * Run the call. If it fails while the agent still waits for its result, report the error to
+ * the debugger manager, so a `DEBUGGER_DETACHED` result uses up the `declined` mark (B-108). The
+ * agent no longer waits after a dialog or file chooser resolved the call (D-083), or after the
+ * deadline, when the server has already given up (D-051).
+ */
+function runAndReport(
+  call: () => Promise<unknown>,
+  deadline: number | undefined,
+  watch?: InterruptionWatch,
+): Promise<unknown> {
+  return call().catch((err: unknown) => {
+    const waited = !watch?.fired && (deadline === undefined || Date.now() < deadline);
+    if (waited) reportDetached(err);
+    throw err;
+  });
+}
+
 function formatIssue(issue: { path: PropertyKey[]; message: string }): string {
   const path = issue.path.map(String).join(".");
   return path ? `${path}: ${issue.message}` : issue.message;
@@ -212,13 +230,17 @@ export function route(method: string, params: unknown): Promise<unknown> {
         );
       }
       return Promise.race([
-        run(method, def, parsed.data, deadline, arrivedAt, waitedMs),
+        runAndReport(
+          () => run(method, def, parsed.data, deadline, arrivedAt, waitedMs),
+          deadline,
+          watch,
+        ),
         watch.promise,
       ]);
     });
     return Promise.race([queued, watch.promise]).finally(watch.cancel);
   }
-  return run(method, def, parsed.data, deadline, arrivedAt);
+  return runAndReport(() => run(method, def, parsed.data, deadline, arrivedAt), deadline);
 }
 
 /** Forget all methods and queues. Tests call it between cases. */

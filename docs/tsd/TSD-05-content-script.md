@@ -23,6 +23,7 @@ Parent: [SDD](../SDD.md) · File: `packages/extension/src/content/` · Tools: `r
 | `geom.resolveRef` | click/hover by ref | Scroll into view if needed, then `{ rect, center, description, documentId }` in CSS px. `documentId` is a random string that the content script instance creates when it starts. Each instance has a different `documentId`. `ELEMENT_NOT_VISIBLE` if the element has no visible box or its center is outside the viewport after the scroll |
 | `geom.hitTest` | after click | `{ description, ref, documentId, matchesTarget }` for the deepest element at `(x, y)`: call `document.elementFromPoint`, then repeat `shadowRoot.elementFromPoint` while the hit element has an open shadow root. `matchesTarget` is true if the hit element is the optional target `ref` or below it in the composed tree (through shadow roots) |
 | `geom.scrollToRef` | `scroll_to` | `{ rect }`. `ELEMENT_NOT_VISIBLE` if the element has no visible box |
+| `focus.describe` | `type` | `{ editable: true }`, or `{ editable: false, description, ref }` for the focused element. It follows open shadow roots from `document.activeElement`. TSD-06 section 3.4 gives the rule for editable elements (D-130) |
 
 The service worker converts between CSS px and screenshot px (TSD-06 section 1). The content script works in CSS px only.
 

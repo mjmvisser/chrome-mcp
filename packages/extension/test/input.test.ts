@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.mocked(sendIfAttached).mockResolvedValue(undefined);
   vi.mocked(on).mockReset();
   vi.mocked(on).mockReturnValue(() => undefined);
-  contentReplies = { "geom.viewport": VIEWPORT };
+  contentReplies = { "geom.viewport": VIEWPORT, "focus.describe": { editable: true } };
   const reply = (_tabId: number, op: string): Promise<unknown> => {
     const value = contentReplies[op];
     return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
@@ -157,6 +157,33 @@ describe("input.type (TSD-06 section 3.4)", () => {
       "keyUp Enter",
       "insert two",
     ]);
+  });
+
+  it("D-130: checks the focus before the insert and gives no warning for an editable element", async () => {
+    await inputType({ tabId: 1, text: "a" });
+    const focusOrder = vi.mocked(sendToContent).mock.invocationCallOrder[0] ?? 0;
+    expect(vi.mocked(sendToContent).mock.calls[0]).toEqual([1, "focus.describe"]);
+    expect(focusOrder).toBeLessThan(vi.mocked(send).mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("D-130: inserts the text and warns when no editable element has the focus", async () => {
+    contentReplies["focus.describe"] = {
+      editable: false,
+      description: 'iframe "Menu"',
+      ref: "ref_4",
+    };
+    const result = await inputType({ tabId: 1, text: "a@b.test" });
+    expect(result).toEqual({
+      length: 8,
+      warning: 'focus is on iframe "Menu" [ref_4], not on an editable element',
+    });
+    expect(calls()).toEqual([["Input.insertText", { text: "a@b.test" }]]);
+  });
+
+  it("D-130: inserts the text without a warning when the content script cannot answer", async () => {
+    contentReplies["focus.describe"] = new Error("Cannot access contents of the page.");
+    expect(await inputType({ tabId: 1, text: "hi" })).toEqual({ length: 2 });
+    expect(calls()).toEqual([["Input.insertText", { text: "hi" }]]);
   });
 });
 

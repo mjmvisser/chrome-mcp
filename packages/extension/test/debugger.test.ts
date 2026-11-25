@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   attach,
   attachIfPossible,
@@ -18,9 +19,17 @@ import {
   send,
   sendIfAttached,
 } from "../src/debugger.js";
+import { JsEvaluateParamsSchema } from "@local-chrome-mcp/shared";
+import { handleDialogOpening, initDialogs, resetDialogsForTests } from "../src/dialogs.js";
 import { inputDrag } from "../src/input.js";
 import { jsEvaluate } from "../src/js.js";
 import type { GateError } from "../src/permissions.js";
+import { registerMethod, resetRouterForTests, route } from "../src/router.js";
+
+vi.mock("../src/permissions.js", async (importOriginal) => ({
+  GateError: (await importOriginal<typeof import("../src/permissions.js")>()).GateError,
+  gateTab: vi.fn(() => Promise.resolve({})),
+}));
 
 vi.mock("../src/contentBridge.js", () => ({
   sendToContent: vi.fn(() =>
@@ -148,6 +157,33 @@ function rejectBeforeDetach(tabId: number, method: string): void {
 
 const DETACHED = () => Promise.reject(new Error("Detached while handling command."));
 
+/**
+ * Make `method` on `tabId` wait. The returned function ends the session as the infobar Cancel
+ * button does and rejects the command. With `detachFirst`, `onDetach` comes before the rejection.
+ */
+function holdCommand(tabId: number, method: string): (detachFirst: boolean) => void {
+  let reject: (err: Error) => void = () => undefined;
+  const original = chromeMock.debugger.sendCommand.getMockImplementation()!;
+  chromeMock.debugger.sendCommand.mockImplementation((target, m, params) => {
+    if (m !== method) return original(target, m, params);
+    commands.push({ tabId, method: m, params });
+    return new Promise((_, r) => {
+      reject = r;
+    });
+  });
+  return (detachFirst) => {
+    chromeAttached.delete(tabId);
+    if (detachFirst) handleDebuggerDetach({ tabId }, "canceled_by_user");
+    reject(new Error("Detached while handling command."));
+    if (!detachFirst) handleDebuggerDetach({ tabId }, "canceled_by_user");
+  };
+}
+
+/** A gated bridge call through the router whose handler sends one CDP command. */
+function routed(tabId: number, method: string, params?: Record<string, unknown>): Promise<unknown> {
+  return route("test.send", { tabId, method, params });
+}
+
 const ENABLES = [
   "Runtime.enable",
   "Log.enable",
@@ -166,6 +202,17 @@ beforeEach(() => {
   tabHeight = () => (chromeAttached.size > 0 ? 745 : 800);
   chromeMock = makeChrome();
   vi.stubGlobal("chrome", chromeMock);
+  resetDialogsForTests();
+  resetRouterForTests();
+  registerMethod("test.send", {
+    gated: true,
+    params: z.object({
+      tabId: z.number(),
+      method: z.string(),
+      params: z.record(z.string(), z.unknown()).optional(),
+    }),
+    handler: (p) => send(p.tabId, p.method, p.params),
+  });
 });
 
 afterEach(() => {
@@ -401,7 +448,7 @@ describe("EX-29 (D-100): the session ends while a command runs", () => {
   it("onDetach before the rejection gives DEBUGGER_DETACHED with the hint, and the next call attaches again", async () => {
     await attach(5);
     cancelDuring(5, "Input.insertText", DETACHED);
-    const failure = await failureOf(send(5, "Input.insertText", { text: "hi" }));
+    const failure = await failureOf(routed(5, "Input.insertText", { text: "hi" }));
     expect(failure.code).toBe("DEBUGGER_DETACHED");
     expect(failure.hint).toBe(
       "The action may have run. Examine the page (for example with `computer` `screenshot` or `read_page`) before you repeat the action.",
@@ -416,7 +463,7 @@ describe("EX-29 (D-100): the session ends while a command runs", () => {
   it("the rejection before onDetach gives the same result, and the next call attaches again", async () => {
     await attach(5);
     rejectBeforeDetach(5, "Input.insertText");
-    const err = await send(5, "Input.insertText", { text: "hi" }).catch((e: unknown) => e);
+    const err = await routed(5, "Input.insertText", { text: "hi" }).catch((e: unknown) => e);
     expect(err).toMatchObject({ errorCode: "DEBUGGER_DETACHED" });
     expect((err as Error).message).toBe(
       "The debugger session on tab 5 ended while Input.insertText ran: Detached while handling command.",
@@ -430,7 +477,7 @@ describe("EX-29 (D-100): the session ends while a command runs", () => {
   it("a later cancel after an attach again gives DEBUGGER_DETACHED once more", async () => {
     await attach(5);
     rejectBeforeDetach(5, "Input.insertText");
-    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    expect((await failureOf(routed(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
     handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
     await attach(5);
     handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
@@ -440,10 +487,10 @@ describe("EX-29 (D-100): the session ends while a command runs", () => {
   it("target_closed gives DEBUGGER_DETACHED in both orders and leaves no mark", async () => {
     await attach(5);
     cancelDuring(5, "Input.insertText", DETACHED, undefined, "target_closed");
-    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    expect((await failureOf(routed(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
     await attach(5);
     rejectBeforeDetach(5, "Input.insertText");
-    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    expect((await failureOf(routed(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
     handleDebuggerDetach({ tabId: 5 }, "target_closed");
     await attach(5);
     expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(3);
@@ -460,12 +507,78 @@ describe("EX-29 (D-100): the session ends while a command runs", () => {
       chromeAttached.delete(5);
       return DETACHED();
     });
-    expect((await failureOf(send(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
+    expect((await failureOf(routed(5, "Input.insertText"))).code).toBe("DEBUGGER_DETACHED");
     expect(commands.filter((c) => c.method === "Input.insertText")).toHaveLength(2);
     expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
     handleDebuggerDetach({ tabId: 5 }, "canceled_by_user");
     await attach(5);
     expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("B-108: a late DEBUGGER_DETACHED that the agent does not get keeps the mark", () => {
+  const sent = (method: string): boolean => commands.some((c) => c.method === method);
+
+  /** The next two calls: DEBUGGER_DETACHED once, then an attach again that works. */
+  async function expectOneDetachedResult(): Promise<void> {
+    await tick();
+    expect((await failureOf(routed(5, "Input.dispatchKeyEvent"))).code).toBe("DEBUGGER_DETACHED");
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(1);
+    await expect(routed(5, "Input.dispatchKeyEvent")).resolves.toEqual({
+      method: "Input.dispatchKeyEvent",
+    });
+    expect(chromeMock.debugger.attach).toHaveBeenCalledTimes(2);
+  }
+
+  it.each([true, false])(
+    "a javascript_tool call that returned TIMEOUT (onDetach first: %s)",
+    async (detachFirst) => {
+      registerMethod("js.evaluate", {
+        gated: true,
+        params: JsEvaluateParamsSchema,
+        handler: jsEvaluate,
+      });
+      await attach(5);
+      const end = holdCommand(5, "Runtime.evaluate");
+      const call = route("js.evaluate", { tabId: 5, code: "1", timeoutMs: 100 });
+      expect((await failureOf(call)).code).toBe("TIMEOUT");
+      end(detachFirst);
+      await expectOneDetachedResult();
+    },
+  );
+
+  it.each([true, false])(
+    "a call abandoned for a dialog (onDetach first: %s)",
+    async (detachFirst) => {
+      initDialogs();
+      await attach(5);
+      const end = holdCommand(5, "Input.insertText");
+      const call = routed(5, "Input.insertText", { text: "hi" });
+      await vi.waitFor(() => expect(sent("Input.insertText")).toBe(true));
+      await handleDialogOpening(5, { type: "alert", message: "Hi" });
+      await expect(call).resolves.toEqual({ dialog: { type: "alert", message: "Hi" } });
+      end(detachFirst);
+      await expectOneDetachedResult();
+    },
+  );
+
+  it("a call whose rejection comes after its deadline", async () => {
+    registerMethod("input.key", {
+      gated: true,
+      params: z.object({ tabId: z.number() }),
+      handler: (p) => send(p.tabId, "Input.insertText", { text: "hi" }),
+    });
+    await attach(5);
+    const end = holdCommand(5, "Input.insertText");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const call = route("input.key", { tabId: 5 });
+    await vi.waitFor(() => expect(sent("Input.insertText")).toBe(true));
+    // The server gave up on the call after 10 s (D-051).
+    vi.setSystemTime(Date.now() + 10_001);
+    end(false);
+    expect((await failureOf(call)).code).toBe("DEBUGGER_DETACHED");
+    vi.useRealTimers();
+    await expectOneDetachedResult();
   });
 });
 

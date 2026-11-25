@@ -107,6 +107,15 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 
 - `Input.insertText` for each line. Between lines, press `Enter` through 3.2.
 - `insertText` fires `beforeinput` and `input`, but not per-character `keydown`. Per-key typing is backlog B-905.
+- `Input.insertText` inserts the text into the focused element of the focused frame. If an iframe has the focus, the text goes into that frame, and the field of the top document gets no text. Verified in Chromium by IN-22 with a cross-origin iframe. A `chrome-extension://` frame of another extension (for example the 1Password inline menu, D-094) is not verified: the test browser cannot load that extension.
+- Focus check (D-130): before the first `Input.insertText`, the service worker sends the content script op `focus.describe` (TSD-05 section 2) with `sendToContent`. The op follows open shadow roots from `document.activeElement`.
+- These focused elements are editable:
+  - A `textarea` that is not disabled or read-only.
+  - An `input` of type `text`, `search`, `email`, `url`, `tel`, `password`, or `number` that is not disabled or read-only.
+  - An element whose nearest `contenteditable` attribute (on the element or an ancestor) has the value `""`, `true`, or `plaintext-only` (TSD-05 section 4.2).
+  - Any element when `document.designMode` is `on`.
+- If the focused element is not editable (an iframe, the body, a button, or another element), `type` still inserts the text and returns success. The result adds `warning: focus is on <description> [<ref>], not on an editable element`. `<description>` and `<ref>` have the format of the `covered by` warning in section 2.
+- If the content script cannot answer, `type` inserts the text without the check and without a warning.
 
 ## 4. Scroll and drag
 
@@ -233,6 +242,7 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-7 | Chromium launched with `--force-device-scale-factor=2` and `viewport: null`, and the IN-6 flags: screenshot size equals the viewport CSS size (scale 1 at 1280 × 800). `zoom` on a 100 × 50 region returns 200 × 100. | E2E |
 | IN-8 | `left_click_drag` on an HTML5 drag-and-drop fixture moves the item (`mode: dnd`). On a pointer-events slider, it moves the slider (`mode: mouse`). | E2E |
 | IN-9 | `type` with a newline into a `textarea` gives two lines | E2E |
+| IN-22 | A fixture page with a field and a cross-origin iframe: after a click into a field of the iframe, `type` reports success with the `focus is on iframe "<name>" [<ref>]` warning; the iframe field gets the text, and the field of the top document stays empty. After a click into the top field, `type` gives no warning. Unit: `focus.describe` for editable and non-editable focused elements, open shadow roots, and `designMode`; `type` without a warning when the content script cannot answer (D-130). | E2E and Unit |
 | IN-10 | `javascript_tool` on a page with CSP `script-src 'self'` returns `document.title` | E2E |
 | IN-11 | `javascript_tool` with `await new Promise(r => setTimeout(() => r(5), 100))` returns 5 | E2E |
 | IN-12 | `javascript_tool` returning `document.body` gives `type: HTMLBodyElement`, then `body`. A cyclic object gives `[Circular]`. | E2E |

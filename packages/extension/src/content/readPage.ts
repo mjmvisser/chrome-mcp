@@ -180,7 +180,8 @@ function kindOf(el: Element, filter: ReadPageParams["filter"], cursor: CursorChe
   return null;
 }
 
-function deepActiveElement(): Element | null {
+/** The focused element, through open shadow roots. */
+export function deepActiveElement(): Element | null {
   let active = document.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active;

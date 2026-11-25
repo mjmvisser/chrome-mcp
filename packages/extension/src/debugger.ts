@@ -37,10 +37,15 @@ const attaching = new Map<number, Promise<void>>();
 /** Tabs whose session the user ended. The next gated call gets `DEBUGGER_DETACHED` once. */
 const declined = new Set<number>();
 /**
- * Tabs where `send` gave `DEBUGGER_DETACHED` before the `onDetach` event arrived (D-100). That
- * event then does not mark the tab declined, so the agent gets the result once.
+ * Tabs where the agent got `DEBUGGER_DETACHED` from `send` before the `onDetach` event arrived
+ * (D-100). That event then does not mark the tab declined, so the agent gets the result once.
  */
 const detachReported = new Set<number>();
+/**
+ * The `DEBUGGER_DETACHED` errors of `send` that did not reach the agent yet, with their tab id.
+ * The router reports the error that the agent gets (B-108).
+ */
+const unreported = new WeakMap<Error, number>();
 const eventHandlers = new Map<string, Set<CdpEventHandler>>();
 const detachHandlers = new Set<DetachHandler>();
 const attachHandlers = new Set<AttachHandler>();
@@ -227,19 +232,33 @@ async function sendCommand<T>(
 }
 
 /**
- * `DEBUGGER_DETACHED` for a command that ran when Chrome ended the session (D-100). It uses up
- * the `declined` mark, so the next gated call attaches again. If `onDetach` has not arrived
- * yet, `detachReported` stops it from marking the tab.
+ * `DEBUGGER_DETACHED` for a command that ran when Chrome ended the session (D-100). It does not
+ * change the `declined` mark: `reportDetached` does that when the agent gets the error (B-108).
  */
 function detachedDuring(tabId: number, method: string, err: unknown): RouterError {
   drop(tabId);
-  if (!declined.delete(tabId)) detachReported.add(tabId);
-  return new RouterError(
+  const error = new RouterError(
     JSONRPC_ERRORS.APPLICATION,
     `The debugger session on tab ${tabId} ended while ${method} ran: ${messageOf(err)}`,
     "DEBUGGER_DETACHED",
     "The action may have run. Examine the page (for example with `computer` `screenshot` or `read_page`) before you repeat the action.",
   );
+  unreported.set(error, tabId);
+  return error;
+}
+
+/**
+ * The router calls it with the error of a call whose result the agent still waits for (B-108).
+ * A `DEBUGGER_DETACHED` error of `send` uses up the `declined` mark, so the next gated call
+ * attaches again. If `onDetach` has not arrived yet, `detachReported` stops it from marking the
+ * tab. Other errors change nothing.
+ */
+export function reportDetached(err: unknown): void {
+  if (!(err instanceof Error)) return;
+  const tabId = unreported.get(err);
+  if (tabId === undefined) return;
+  unreported.delete(err);
+  if (!declined.delete(tabId)) detachReported.add(tabId);
 }
 
 /**

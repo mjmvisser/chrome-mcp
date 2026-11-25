@@ -160,6 +160,13 @@ describe("computer keyboard, scroll, and drag", () => {
     expect(text(result)).toBe("type: inserted 7 characters");
   });
 
+  it("D-130: type adds the warning line when no editable element has the focus", async () => {
+    const warning = 'focus is on iframe "Menu" [ref_4], not on an editable element';
+    const { ctx } = ctxWith({ length: 2, warning });
+    const result = await dispatch("computer", { tabId: 3, action: "type", text: "hi" }, ctx);
+    expect(text(result)).toBe(`type: inserted 2 characters\nwarning: ${warning}`);
+  });
+
   it("scroll sends the direction and amount and reports the scroll position", async () => {
     const { ctx, request } = ctxWith({ x: 640, y: 400, scrollX: 0, scrollY: 300 });
     const result = await dispatch(
