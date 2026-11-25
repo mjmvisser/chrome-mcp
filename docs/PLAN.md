@@ -175,8 +175,13 @@ Tasks: B-080 to B-085.
 
 Checks:
 
-- [ ] MS-4, MS-5, SC-1, PL-1 pass.
-- [ ] The options page imports the JSON it exported, with no change.
+- [x] MS-4, MS-5, SC-1, PL-1 pass.
+- [x] The options page imports the JSON it exported, with no change. The E2E test OP-1 (`e2e/options.spec.ts`) does this check, so it is not a manual check.
+
+Manual check result (2026-11-25, Chrome 158 arm64, Mac mini with an external non-Retina display, device pixel ratio 1, default allowlist without `example.org`):
+
+- Pass: `update_plan` with `localhost` and `example.org` gave `allowed: localhost. blocked: example.org.` Before the approval, `navigate` to `https://example.org` failed with `DOMAIN_NOT_ALLOWED`. The user clicked Approve next to `example.org` in the popup Plan section, and the domain moved from the blocked list to the allowlist. The next `navigate` loaded "Example Domain" in 584 ms.
+- Findings: none.
 
 ### M9: Release readiness
 
