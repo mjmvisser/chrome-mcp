@@ -133,6 +133,7 @@ Rules:
 | D-124 | 2026-11-25 | Save-time sample search also checks the cross-field rules | Accepted |
 | D-125 | 2026-11-25 | `shortcuts_execute` output: skipped steps, hints, images, cancel | Accepted |
 | D-126 | 2026-11-25 | Options page: import merges all or nothing, export is a plain array, delete asks first | Accepted |
+| D-127 | 2026-11-25 | `update_plan` domain classes and output | Accepted |
 
 ---
 
@@ -985,3 +986,14 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - Delete shows a `confirm()` dialog that names the shortcut before it deletes it.
 - **Alternatives:** Import replaces the whole stored list; import saves the valid shortcuts and lists the others. A versioned export object (`{ "version": 1, "shortcuts": [...] }`). Delete with no confirmation.
 - **Reason:** The product owner chose it on 2026-11-25, before B-083. An import with an error changes nothing, so the user can correct the file and import it again. The export array has the same objects that `shortcuts_save` takes. A delete cannot be undone, except from an earlier export.
+
+## D-127: `update_plan` domain classes and output
+
+- **Decision:** (B-084, TSD-02 section 3.18, TSD-04 section 11)
+  - Each plan domain is `rejected` (fails validation), `allowed` (the mode is `all`, or one allowlist pattern matches every URL of the domain pattern), or `blocked`.
+  - The server finds the rejected domains itself with `validatePattern`. The `plan.set` result keeps its one field `blockedDomains` (TSD-01 section 5.2).
+  - The output is a checklist with the marks `[ ]`, `[~]`, `[x]`, and `[-]`, then the domain lines of TSD-02 section 3.18. Without a `plan.set`, the output says that the popup does not show the plan and that the domain check did not run.
+  - A failed `plan.set` fails the tool with the bridge error (TSD-03 section 3.3). The server does not send a stored plan again after a later takeover.
+  - The popup has one Approve button for each blocked domain. It classifies the domains again from the current settings, so an approved domain is no longer blocked.
+- **Alternatives:** In `all` mode, classify by the allowlist anyway; a `plan.set` result with all three classes; one Approve button for all blocked domains; on a failed `plan.set`, succeed with the not-sent text.
+- **Reason:** The product owner accepted it on 2026-11-25, after the B-084 work. D-031 calls the domains that fail with `DOMAIN_NOT_ALLOWED` blocked. In `all` mode no domain fails, so a blocked domain would make the agent ask the user for an approval that has no effect. The same `validatePattern` runs in the server and in the extension, so the two give the same rejected set, and TSD-01 does not change. One button for each domain lets the user read the scope of each pattern before Approve.

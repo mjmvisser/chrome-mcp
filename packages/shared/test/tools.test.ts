@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { TOOL_NAMES, checkToolArgs, needsBridgeFor, toolDefinitions, tools } from "../src/index.js";
+import {
+  PlanSchema,
+  TOOL_NAMES,
+  checkToolArgs,
+  needsBridgeFor,
+  toolDefinitions,
+  tools,
+} from "../src/index.js";
 
 function message(name: (typeof TOOL_NAMES)[number], args: unknown): string | undefined {
   const result = checkToolArgs(name, args);
@@ -152,4 +159,38 @@ describe("checkToolArgs", () => {
     expect(message("find", { tabId: 1, query: "x" })).toBeUndefined();
     expect(message("find", null)).toMatch(/object/);
   });
+});
+
+describe("plan limits (D-118)", () => {
+  const step = { description: "d", status: "pending" as const };
+  const valid = { steps: [step], domains: [] };
+  const cases: [string, unknown][] = [
+    ["empty title", { ...valid, title: "" }],
+    ["title of 201 characters", { ...valid, title: "t".repeat(201) }],
+    ["no steps", { ...valid, steps: [] }],
+    ["51 steps", { ...valid, steps: Array.from({ length: 51 }, () => step) }],
+    ["empty description", { ...valid, steps: [{ ...step, description: "" }] }],
+    [
+      "description of 501 characters",
+      { ...valid, steps: [{ ...step, description: "d".repeat(501) }] },
+    ],
+    ["21 domains", { ...valid, domains: Array.from({ length: 21 }, () => "a.example") }],
+    ["empty domain", { ...valid, domains: [""] }],
+    ["domain of 254 characters", { ...valid, domains: ["a".repeat(254)] }],
+  ];
+  it("update_plan and plan.set accept the limits", () => {
+    const edge = {
+      title: "t".repeat(200),
+      steps: Array.from({ length: 50 }, () => ({ ...step, description: "d".repeat(500) })),
+      domains: Array.from({ length: 20 }, () => "a".repeat(253)),
+    };
+    expect(toolDefinitions.update_plan.inputSchema.safeParse(edge).success).toBe(true);
+    expect(PlanSchema.safeParse(edge).success).toBe(true);
+  });
+  for (const [label, value] of cases) {
+    it(`update_plan and plan.set reject ${label}`, () => {
+      expect(toolDefinitions.update_plan.inputSchema.safeParse(value).success).toBe(false);
+      expect(PlanSchema.safeParse(value).success).toBe(false);
+    });
+  }
 });

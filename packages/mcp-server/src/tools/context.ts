@@ -5,8 +5,12 @@ import type { Ownership } from "../bridge/ownership.js";
 import type { Config } from "../config.js";
 import type { Logger } from "../log.js";
 
-/** What the tools need from the bridge. */
-export type BridgeLike = Pick<BridgeServer, "waitReady" | "request">;
+/**
+ * What the tools need from the bridge. `ready` (owner with a connected extension) is optional,
+ * so a test bridge can leave it out. Only `update_plan` reads it (TSD-03 section 3.2).
+ */
+export type BridgeLike = Pick<BridgeServer, "waitReady" | "request"> &
+  Partial<Pick<BridgeServer, "ready">>;
 
 /** Process-wide state that the tool layer reads. `index.ts` fills the bridge fields when it starts the bridge. */
 export interface ToolEnv {

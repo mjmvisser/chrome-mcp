@@ -16,6 +16,7 @@ import {
   PageTextParamsSchema,
   PageFormInputParamsSchema,
   PageUploadParamsSchema,
+  PlanSetParamsSchema,
   ShortcutsGetParamsSchema,
   ShortcutsListParamsSchema,
   ShortcutsSaveParamsSchema,
@@ -62,6 +63,7 @@ import {
   refreshNetRules,
 } from "./netRules.js";
 import { pageFind, pageRead } from "./pageRead.js";
+import { planSet } from "./plan.js";
 import { tabsCreateChecked } from "./permissions.js";
 import { parseOptionsMessage } from "./optionsModel.js";
 import { parsePopupMessage } from "./popupModel.js";
@@ -149,6 +151,12 @@ registerMethod("shortcuts.save", {
   gated: false,
   params: ShortcutsSaveParamsSchema,
   handler: shortcutsSave,
+});
+// `update_plan` grants nothing: the plan only reports the domains (D-032).
+registerMethod("plan.set", {
+  gated: false,
+  params: PlanSetParamsSchema,
+  handler: planSet,
 });
 registerMethod("window.resize", {
   gated: true,

@@ -1,7 +1,5 @@
-import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { ToolHandlers } from "./context.js";
 import { computer } from "./computer.js";
-import { errorResult } from "./format.js";
 import { find } from "./find.js";
 import { formInput } from "./formInput.js";
 import { gifCreator } from "./gifCreator.js";
@@ -17,14 +15,10 @@ import { shortcutsList } from "./shortcutsList.js";
 import { shortcutsSave } from "./shortcutsSave.js";
 import { tabsContextMcp } from "./tabsContext.js";
 import { tabsCreateMcp } from "./tabsCreate.js";
+import { updatePlan } from "./updatePlan.js";
 import { uploadImage } from "./uploadImage.js";
 
-const notImplemented = (): CallToolResult => errorResult("INTERNAL", "not implemented");
-
-/**
- * One entry per tool. A task that implements a tool replaces `notImplemented`
- * in its line with the handler. Nothing else changes.
- */
+/** One entry per tool. */
 export const handlers: ToolHandlers = {
   tabs_context_mcp: tabsContextMcp,
   tabs_create_mcp: tabsCreateMcp,
@@ -43,5 +37,5 @@ export const handlers: ToolHandlers = {
   shortcuts_list: shortcutsList,
   shortcuts_execute: shortcutsExecute,
   shortcuts_save: shortcutsSave,
-  update_plan: notImplemented,
+  update_plan: updatePlan,
 };

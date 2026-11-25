@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REF_PATTERN } from "./methods.js";
+import { PLAN_LIMITS, PlanStepStatusSchema, REF_PATTERN } from "./methods.js";
 
 /** Tool names in the order of TSD-02 section 2. */
 export const TOOL_NAMES = [
@@ -366,19 +366,27 @@ export const toolDefinitions = {
     description:
       "Replace the current plan. The extension popup shows it. " +
       "domains lists the domain patterns the plan needs, with the same syntax as the allowlist. " +
-      "The output lists the plan as a checklist, then which domains are allowed and which are blocked. " +
+      "Limits: title 1-200 characters; 1-50 steps, each description 1-500 characters; at most 20 domains. " +
+      "The output lists the plan as a checklist, then which domains are allowed, blocked, or rejected (invalid pattern). " +
       "Ask the user to approve blocked domains in the extension popup. " +
       "Works without the extension: then the domain check does not run, and the output says so.",
     needsBridge: "optional",
     inputSchema: z.object({
-      title: z.string().optional(),
-      steps: z.array(
-        z.object({
-          description: z.string(),
-          status: z.enum(["pending", "in_progress", "done", "skipped"]).default("pending"),
-        }),
-      ),
-      domains: z.array(z.string()).optional().describe("Patterns, same syntax as the allowlist."),
+      title: z.string().min(1).max(PLAN_LIMITS.titleChars).optional(),
+      steps: z
+        .array(
+          z.object({
+            description: z.string().min(1).max(PLAN_LIMITS.descriptionChars),
+            status: PlanStepStatusSchema.default("pending"),
+          }),
+        )
+        .min(1)
+        .max(PLAN_LIMITS.steps),
+      domains: z
+        .array(z.string().min(1).max(PLAN_LIMITS.domainChars))
+        .max(PLAN_LIMITS.domains)
+        .optional()
+        .describe("Patterns, same syntax as the allowlist."),
     }),
   },
 } as const satisfies Record<ToolName, ToolDefinition>;

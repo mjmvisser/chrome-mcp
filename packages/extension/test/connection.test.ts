@@ -394,7 +394,7 @@ describe("connection", () => {
     expect(badge.color).toBe("#cf222e");
   });
 
-  it("clears the plan on a new session label and keeps it on the same label", async () => {
+  it("EX-13 (unit): clears the plan on a new session label and keeps it on the same label", async () => {
     setSettings({});
     const ws = await connectFully("label-a");
     session.data["plan"] = { steps: ["b"] };
@@ -416,7 +416,7 @@ describe("connection", () => {
     expect(session.data["plan"]).toBeUndefined();
   });
 
-  it("keeps the plan decision across a service worker restart (EX-13)", async () => {
+  it("EX-13 (unit): keeps the plan decision across a service worker restart", async () => {
     setSettings({});
     await connectFully("label-a");
     for (const [label, kept] of [

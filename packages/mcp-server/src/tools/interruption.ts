@@ -40,6 +40,9 @@ export class Interrupted extends Error {
 /** A bridge whose requests throw `Interrupted` when the extension returns an `Interruption`. */
 export function watchBridge(bridge: BridgeLike): BridgeLike {
   return {
+    get ready() {
+      return bridge.ready;
+    },
     waitReady: (graceMs) => bridge.waitReady(graceMs),
     request: async (method, params, options) => {
       const raw = await bridge.request(method, params, options);

@@ -16,6 +16,7 @@ import {
   isPopupMessage,
   parsePopupMessage,
   parsePort,
+  planView,
   statusView,
   tokenCommand,
   tokenError,
@@ -224,5 +225,55 @@ describe("createPermissionWriter", () => {
     expect(results[0]).toMatchObject({ ok: false });
     expect(results[1]).toMatchObject({ ok: true });
     expect(store.stored.allowlist).toEqual(["localhost", "b.example.com"]);
+  });
+});
+
+describe("planView", () => {
+  const settings = { allowlistMode: "allowlist" as const, allowlist: ["localhost"] };
+  const plan = {
+    title: "Check out",
+    steps: [
+      { description: "Open", status: "done" },
+      { description: "Pay", status: "in_progress" },
+      { description: "Wait", status: "pending" },
+      { description: "Print", status: "skipped" },
+    ],
+    domains: ["localhost:3000", "shop.example", "*.example.com", "co.uk"],
+  };
+
+  it("shows the title, the steps, the blocked domains with scope, and the rejected ones", () => {
+    expect(planView(plan, settings)).toEqual({
+      title: "Check out",
+      steps: [
+        { description: "Open", status: "done", label: "Done" },
+        { description: "Pay", status: "in_progress", label: "In progress" },
+        { description: "Wait", status: "pending", label: "To do" },
+        { description: "Print", status: "skipped", label: "Skipped" },
+      ],
+      blocked: [
+        { pattern: "shop.example", scope: "shop.example and all subdomains" },
+        { pattern: "*.example.com", scope: "Subdomains of example.com only" },
+      ],
+      rejected: [
+        {
+          pattern: "co.uk",
+          reason: '"co.uk" is a public suffix. It would allow every site under it.',
+        },
+      ],
+    });
+  });
+
+  it("an approved domain is no longer blocked", () => {
+    const after = planView(plan, { ...settings, allowlist: ["localhost", "shop.example"] });
+    expect(after?.blocked.map((b) => b.pattern)).toEqual(["*.example.com"]);
+  });
+
+  it("all mode: nothing is blocked", () => {
+    expect(planView(plan, { allowlistMode: "all", allowlist: [] })?.blocked).toEqual([]);
+  });
+
+  it("no plan or an invalid stored value gives undefined", () => {
+    expect(planView(undefined, settings)).toBeUndefined();
+    expect(planView({ steps: ["b"] }, settings)).toBeUndefined();
   });
 });

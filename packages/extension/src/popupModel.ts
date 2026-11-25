@@ -1,10 +1,13 @@
 import {
   effectiveScope,
   MAX_ALLOWLIST_PATTERNS,
+  PlanSchema,
   TOKEN_REGEX,
   validatePattern,
+  type PlanStepStatus,
 } from "@local-chrome-mcp/shared";
 import type { ConnectionStateName } from "./badge.js";
+import { classifyDomains } from "./plan.js";
 import type { Settings } from "./settings.js";
 
 export const TOKEN_HELP_TEXT = "Run `npm run token` in the Dev Container and paste the result.";
@@ -182,4 +185,47 @@ export function createPermissionWriter(io: {
     chain = result.catch(() => undefined);
     return result;
   };
+}
+
+export const STEP_STATUS_TEXT: Record<PlanStepStatus, string> = {
+  pending: "To do",
+  in_progress: "In progress",
+  done: "Done",
+  skipped: "Skipped",
+};
+
+export interface PlanView {
+  title: string | undefined;
+  steps: { description: string; status: PlanStepStatus; label: string }[];
+  /** Domains that the user can approve, with the scope that Approve adds. */
+  blocked: { pattern: string; scope: string }[];
+  /** Domains that fail validation (D-032), with the reason. No Approve. */
+  rejected: { pattern: string; reason: string }[];
+}
+
+/**
+ * The Plan section of the popup (TSD-04 section 11) for the stored plan and the current settings.
+ * Undefined when no valid plan is stored.
+ */
+export function planView(
+  stored: unknown,
+  settings: Pick<Settings, "allowlistMode" | "allowlist">,
+): PlanView | undefined {
+  const parsed = PlanSchema.safeParse(stored);
+  if (!parsed.success) return undefined;
+  const plan = parsed.data;
+  const view: PlanView = {
+    title: plan.title,
+    steps: plan.steps.map((step) => ({ ...step, label: STEP_STATUS_TEXT[step.status] })),
+    blocked: [],
+    rejected: [],
+  };
+  for (const check of classifyDomains(plan.domains, settings)) {
+    if (check.status === "blocked") {
+      view.blocked.push({ pattern: check.pattern, scope: effectiveScope(check.pattern) });
+    } else if (check.status === "rejected") {
+      view.rejected.push({ pattern: check.pattern, reason: check.reason });
+    }
+  }
+  return view;
 }

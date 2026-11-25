@@ -130,8 +130,8 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [x] B-081 Tools `shortcuts_list`, `shortcuts_save`. Extension storage handlers. (S) Also D-120 to D-122.
 - [x] B-082 Shortcut runner and tool `shortcuts_execute`. (M) Also D-123 and D-125.
 - [x] B-083 Options page: list, JSON editor, import, export. (M) Also D-126. The export and import round trip is the E2E test OP-1 in `e2e/options.spec.ts`.
-- [ ] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M) Decide: length limits for `title`, `steps`, and `domains`. Decided in D-118.
-- [~] B-085 Tests MS-4, MS-5, MS-12, SC-1, PL-1, EX-13. (S) MS-4 and MS-5 are in `packages/mcp-server/test/shortcuts-execute.test.ts`. SC-1 is in `e2e/shortcuts.spec.ts`.
+- [x] B-084 Tool `update_plan`, `plan.set`, popup plan section with Approve. (M) Decide: length limits for `title`, `steps`, and `domains`. Decided in D-118. Also D-127.
+- [x] B-085 Tests MS-4, MS-5, MS-12, SC-1, PL-1, EX-13. (S) MS-4 and MS-5 are in `packages/mcp-server/test/shortcuts-execute.test.ts`. SC-1 is in `e2e/shortcuts.spec.ts`. MS-12 is in `packages/mcp-server/test/tools.test.ts`. PL-1 and EX-13 are in `e2e/plan.spec.ts`.
 
 ## M9: Release readiness
 

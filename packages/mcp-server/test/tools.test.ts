@@ -140,7 +140,7 @@ describe("MS-10 cross-field checks over MCP", () => {
   });
 });
 
-describe("stub handlers over MCP", () => {
+describe("tools over MCP without an extension", () => {
   it("MS-9: computer wait works with no token and no extension", async () => {
     await withClient({ LOCAL_CHROME_MCP_TOKEN: "bad" }, async (client) => {
       const result = await client.callTool({
@@ -149,6 +149,58 @@ describe("stub handlers over MCP", () => {
       });
       expect(result.isError).not.toBe(true);
       expect(text(result)).toBe("Waited 0.1 s");
+    });
+  });
+
+  it("MS-12: update_plan with no extension succeeds and says the domain check did not run", async () => {
+    await withClient({}, async (client) => {
+      const result = await client.callTool({
+        name: "update_plan",
+        arguments: {
+          title: "Check out",
+          steps: [{ description: "Open the cart" }],
+          domains: ["example.com"],
+        },
+      });
+      expect(result.isError).not.toBe(true);
+      expect(text(result)).toBe(
+        [
+          "Plan: Check out (1 step)",
+          "- [ ] Open the cart",
+          "The extension is not connected to this server, so the popup does not show this plan and the domain check did not run.",
+          "Domains (not checked): example.com. Call a browser tool such as tabs_context_mcp, then call update_plan again to check them.",
+        ].join("\n"),
+      );
+    });
+  });
+
+  it("update_plan limits fail schema validation (D-118)", async () => {
+    await withClient({}, async (client) => {
+      const step = { description: "x" };
+      for (const args of [
+        { steps: [] },
+        { steps: Array.from({ length: 51 }, () => step) },
+        { title: "", steps: [step] },
+        { title: "t".repeat(201), steps: [step] },
+        { steps: [{ description: "" }] },
+        { steps: [{ description: "d".repeat(501) }] },
+        { steps: [step], domains: Array.from({ length: 21 }, (_, i) => `d${i}.example.com`) },
+        { steps: [step], domains: [""] },
+        { steps: [step], domains: ["a".repeat(254)] },
+      ]) {
+        const result = await client.callTool({ name: "update_plan", arguments: args });
+        expect(result.isError, JSON.stringify(args).slice(0, 80)).toBe(true);
+        expect(text(result)).toContain("Input validation error");
+      }
+      const edge = await client.callTool({
+        name: "update_plan",
+        arguments: {
+          title: "t".repeat(200),
+          steps: Array.from({ length: 50 }, () => ({ description: "d".repeat(500) })),
+          domains: Array.from({ length: 20 }, () => "a".repeat(253)),
+        },
+      });
+      expect(edge.isError).not.toBe(true);
     });
   });
 
@@ -348,13 +400,6 @@ describe("dispatch pipeline", () => {
     expect(text(result)).toMatch(/^INTERNAL: boom\nHint: /);
     expect(logged.join("")).toContain("boom");
     expect(logged.join("")).toContain("at ");
-  });
-
-  it("a stub gives INTERNAL: not implemented", async () => {
-    const { ctx } = makeCtx({ bridge: fakeBridge(), start: "listening" });
-    const result = await dispatch("update_plan", { steps: [] }, ctx);
-    expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/^INTERNAL: not implemented\nHint: /);
   });
 });
 

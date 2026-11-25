@@ -58,7 +58,7 @@ SDK v2 names (`2.4.0`):
 
 The SDK validates input against the schema. Invalid input gives a result with `isError: true` and the text `Input validation error: ...`. The handler is not called.
 
-All 18 tools are registered from M1 (D-033). A tool without a handler yet returns `INTERNAL: not implemented`.
+All 18 tools are registered from M1 (D-033). Each tool has a handler in `tools/handlers.ts`.
 
 - `description` text lives next to the schema. It states the coordinate rules, the dialog rule, and the main errors, because the agent reads it.
 - `dispatch(name, args, ctx)` is the one entry point. MCP calls and shortcut steps both use it.
@@ -150,6 +150,9 @@ The handler is `tools/shortcutsExecute.ts`.
 ## 7. Plan state
 
 - `update_plan` stores the plan in memory. It sends `plan.set` when section 3.2 allows it.
+- The server sends `plan.set` only if `bridge.ready` is true. `ready` is true only while this server owns the port and the extension has completed `hello`.
+- The server does not send a stored plan again after a later takeover or `hello`. The agent calls `update_plan` again.
+- The server finds the rejected domains with `validatePattern` from `shared/allowlist.ts`. The `plan.set` result gives the blocked domains. The other domains are allowed (TSD-02 section 3.18).
 
 ## 8. Session label
 

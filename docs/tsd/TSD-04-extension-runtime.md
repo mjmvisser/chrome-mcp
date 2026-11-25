@@ -98,7 +98,7 @@ Other keys: `shortcuts: Shortcut[]`.
 
 At each worker start, before any other storage call, the worker calls `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`. Content scripts then cannot read the token (D-058).
 
-`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan`, `connection: { state, lastError, sessionLabel, serverVersion }`, `imageTier` (from the `hello` result, TSD-01 section 2).
+`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan` (`PlanSchema` in `shared/methods.ts`), `connection: { state, lastError, sessionLabel, serverVersion }`, `imageTier` (from the `hello` result, TSD-01 section 2).
 
 A change to `port` or `token` closes the socket and reconnects at once. A change to the allowlist updates the network rules.
 
@@ -304,6 +304,16 @@ Plain TypeScript and CSS. No framework, no remote resources. Width 360 px.
 | Plan | Plan title and step checklist (read only); blocked domains with their effective scope and "Approve" (adds them to the allowlist). Domains that fail validation are shown as rejected, with no Approve button. |
 | Footer | Link to the options page (shortcuts) |
 
+Plan section (`plan.ts`, `popupModel.ts`):
+
+- `plan.set` stores the plan in `storage.session` key `plan` and returns the blocked domains. It does not change the settings (D-032). The domain classes are in TSD-02 section 3.18.
+- The popup classifies the domains again from the stored plan and the current settings. The popup reads the plan when it opens, and again when `storage.session` key `plan` or the settings change.
+- The section is hidden when no plan is stored, or when the stored value fails `PlanSchema`.
+- Each step shows its status text (`To do`, `In progress`, `Done`, `Skipped`) and its description.
+- Each blocked domain has its own Approve button. Approve adds the pattern with the same validation as the add-domain input (section 6.2). If the popup refuses the pattern, the reason shows below the blocked domains. After Approve, the allowlist covers the domain, so the popup no longer shows it as blocked.
+- A rejected domain shows `Rejected: <reason>` and has no Approve button.
+- In `all` mode no domain is blocked, so the section has no Approve button.
+
 Token generation: 32 bytes from `crypto.getRandomValues`, base64url without padding.
 
 ## 12. Options page
@@ -364,7 +374,7 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-10 | Allowlist mode: a click on a link to a blocked host, a 302 redirect to a blocked host, and `javascript_tool` setting `location` all leave the tab on the allowed page or an error page; the next call returns `DOMAIN_NOT_ALLOWED` | E2E |
 | EX-11 | `window.open` with features from an MCP tab: the popup tab is an MCP tab. If its first URL is a blocked host, the tab ends on `blocked.html?host=<host>` within 1 s, and a gated call returns `DOMAIN_NOT_ALLOWED`. | E2E |
 | EX-12 | Fresh install: settings are `allowlist` with `localhost` and `127.0.0.1` | E2E |
-| EX-13 | `hello` from a new session label clears the plan in the popup | E2E |
+| EX-13 | E2E: `hello` from a new session label clears the plan in the popup. Unit (mocked socket): the same label keeps the plan, also after a service worker restart. | E2E and Unit |
 | EX-14 | Content script after an extension reload: new build replaces the old guard, messages work | E2E |
 | EX-15 | Close 4002: alarm reconnects. Close 4003: alarm does not reconnect; a popup action does. | Unit (mocked socket and alarms) |
 | EX-16 | Alarm and backoff timer fire in the same tick: one socket only | Unit |

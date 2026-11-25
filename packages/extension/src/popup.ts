@@ -1,3 +1,4 @@
+import { PLAN_KEY } from "./plan.js";
 import { getSettings, onSettingsChanged, updateSettings, type Settings } from "./settings.js";
 import {
   addPattern,
@@ -7,6 +8,7 @@ import {
   generateToken,
   modePatch,
   parsePort,
+  planView,
   PORT_INVALID_TEXT,
   removePattern,
   statusView,
@@ -88,6 +90,74 @@ function renderPermissions(): void {
     item.append(text, remove);
     list.append(item);
   }
+  // The plan domains depend on the allowlist.
+  renderPlan();
+}
+
+const planErr = el<HTMLElement>("plan-error");
+/** The value of `storage.session` key `plan`. */
+let storedPlan: unknown;
+
+function domainItem(pattern: string, note: string, noteClass: string): HTMLLIElement {
+  const item = document.createElement("li");
+  const text = document.createElement("span");
+  text.className = "domain";
+  text.textContent = pattern;
+  const detail = document.createElement("span");
+  detail.className = noteClass;
+  detail.textContent = note;
+  text.append(detail);
+  item.append(text);
+  return item;
+}
+
+/** Approve adds the pattern through the same validation as the add-domain input (D-032). */
+function approve(pattern: string): void {
+  void savePermissions((current) => {
+    const result = addPattern(current.allowlist, pattern);
+    return result.ok ? { patch: { allowlist: result.allowlist } } : { reason: result.reason };
+  }).then((reason) => showError(planErr, reason && `${pattern}: ${reason}`));
+}
+
+function renderPlan(): void {
+  const view = planView(storedPlan, permissions);
+  el("plan").hidden = view === undefined;
+  const title = el("plan-title");
+  title.textContent = view?.title ?? "";
+  title.hidden = !view?.title;
+  const steps = el("plan-steps");
+  steps.replaceChildren();
+  const blocked = el("plan-blocked");
+  blocked.replaceChildren();
+  const rejected = el("plan-rejected");
+  rejected.replaceChildren();
+  for (const step of view?.steps ?? []) {
+    const item = document.createElement("li");
+    item.className = step.status;
+    const status = document.createElement("span");
+    status.className = "step-status";
+    status.textContent = step.label;
+    const text = document.createElement("span");
+    text.className = "step-text";
+    text.textContent = step.description;
+    item.append(status, text);
+    steps.append(item);
+  }
+  for (const row of view?.blocked ?? []) {
+    const item = domainItem(row.pattern, row.scope, "scope");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Approve";
+    button.setAttribute("aria-label", `Approve ${row.pattern}`);
+    button.addEventListener("click", () => approve(row.pattern));
+    item.append(button);
+    blocked.append(item);
+  }
+  for (const row of view?.rejected ?? []) {
+    rejected.append(domainItem(row.pattern, `Rejected: ${row.reason}`, "reason"));
+  }
+  el("plan-blocked-section").hidden = blocked.childElementCount === 0;
+  el("plan-rejected-section").hidden = rejected.childElementCount === 0;
 }
 
 const writePermissions = createPermissionWriter({ getSettings, updateSettings });
@@ -166,15 +236,25 @@ async function init(): Promise<void> {
     allowAnyTab: settings.allowAnyTab,
   };
   renderPermissions();
-  const stored = await chrome.storage.session.get("connection");
+  const stored = await chrome.storage.session.get(["connection", PLAN_KEY]);
   connection = stored["connection"] as StoredConnection | undefined;
+  storedPlan = stored[PLAN_KEY];
   renderStatus();
+  renderPlan();
 
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "session") return;
     const change = changes["connection"];
-    if (area !== "session" || !change) return;
-    connection = change.newValue as StoredConnection | undefined;
-    renderStatus();
+    if (change) {
+      connection = change.newValue as StoredConnection | undefined;
+      renderStatus();
+    }
+    const planChange = changes[PLAN_KEY];
+    if (planChange) {
+      storedPlan = planChange.newValue;
+      showError(planErr, undefined);
+      renderPlan();
+    }
   });
   onSettingsChanged(({ newValue }) => {
     saved = { port: newValue.port, token: newValue.token };

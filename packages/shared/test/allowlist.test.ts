@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowlistCovers,
   effectiveScope,
   matchesAllowlist,
   matchesPattern,
   parsePattern,
+  patternCovers,
   validatePattern,
 } from "../src/index.js";
 
@@ -142,5 +144,67 @@ describe("effectiveScope", () => {
     );
     expect(effectiveScope("localhost")).toBe("localhost and all subdomains");
     expect(effectiveScope("127.0.0.1")).toBe("127.0.0.1 only");
+  });
+});
+
+describe("patternCovers", () => {
+  const table: [allow: string, pattern: string, covered: boolean][] = [
+    ["example.com", "example.com", true],
+    ["example.com", "app.example.com", true],
+    ["example.com", "*.example.com", true],
+    ["example.com", "example.com:8080", true],
+    ["example.com", "example.org", false],
+    ["example.com", "badexample.com", false],
+    ["*.example.com", "*.example.com", true],
+    ["*.example.com", "app.example.com", true],
+    ["*.example.com", "*.app.example.com", true],
+    ["*.example.com", "example.com", false],
+    ["localhost:3000", "localhost:3000", true],
+    ["localhost:3000", "localhost", false],
+    ["localhost:3000", "localhost:4000", false],
+    ["localhost:3000", "app.localhost:3000", false],
+    ["localhost:3000", "*.localhost:3000", false],
+    ["localhost", "localhost:3000", true],
+    ["localhost", "app.localhost", true],
+    ["127.0.0.1", "127.0.0.1", true],
+    ["127.0.0.1", "127.0.0.1:8080", true],
+    ["127.0.0.1:80", "127.0.0.1", false],
+    ["127.0.0.1", "127.0.0.2", false],
+    ["127.0.0.1", "localhost", false],
+    ["EXAMPLE.com", "App.Example.COM", true],
+    ["a/b", "example.com", false],
+    ["example.com", "a/b", false],
+  ];
+  for (const [allow, pattern, covered] of table) {
+    it(`${allow} ${covered ? "covers" : "does not cover"} ${pattern}`, () => {
+      expect(patternCovers(allow, pattern)).toBe(covered);
+    });
+  }
+
+  it("agrees with the matcher: a covered pattern matches no URL that the allow pattern misses", () => {
+    const hosts = [
+      "example.com",
+      "app.example.com",
+      "x.app.example.com",
+      "localhost",
+      "a.localhost",
+    ];
+    const ports = ["", ":80", ":443", ":3000", ":8080"];
+    const urls = hosts.flatMap((h) =>
+      ports.flatMap((p) => [`http://${h}${p}/`, `https://${h}${p}/`]),
+    );
+    for (const [allow, pattern, covered] of table) {
+      if (!covered) continue;
+      for (const url of urls) {
+        if (matchesPattern(pattern, url))
+          expect(matchesPattern(allow, url), `${allow} ${url}`).toBe(true);
+      }
+    }
+  });
+
+  it("allowlistCovers checks each pattern", () => {
+    expect(allowlistCovers(["localhost", "127.0.0.1"], "localhost:5173")).toBe(true);
+    expect(allowlistCovers(["localhost", "127.0.0.1"], "blocked.test")).toBe(false);
+    expect(allowlistCovers([], "localhost")).toBe(false);
   });
 });

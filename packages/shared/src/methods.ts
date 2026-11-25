@@ -498,3 +498,38 @@ export const NetworkReadResultSchema = z.object({
   captureSince: z.number(),
 });
 export type NetworkReadResult = z.infer<typeof NetworkReadResultSchema>;
+
+/** The length limits of a plan (D-118). `update_plan` and `plan.set` use them. */
+export const PLAN_LIMITS = {
+  titleChars: 200,
+  steps: 50,
+  descriptionChars: 500,
+  domains: 20,
+  domainChars: 253,
+} as const;
+
+export const PlanStepStatusSchema = z.enum(["pending", "in_progress", "done", "skipped"]);
+export type PlanStepStatus = z.infer<typeof PlanStepStatusSchema>;
+
+/** The plan that `plan.set` sends and that the extension stores in `storage.session` key `plan`. */
+export const PlanSchema = z.object({
+  title: z.string().min(1).max(PLAN_LIMITS.titleChars).optional(),
+  steps: z
+    .array(
+      z.object({
+        description: z.string().min(1).max(PLAN_LIMITS.descriptionChars),
+        status: PlanStepStatusSchema,
+      }),
+    )
+    .min(1)
+    .max(PLAN_LIMITS.steps),
+  domains: z.array(z.string().min(1).max(PLAN_LIMITS.domainChars)).max(PLAN_LIMITS.domains),
+});
+export type Plan = z.infer<typeof PlanSchema>;
+
+export const PlanSetParamsSchema = z.object({ plan: PlanSchema });
+export type PlanSetParams = z.infer<typeof PlanSetParamsSchema>;
+
+/** The plan domains that pass validation and that the allowlist does not cover, as sent. */
+export const PlanSetResultSchema = z.object({ blockedDomains: z.array(z.string()) });
+export type PlanSetResult = z.infer<typeof PlanSetResultSchema>;

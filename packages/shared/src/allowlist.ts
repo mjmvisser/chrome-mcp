@@ -179,3 +179,26 @@ export function effectiveScope(patternText: string): string {
   if (port !== null) return `${host} only${portText}`;
   return `${host} and all subdomains`;
 }
+
+/** True when `allowPattern` matches every URL that `patternText` matches. An invalid pattern gives false. */
+export function patternCovers(allowPattern: string, patternText: string): boolean {
+  const allow = parsePattern(allowPattern);
+  const target = parsePattern(patternText);
+  if (!allow.ok || !target.ok) return false;
+  const a = allow.pattern;
+  const p = target.pattern;
+  // A pattern without a port matches every port.
+  if (a.port !== null && a.port !== p.port) return false;
+  if (a.isIp) return p.isIp && p.host === a.host;
+  if (p.isIp) return false;
+  const under = p.host.endsWith(`.${a.host}`);
+  if (a.wildcard) return under || (p.wildcard && p.host === a.host);
+  // A plain pattern with a port names one host (TSD-04 section 6.2).
+  if (a.port !== null) return !p.wildcard && p.host === a.host;
+  return under || p.host === a.host;
+}
+
+/** True when one pattern of `allowlist` covers `patternText` (`patternCovers`). */
+export function allowlistCovers(allowlist: readonly string[], patternText: string): boolean {
+  return allowlist.some((allowPattern) => patternCovers(allowPattern, patternText));
+}

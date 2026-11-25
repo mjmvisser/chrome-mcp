@@ -445,11 +445,50 @@ The `Shortcut` schema:
 
 ```ts
 {
-  title?: string,
-  steps: { description: string, status?: "pending" | "in_progress" | "done" | "skipped" = "pending" }[],
-  domains?: string[]                // patterns, same syntax as the allowlist
+  title?: string,                   // 1-200 characters
+  steps: { description: string, status?: "pending" | "in_progress" | "done" | "skipped" = "pending" }[],  // 1-50 steps; description 1-500 characters
+  domains?: string[]                // 0-20 patterns, each 1-253 characters; same syntax as the allowlist
 }
 ```
 
+- A value outside a limit fails schema validation (D-118).
 - Replaces the current plan. The popup shows it.
-- Output: the plan as a checklist, then `Domains: allowed: a, b. blocked: c. Ask the user to approve blocked domains in the extension popup.` (D-032)
+- `update_plan` grants nothing. Only the user can add a domain to the allowlist, in the popup (D-032).
+- The tool does not take over (TSD-03 section 3.2). It sends `plan.set` only if this server owns the port and the extension has completed `hello`.
+- If `plan.set` fails, the tool fails with the bridge error (TSD-03 section 3.3).
+
+The extension puts each domain in one class (D-127):
+
+| Class | Condition |
+|---|---|
+| rejected | The pattern fails validation (TSD-04 section 6.2, D-032). The popup has no Approve button for it. |
+| allowed | The mode is `all`, or one allowlist pattern matches every URL that the domain pattern matches. |
+| blocked | Other domains. `navigate` to them fails with `DOMAIN_NOT_ALLOWED` until the user approves them. |
+
+Output: line 1 is `Plan: <title> (<n> steps)`, or `Plan (<n> steps)` without a title. Then one line for each step:
+
+| `status` | Line |
+|---|---|
+| `pending` | `- [ ] <description>` |
+| `in_progress` | `- [~] <description> (in progress)` |
+| `done` | `- [x] <description>` |
+| `skipped` | `- [-] <description> (skipped)` |
+
+The server changes each run of white space in the title, the descriptions, and the domains to one space, so each item stays on one line. The domain lines follow:
+
+| Case | Domain lines |
+|---|---|
+| `plan.set` sent, no domains | `Domains: none.` |
+| `plan.set` sent, domains | `Domains: allowed: a, b. blocked: c.` An empty class shows `none`. If one or more domains are blocked, the line ends with ` Ask the user to approve blocked domains in the extension popup.` |
+| `plan.set` sent, rejected domains | The `Domains:` line has ` rejected: d.` after the blocked list. Then one line for each rejected domain: `Rejected <domain>: <reason>`, with the validation reason. |
+| Not sent (no takeover, extension not connected, or token not valid) | `The extension is not connected to this server, so the popup does not show this plan and the domain check did not run.` Then `Domains (not checked): a, b. Call a browser tool such as tabs_context_mcp, then call update_plan again to check them.`, or `Domains: none.` |
+
+Example:
+
+```
+Plan: Check out (2 steps)
+- [x] Open the cart
+- [~] Pay (in progress)
+Domains: allowed: localhost. blocked: shop.example. rejected: com. Ask the user to approve blocked domains in the extension popup.
+Rejected com: "com" has one label. Use a full domain name.
+```

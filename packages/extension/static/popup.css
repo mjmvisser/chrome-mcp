@@ -183,6 +183,56 @@ ul#domain-list {
   display: block;
   color: var(--muted);
 }
+h3 {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.plan-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+ol#plan-steps {
+  padding-left: 20px;
+  margin: 4px 0;
+}
+#plan-steps li {
+  overflow-wrap: anywhere;
+}
+#plan-steps .step-status {
+  margin-right: 6px;
+  color: var(--muted);
+}
+#plan-steps li.done .step-status {
+  color: var(--green);
+}
+#plan-steps li.skipped .step-text {
+  text-decoration: line-through;
+}
+ul.plan-domains {
+  padding: 0;
+  margin: 0 0 6px;
+  list-style: none;
+}
+.plan-domains li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+.plan-domains .domain {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-domains .scope {
+  display: block;
+  color: var(--muted);
+}
+.plan-domains .reason {
+  display: block;
+  color: var(--red);
+}
 [hidden] {
   display: none;
 }
