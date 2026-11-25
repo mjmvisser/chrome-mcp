@@ -17,14 +17,19 @@ function formatParam(param: Param): string {
   const notes: string[] = [];
   if (param.required === true) notes.push("required");
   if (param.default !== undefined) notes.push(`default ${JSON.stringify(param.default)}`);
-  if (param.description) notes.push(oneLine(param.description));
-  return notes.length > 0 ? `${param.name} (${notes.join("; ")})` : param.name;
+  const description = oneLine(param.description ?? "");
+  if (description) notes.push(description);
+  // A line break in a name must not start a new list line.
+  const name = oneLine(param.name);
+  return notes.length > 0 ? `${name} (${notes.join("; ")})` : name;
 }
 
 /** One line per shortcut (TSD-02 section 3.15). */
 function formatShortcut(shortcut: ShortcutSummary): string {
   const parts = [`id: ${shortcut.id}`, `name: ${JSON.stringify(shortcut.name)}`];
-  if (shortcut.description) parts.push(`description: ${oneLine(shortcut.description)}`);
+  // A description of only whitespace counts as no description.
+  const description = oneLine(shortcut.description ?? "");
+  if (description) parts.push(`description: ${description}`);
   const params = shortcut.params ?? [];
   parts.push(`params: ${params.length > 0 ? params.map(formatParam).join(", ") : "none"}`);
   return `- ${parts.join(" | ")}`;

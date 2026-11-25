@@ -143,7 +143,7 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `network.read` | yes | `tabId`, `urlPattern?`, `limit`, `clear`, `includeBodies`, `maxBodyBytes` | `requests[]`, `dropped`, `captureSince` | 20 s |
 | `shortcuts.list` | no | none | `shortcuts[]` (summary) | 5 s |
 | `shortcuts.get` | no | `id` | `shortcut` | 5 s |
-| `shortcuts.save` | no | `shortcut` or `{id, delete: true}` (the server translates the tool's `deleteId`) | `id` | 5 s |
+| `shortcuts.save` | no | `shortcut` or `{id, delete: true}` (the server translates the tool's `deleteId`) | `id`, `status` (`created`, `replaced`, or `deleted`, D-121) | 5 s |
 | `plan.set` | no | `plan` | `blockedDomains[]` | 5 s |
 
 Field-level schemas live in `packages/shared/src/methods.ts`. The `shortcuts.*` schemas live in `packages/shared/src/shortcuts.ts`, because they use `ShortcutSchema` from `tools.ts` and `tools.ts` imports `methods.ts` (import cycle). Tool-level semantics are in [TSD-02](TSD-02-tool-catalog.md).

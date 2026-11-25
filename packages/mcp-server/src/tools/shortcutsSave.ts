@@ -12,6 +12,14 @@ const VERBS = { created: "Saved", replaced: "Replaced existing", deleted: "Delet
 export const shortcutsSave: ToolHandler<"shortcuts_save"> = async (args, ctx) => {
   let params;
   if (args.deleteId !== undefined) {
+    // The bridge schema needs at least 1 character. Fail here, not with INTERNAL from the bridge.
+    if (args.deleteId === "") {
+      return errorResult(
+        "INVALID_ARGUMENT",
+        "deleteId is empty",
+        "Call shortcuts_list to see the saved shortcut ids.",
+      );
+    }
     params = { id: args.deleteId, delete: true };
   } else {
     const check = validateShortcut(args.shortcut);

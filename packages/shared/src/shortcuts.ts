@@ -92,53 +92,129 @@ function hintsFor(issues: readonly z.core.$ZodIssue[]): ShortcutValue[] {
   return hints;
 }
 
+/** Rounds of the per-path sample search. Each round is one schema parse for all paths (D-124). */
+const MAX_SAMPLE_ROUNDS = 32;
+/** Sample sets that the cross-field search tries. Each set is one schema parse (D-124). */
+const MAX_SAMPLE_SETS = 64;
+
+/** The per-path search state of one whole placeholder. */
+interface SampleSearch {
+  /** Values to test, without duplicates. Index 0 is "sample", which the first parse tested. */
+  candidates: ShortcutValue[];
+  next: number;
+  /** The candidates that the schema accepts at the path, in test order. */
+  accepted: ShortcutValue[];
+  /** The path had an enum issue. Then each accepted value is a choice for the cross-field search. */
+  isEnum: boolean;
+}
+
+function addCandidates(search: SampleSearch, issues: readonly z.core.$ZodIssue[]): void {
+  for (const value of hintsFor(issues)) {
+    if (!search.candidates.includes(value)) search.candidates.push(value);
+  }
+  if (issues.some((i) => i.code === "invalid_value")) search.isEnum = true;
+}
+
+function issuesByPath(result: { error?: z.ZodError }): Map<string, z.core.$ZodIssue[]> {
+  const map = new Map<string, z.core.$ZodIssue[]>();
+  for (const issue of result.error?.issues ?? []) {
+    const key = pathKey(issue.path);
+    const list = map.get(key);
+    if (list) list.push(issue);
+    else map.set(key, [issue]);
+  }
+  return map;
+}
+
 /**
- * Check the `args` of one step against the tool schema and the cross-field rules (TSD-02 section 3.17).
- * A placeholder that is a whole string gets a sample value. The method: start with "sample",
- * then try the base samples and the hints from the schema issues (enum values, minimum, maximum)
- * until the schema reports no issue at that path. `{{tabId}}` takes only a number.
+ * Check the `args` of one step against the tool schema and the cross-field rules (TSD-02 section 3.17, D-124).
+ * A placeholder that is a whole string gets a sample value. `{{tabId}}` takes only the number 1.
  * An embedded placeholder (in a longer string) becomes "1".
- * Returns the problems, without the step prefix.
+ * The search has a fixed bound, so the number of schema parses does not grow with the number of placeholders:
+ * 1. Parse once with "sample" for each placeholder. Only the paths with an issue are searched.
+ * 2. Per-path search, all paths in the same parse: try the base samples and the hints from the issues
+ *    (enum values, minimum, maximum). At most MAX_SAMPLE_ROUNDS parses.
+ * 3. Cross-field search: try sets of samples until the schema and `checkToolArgs` both pass.
+ *    A path takes its first accepted value, or each accepted value for an enum. At most MAX_SAMPLE_SETS parses.
+ * If no set passes, the result has the problems of the first set. Returns the problems, without the step prefix.
  */
 function checkStepArgs(tool: ToolName, args: Record<string, unknown>): string[] {
   const schema = toolDefinitions[tool].inputSchema;
-  const wholes = new Map<string, string>();
+  const samples = new Map<string, ShortcutValue>();
+  const searchable: string[] = [];
   mapStrings(args, [], (text, path) => {
     const whole = WHOLE_PLACEHOLDER.exec(text);
-    if (whole) wholes.set(pathKey(path), whole[1] ?? "");
+    if (whole) {
+      const key = pathKey(path);
+      const isTab = whole[1] === SHORTCUT_TAB_ID;
+      samples.set(key, isTab ? 1 : "sample");
+      if (!isTab) searchable.push(key);
+    }
     return text;
   });
-  const samples = new Map<string, ShortcutValue>();
-  for (const [key, name] of wholes) samples.set(key, name === SHORTCUT_TAB_ID ? 1 : "sample");
-  const build = (): Record<string, unknown> =>
-    mapStrings(args, [], (text, path) => {
-      const sample = samples.get(pathKey(path));
-      return sample !== undefined ? sample : text.replace(PLACEHOLDER, "1");
-    }) as Record<string, unknown>;
-  const issuesAt = (key: string): z.core.$ZodIssue[] => {
-    const parsed = schema.safeParse(build());
-    return parsed.success ? [] : parsed.error.issues.filter((i) => pathKey(i.path) === key);
-  };
-  for (const [key, name] of wholes) {
-    if (name === SHORTCUT_TAB_ID) continue;
-    const first = issuesAt(key);
-    if (first.length === 0) continue;
-    let fits = false;
-    const queue: ShortcutValue[] = [...BASE_SAMPLES, ...hintsFor(first)];
-    for (let i = 0; i < queue.length && i < 20; i++) {
-      samples.set(key, queue[i] as ShortcutValue);
-      const issues = issuesAt(key);
-      if (issues.length === 0) {
-        fits = true;
-        break;
-      }
-      // A failed number can show a limit (minimum or maximum). Try the limit.
-      queue.push(...hintsFor(issues));
-    }
-    // No sample fits: report the issues of the first sample.
-    if (!fits) samples.set(key, "sample");
+  const parse = () =>
+    schema.safeParse(
+      mapStrings(args, [], (text, path) => {
+        const sample = samples.get(pathKey(path));
+        return sample !== undefined ? sample : text.replace(PLACEHOLDER, "1");
+      }),
+    );
+
+  const firstIssues = issuesByPath(parse());
+  const searches = new Map<string, SampleSearch>();
+  for (const key of searchable) {
+    const issues = firstIssues.get(key);
+    if (issues === undefined) continue;
+    const search: SampleSearch = {
+      candidates: [...BASE_SAMPLES],
+      next: 1,
+      accepted: [],
+      isEnum: false,
+    };
+    addCandidates(search, issues);
+    searches.set(key, search);
   }
-  const parsed = schema.safeParse(build());
+  for (let round = 0; round < MAX_SAMPLE_ROUNDS; round++) {
+    const trying = [...searches].filter(([, s]) => s.next < s.candidates.length);
+    if (trying.length === 0) break;
+    for (const [key, s] of trying) samples.set(key, s.candidates[s.next] as ShortcutValue);
+    const issues = issuesByPath(parse());
+    for (const [key, s] of trying) {
+      const value = s.candidates[s.next++] as ShortcutValue;
+      const at = issues.get(key);
+      if (at === undefined) {
+        s.accepted.push(value);
+        // A field that is not an enum needs only one value.
+        if (!s.isEnum) s.next = s.candidates.length;
+      } else {
+        // A failed number can show a limit (minimum or maximum). Try the limit.
+        addCandidates(s, at);
+      }
+    }
+  }
+
+  const choices: [string, ShortcutValue[]][] = [...searches].map(([key, s]) => {
+    const values = s.isEnum ? s.accepted : s.accepted.slice(0, 1);
+    return [key, values.length > 0 ? values : ["sample"]];
+  });
+  // A path that no sample fits fails every set. Then only the first set is checked.
+  const fits = [...searches.values()].every((s) => s.accepted.length > 0);
+  const sets = fits ? choices.reduce((n, [, values]) => n * values.length, 1) : 1;
+  let firstProblems: string[] = [];
+  for (let set = 0; set < Math.min(sets, MAX_SAMPLE_SETS); set++) {
+    let rest = set;
+    for (const [key, values] of choices) {
+      samples.set(key, values[rest % values.length] as ShortcutValue);
+      rest = Math.floor(rest / values.length);
+    }
+    const problems = stepProblems(tool, parse());
+    if (problems.length === 0) return [];
+    if (set === 0) firstProblems = problems;
+  }
+  return firstProblems;
+}
+
+function stepProblems(tool: ToolName, parsed: ReturnType<z.ZodObject["safeParse"]>): string[] {
   if (!parsed.success) {
     return parsed.error.issues.map((i) =>
       i.path.length > 0 ? `args.${i.path.join(".")}: ${i.message}` : i.message,
@@ -247,10 +323,10 @@ export function resolveShortcutParams(
   return { ok: true, values };
 }
 
-// Bridge methods `shortcuts.*` (TSD-01 section 4). They live here, not in methods.ts, because
+// Bridge methods `shortcuts.*` (TSD-01 section 5.2). They live here, not in methods.ts, because
 // tools.ts imports methods.ts and these schemas use `ShortcutSchema` from tools.ts.
 
-/** One shortcut in the `shortcuts.list` result (TSD-01 section 4). */
+/** One shortcut in the `shortcuts.list` result (TSD-01 section 5.2). */
 export const ShortcutSummarySchema = ShortcutSchema.pick({
   id: true,
   name: true,

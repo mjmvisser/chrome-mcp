@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   findPlaceholders,
   resolveShortcutParams,
   substitutePlaceholders,
+  toolDefinitions,
   validateShortcut,
   type Shortcut,
 } from "../src/index.js";
@@ -251,6 +252,75 @@ describe("validateShortcut: steps", () => {
     expect(list).toHaveLength(2);
     expect(list[0]).toMatch(/^step 1 computer: /);
     expect(list[1]).toBe("step 2 cannot call update_plan");
+  });
+});
+
+describe("validateShortcut: sample search (D-124)", () => {
+  it("accepts an enum placeholder when one value passes the cross-field rules", () => {
+    for (const args of [
+      { tabId: "{{tabId}}", action: "{{a}}", duration: 1 },
+      // Only wait needs no tabId.
+      { action: "{{a}}", duration: 1 },
+    ]) {
+      const result = validateShortcut(
+        shortcut({ params: [{ name: "a" }], steps: [{ tool: "computer", args }] }),
+      );
+      expect(result).toEqual(expect.objectContaining({ ok: true }));
+    }
+    // start_recording needs tabId, stop_recording does not.
+    const gif = validateShortcut(
+      shortcut({
+        params: [{ name: "a" }],
+        steps: [{ tool: "gif_creator", args: { action: "{{a}}" } }],
+      }),
+    );
+    expect(gif).toEqual(expect.objectContaining({ ok: true }));
+  });
+
+  it("reports the errors of the first sample when no enum value passes", () => {
+    // Every action except wait needs tabId, and wait needs duration.
+    const list = errors(
+      shortcut({
+        params: [{ name: "a" }],
+        steps: [{ tool: "computer", args: { action: "{{a}}" } }],
+      }),
+    );
+    expect(list).toEqual(["step 1 computer: computer action screenshot needs tabId"]);
+  });
+
+  // The bound: 1 first parse, at most 32 rounds of the per-path search, at most 64 sample sets.
+  const MAX_PARSES_PER_STEP = 1 + 32 + 64;
+
+  function countParses(tool: "find" | "computer", args: Record<string, unknown>): number {
+    const spy = vi.spyOn(toolDefinitions[tool].inputSchema, "safeParse");
+    try {
+      const result = validateShortcut(
+        shortcut({ params: [{ name: "a" }], steps: [{ tool, args }] }),
+      );
+      expect(result).toEqual(expect.objectContaining({ ok: true }));
+      return spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  function manyKeys(count: number): Record<string, unknown> {
+    const args: Record<string, unknown> = { tabId: 1, query: "x" };
+    for (let i = 0; i < count; i++) args[`k${i}`] = "{{a}}";
+    return args;
+  }
+
+  it("parses a step a fixed number of times, whatever the number of placeholders", () => {
+    const few = countParses("find", manyKeys(30));
+    const many = countParses("find", manyKeys(3000));
+    expect(many).toBe(few);
+    expect(many).toBeLessThanOrEqual(MAX_PARSES_PER_STEP);
+  });
+
+  it("keeps the bound when each placeholder is in an enum field", () => {
+    const modifiers = Array.from({ length: 3000 }, () => "{{a}}");
+    const count = countParses("computer", { action: "wait", duration: 1, modifiers });
+    expect(count).toBeLessThanOrEqual(MAX_PARSES_PER_STEP);
   });
 });
 

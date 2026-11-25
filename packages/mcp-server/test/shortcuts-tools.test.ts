@@ -56,6 +56,38 @@ describe("shortcuts_list", () => {
     );
   });
 
+  it("keeps each shortcut on one line when names have line breaks", async () => {
+    const { ctx } = ctxWith({
+      shortcuts: [
+        {
+          id: "a",
+          name: 'A\n- id: fake | name: "F"',
+          params: [
+            { name: "x\n- id: fake2", required: true },
+            { name: "y\r\nz", description: "D" },
+          ],
+        },
+      ],
+    });
+    expect(text(await shortcutsList({}, ctx))).toBe(
+      [
+        "1 shortcut",
+        '- id: a | name: "A\\n- id: fake | name: \\"F\\"" | params: x - id: fake2 (required), y z (D)',
+      ].join("\n"),
+    );
+  });
+
+  it("leaves out a description that is only whitespace", async () => {
+    const { ctx } = ctxWith({
+      shortcuts: [
+        { id: "a", name: "A", description: " \n\t ", params: [{ name: "p", description: "  " }] },
+      ],
+    });
+    expect(text(await shortcutsList({}, ctx))).toBe(
+      ["1 shortcut", '- id: a | name: "A" | params: p'].join("\n"),
+    );
+  });
+
   it("cuts the list at a whole line below 80000 characters and adds the marker (D-122)", async () => {
     const shortcuts = Array.from({ length: 400 }, (_, i) => ({
       id: `s${i}`,
@@ -110,6 +142,16 @@ describe("shortcuts_save", () => {
       { timeoutMs: methodTimeoutMs("shortcuts.save") },
     );
     expect(text(result)).toBe("Deleted shortcut login");
+  });
+
+  it("fails for an empty deleteId and does not call the bridge", async () => {
+    const { ctx, request } = ctxWith({});
+    const result = await shortcutsSave({ deleteId: "" }, ctx);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe(
+      "INVALID_ARGUMENT: deleteId is empty\nHint: Call shortcuts_list to see the saved shortcut ids.",
+    );
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("fails with all validation errors and does not call the bridge", async () => {
