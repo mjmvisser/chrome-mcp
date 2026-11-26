@@ -139,10 +139,12 @@ Rules:
 | D-130 | 2026-11-25 | `type` warns when no editable page element has the focus | Accepted |
 | D-131 | 2026-11-25 | The console buffer drops entries from extension contexts | Accepted |
 | D-132 | 2026-11-25 | An `upload_image` coordinate drop uses the deep hit test | Accepted |
-| D-133 | 2026-11-25 | Length limits in the shortcut schema | Accepted |
+| D-133 | 2026-11-25 | Length limits in the shortcut schema | Superseded by D-138 |
 | D-134 | 2026-11-25 | An entry or request counts as from an extension only when all its stack frames are extension frames | Accepted |
-| D-135 | 2026-11-26 | Soak test: unrecovered failures and the stop schedule | Accepted |
+| D-135 | 2026-11-26 | Soak test: unrecovered failures and the stop schedule | Superseded by D-137 |
 | D-136 | 2026-11-26 | Privacy check: scope and results | Accepted |
+| D-137 | 2026-11-26 | Soak test: recovery window from the end of the failed call, fixture page in real mode | Accepted |
+| D-138 | 2026-11-26 | Length limits in the shortcut schema, with the parameter default | Accepted |
 
 ---
 
@@ -1050,6 +1052,7 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** `ShortcutSchema` has these limits (B-118, TSD-02): `name` has 1-100 characters; `description` has at most 1000 characters; `params` has at most 20 items; each parameter `name` has 1-64 characters; each parameter `description` has at most 500 characters. A value outside a limit fails schema validation.
 - **Alternatives:** No schema change, and `shortcuts_list` skips a line that does not fit in the 80000-character cap (D-122) and shows the later shortcuts; both the limits and the skip rule.
 - **Reason:** The product owner chose it on 2026-11-25, at the start of M9. Without limits, one shortcut with a description of about 80000 characters hides itself and all later shortcuts, so the agent cannot see their ids to delete them. With the limits, one line has at most about 12000 characters (an estimate), so each line fits. The style is the same as the `update_plan` limits (D-118).
+**Superseded by D-138.** A parameter `default` had no length limit, so one long default still hid later shortcuts.
 
 ## D-134: An entry or request counts as from an extension only when all its stack frames are extension frames
 
@@ -1067,6 +1070,7 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The script tells the user to stop the service worker at 2.5 min, 7.5 min, 12.5 min, and then each 5 min. The client switches are at each 10 min, so no stop falls on a switch.
 - **Alternatives:** Only a later success of the same client recovers a failure; every code can recover; stops at each 5 min, so every second stop falls on a switch.
 - **Reason:** The product owner chose it on 2026-11-26, at the start of the B-092 work. 60 s covers the longest reconnect: the backoff maximum of 36 s with jitter (TSD-01 section 7), the 10 s connect deadline (D-107), and the 10 s call interval. A worker restart or a takeover must not give other codes, so one such code fails the soak. A success of the other client shows that the bridge and the extension recovered. With the offset stops, each failure has one cause.
+**Superseded by D-137.** A client timeout could not recover in a window from the start of the call, and `read_page` failed on the `about:blank` tab of the real soak.
 
 ## D-136: Privacy check: scope and results
 
@@ -1076,3 +1080,18 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - A check of the server sockets with `ss -tunap` (TCP and UDP) after each soak call. An address that is not loopback fails.
 - **Alternatives:** Also scan the production dependencies of the server; one `ss -tanp` check (TCP only), as the B-094 text says; a net-log without extension requests passes.
 - **Reason:** The product owner chose it on 2026-11-26, at the start of the B-094 work. The socket check at run time covers the dependencies of the server, so a static scan of `node_modules` adds many reviewed entries and little coverage. UDP shows a DNS lookup. One `ss` check can miss a short socket. A log without the bridge request cannot show that the filter works.
+
+## D-137: Soak test: recovery window from the end of the failed call, fixture page in real mode
+
+- **Decision:** D-135 stays, with two changes (B-092):
+  - The 60 s recovery window starts at the end of the failed call, not at its start. A failure with `NOT_CONNECTED`, `TIMEOUT`, `BRIDGE_TAKEN_OVER`, or a client timeout is recovered if a call of either client succeeds and starts within 60 s after the failed call ended.
+  - After the planned end, the calls continue until the first success, for a maximum of 60 s in total.
+  - With `--real`, the soak tab shows the fixture page `http://localhost:8080/article.html`. The user serves `e2e/fixtures/site` on port 8080 and forwards that port in VS Code.
+- **Alternatives:** Keep the window from the start of the call, and set the soak client timeout to 30 s; keep `about:blank` in real mode and replace `read_page` with a tool that needs no content script.
+- **Reason:** The product owner chose it on 2026-11-26, after the M9 code review. The MCP client timeout is 60 s, and the script runs one call at a time, so with a window from the call start a client timeout could never recover. A 30 s timeout could count a slow valid call as a failure. `read_page` fails on `about:blank` with `INTERNAL`, so each third call of the real soak failed. `localhost` is in the default allowlist (D-031), and the net-log check accepts loopback hosts (D-136).
+
+## D-138: Length limits in the shortcut schema, with the parameter default
+
+- **Decision:** The limits of D-133 stay. A string parameter `default` also has at most 500 characters (B-118, TSD-02). A value outside a limit fails schema validation.
+- **Alternatives:** A limit of 100 characters; a limit of 1000 characters.
+- **Reason:** The product owner chose it on 2026-11-26, after the M9 code review. `shortcuts_list` shows each default, so without a limit one long default still hid later shortcuts. 500 characters is the limit of a parameter description. One line then has at most about 23000 characters (an estimate), so each line fits in the 80000-character cap (D-122).
