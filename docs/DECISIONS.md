@@ -145,6 +145,7 @@ Rules:
 | D-136 | 2026-11-26 | Privacy check: scope and results | Accepted |
 | D-137 | 2026-11-26 | Soak test: recovery window from the end of the failed call, fixture page in real mode | Accepted |
 | D-138 | 2026-11-26 | Length limits in the shortcut schema, with the parameter default | Accepted |
+| D-139 | 2026-11-26 | Soak test: the real mode waits for Enter after each stop prompt | Accepted |
 
 ---
 
@@ -1096,3 +1097,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The limits of D-133 stay. A string parameter `default` also has at most 500 characters (B-118, TSD-02). A value outside a limit fails schema validation.
 - **Alternatives:** A limit of 100 characters; a limit of 1000 characters.
 - **Reason:** The product owner chose it on 2026-11-26, after the M9 code review. `shortcuts_list` shows each default, so without a limit one long default still hid later shortcuts. 500 characters is the limit of a parameter description. One line then has at most about 23000 characters of plain text. `shortcuts_list` writes `name` and each `default` as JSON, so control characters become 6-character escapes, and the worst case is about 73500 characters (an estimate). Each line still fits in the 80000-character cap (D-122).
+
+## D-139: Soak test: the real mode waits for Enter after each stop prompt
+
+- **Decision:** With `--real`, the soak waits for Enter after each prompt to stop the service worker (B-092). It makes no calls while it waits, and it logs each missed 10 s mark as `skipped`. The log line `worker-stop: the user confirmed the stop` gives the time of the stop. The stop schedule of D-135 gives the earliest time of each prompt.
+- **Alternatives:** Only print the prompt, and do not wait; wait for Enter, and continue the calls while the script waits.
+- **Reason:** The product owner asked for it on 2026-11-26, after a real soak in which the user missed the prompts, so no stop occurred. A pause keeps the script at one call at a time. With calls during the wait, the log cannot show when the stop occurred.

@@ -270,7 +270,7 @@ Procedure on macOS, with the net-log of section 5.2:
 5. In a terminal in the container, start the fixture server: `python3 -m http.server 8080 -d e2e/fixtures/site`.
 6. Make sure that VS Code forwards port 8080. The **Ports** view shows the forwarded ports.
 7. In another terminal in the container, run `npm run soak -- --real`.
-8. When the script writes `>>> Stop the service worker now`, open `chrome://serviceworker-internals`. Find the entry whose scope is `chrome-extension://<id>/`, with the extension ID of step 2, and click **Stop**. The script writes this message at 2.5 min, and then each 5 min.
+8. When the script writes `>>> Stop the service worker now`, open `chrome://serviceworker-internals`. Find the entry whose scope is `chrome-extension://<id>/`, with the extension ID of step 2, and click **Stop**. Then press Enter in the soak terminal. The script writes this message at 2.5 min, and then each 5 min. It makes no calls until you press Enter, and it logs each 10 s mark that it misses as `skipped` (D-139).
 9. After 60 min, read the summary. It ends with `RESULT: PASS` or `RESULT: FAIL`.
 10. Stop the net-log and do its check (section 5.2, steps 4-6).
 11. Stop the fixture server: press Ctrl+C in its terminal.

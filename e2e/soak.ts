@@ -2,6 +2,7 @@
 // `npm run soak -- --real` (the real Chrome on the configured port). Procedure: docs/PLAN.md 5.1.
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
@@ -35,7 +36,7 @@ type CallTool = McpServer["callTool"];
 interface Setup {
   clients: [CallTool, CallTool];
   tabId: number;
-  /** Stop the service worker (container), or tell the user to stop it (real Chrome). */
+  /** Stop the service worker (container), or wait until the user stops it (real Chrome). */
   stopWorker(): Promise<string>;
 }
 
@@ -114,11 +115,22 @@ async function realSetup(): Promise<Setup> {
         "and forward port 8080 in VS Code. Docs: docs/PLAN.md 5.1.",
     );
   }
+  // D-139: the soak waits for Enter, and makes no calls while it waits. `terminal: false` keeps
+  // the terminal in line mode, so Ctrl+C still sends SIGINT.
   const stopWorker = async (): Promise<string> => {
-    console.error(
-      ">>> Stop the service worker now: chrome://serviceworker-internals, Agent Bridge, Stop.",
-    );
-    return "worker-stop: user asked to stop the worker";
+    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
+    try {
+      await rl.question(
+        ">>> Stop the service worker now: chrome://serviceworker-internals, Agent Bridge, Stop." +
+          " Then press Enter.\n",
+        { signal: stopController.signal },
+      );
+      return "worker-stop: the user confirmed the stop";
+    } catch {
+      return "worker-stop: interrupted before the user confirmed the stop";
+    } finally {
+      rl.close();
+    }
   };
   return { clients: [a.callTool, b.callTool], tabId, stopWorker };
 }
