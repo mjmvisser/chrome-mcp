@@ -219,6 +219,75 @@ The user runs this in Chrome on macOS, with the Dev Container open in VS Code.
 7. Do the manual checks of M1, M2, M3, M5, and M7.
 8. Close the agent window. Ask Claude for a screenshot. The error is `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP` with a hint.
 
+### 5.1 Soak test (B-092)
+
+`npm run soak` runs 2 servers of its own and makes one tool call each 10 s. The calls rotate through `tabs_context_mcp`, `computer` `screenshot`, and `read_page` on one MCP tab. The active server changes each 10 min, so each change is a takeover. The script runs one call at a time. If a call is still running at the next 10 s mark, the script skips that call and logs `skipped`.
+
+Options:
+
+| Option | Default | Purpose |
+|---|---|---|
+| `--real` | off | Use your Chrome on the port of the server configuration. Without it, the script uses Playwright Chromium in the container. |
+| `--minutes <n>` | 60 | Planned run time. |
+| `--switch-minutes <n>` | 10 | Time between server changes. |
+| `--stop-minutes <n>` | 5 | Time between service worker stops. The first stop is at half this time (D-135). |
+| `--log <file>` | `.local-chrome-mcp/soak-<time>.log` | Log file. It gets one line for each call and the summary. |
+
+Failure rule (D-135):
+
+- A failure is a tool result with `isError`, or an error from the MCP client. A client timeout (60 s, the MCP SDK default) has the code `CLIENT_TIMEOUT`.
+- A failure with `NOT_CONNECTED`, `TIMEOUT`, `BRIDGE_TAKEN_OVER`, or `CLIENT_TIMEOUT` is recovered if a call of either server succeeds and starts within 60 s after the failed call started.
+- A failure with another code is unrecovered at once.
+- After the planned end, the calls continue until the first success, for a maximum of 60 s.
+- The soak passes with 0 unrecovered failures, 0 socket violations (section 5.2), and clean server stdout (MS-3). The exit code is 0 for a pass and 1 for a fail.
+
+A service worker stop gives some `NOT_CONNECTED` failures. Each one takes 5 s, because a call waits that long for the extension. The keep-alive alarm (30 s) starts the service worker again, and the next call succeeds. In the container, the script stops the service worker itself with CDP `Target.closeTarget`, as EX-4 does.
+
+Container check: `npm run soak -- --minutes 4 --switch-minutes 2 --stop-minutes 2`. The service worker stops at 1 min and 3 min, and the takeover is at 2 min.
+
+Procedure on macOS, with the net-log of section 5.2:
+
+1. Run `npm run build` in the container. Reload the extension in `chrome://extensions`.
+2. Copy the extension ID from the extension card in `chrome://extensions`.
+3. Start the net-log (section 5.2, steps 1-3).
+4. Make sure that the agent window is visible and not minimized. On another Space, screenshots use the slower debugger fallback (D-093).
+
+   Caution: the soak takes over the browser from the Claude Code session (D-008). Do not use browser tools in Claude Code during the soak, because each takeover changes the results.
+
+5. In a terminal in the container, run `npm run soak -- --real`.
+6. When the script writes `>>> Stop the service worker now`, open `chrome://serviceworker-internals`. Find the entry whose scope is `chrome-extension://<id>/`, with the extension ID of step 2, and click **Stop**. The script writes this message at 2.5 min, and then each 5 min.
+7. After 60 min, read the summary. It ends with `RESULT: PASS` or `RESULT: FAIL`.
+8. Stop the net-log and do its check (section 5.2, steps 4-6).
+
+### 5.2 Privacy check (B-094)
+
+The privacy check has 3 parts (D-136). NFR-1 is the requirement.
+
+| Command | Where | Check | Result |
+|---|---|---|---|
+| `npm run privacy:bundles` | Container, after `npm run build` | URL literals in `packages/extension/dist` and in `packages/mcp-server/dist` (without `dist/test`). | PASS, or FAIL (exit code 1) for each URL that is not loopback, not of a non-network scheme such as `chrome://`, and not in the `REVIEWED` list of `e2e/privacy-bundles.ts`. |
+| `npm run privacy:sockets` | Container, while a server runs | The TCP and UDP sockets (`ss -tunap`) of each process that runs `mcp-server/dist/index.js`. | PASS, or FAIL (exit code 1) for an address that is not loopback, or if no server socket exists. The soak does this check after each call. |
+| `npm run privacy:netlog -- <file> --extension-id <id>` | Container, with a net-log from Chrome | The requests in the net-log whose `initiator` is `chrome-extension://<id>`. | PASS (exit code 0). FAIL (exit code 1) for a host that is not loopback. INCONCLUSIVE (exit code 2) if no request of the extension exists, because the bridge request is the positive control. |
+
+The bundle scan parses each JavaScript file. A URL in a comment cannot cause a request, so the scan lists it as `comment` and ignores it. Add a `REVIEWED` entry only after you read the code that uses the string. The scan does not include the npm dependencies of the server, because the socket check covers them at run time.
+
+The net-log check fails on each navigation of an MCP tab to a host that is not loopback. Chrome gives such a navigation the extension as its `initiator`, with the request type `main frame`. The soak tab shows `about:blank`, so the soak makes no navigation.
+
+Net-log procedure on macOS:
+
+1. Open `chrome://net-export`.
+2. Keep the default option "Strip private information". The log then keeps the URLs, but not the cookies and credentials.
+3. Click **Start Logging to Disk**. Save the file as `.local-chrome-mcp/netlog.json` in your checkout. The Dev Container can then read it.
+4. After the soak, click **Stop Logging**.
+5. In the container, run `npm run privacy:netlog -- .local-chrome-mcp/netlog.json --extension-id <id>`.
+6. Make sure that the output lists the bridge request `ws://127.0.0.1:<port>`, and that it ends with `RESULT: PASS`.
+
+If you cannot use `chrome://net-export`, quit Chrome and start it with a net-log flag:
+
+```sh
+open -a "Google Chrome" --args --log-net-log=<checkout>/.local-chrome-mcp/netlog.json
+```
+
 ## 6. Tool test matrix
 
 Each row must have at least one passing E2E test before v1.0. Test IDs are defined in the TSDs.

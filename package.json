@@ -18,7 +18,11 @@
     "test:e2e": "playwright test",
     "bench": "node --import ./e2e/ts-loader.mjs e2e/bench.ts",
     "dev:extension": "npm run dev -w @local-chrome-mcp/extension",
-    "token": "npm run token -w @local-chrome-mcp/mcp-server"
+    "token": "npm run token -w @local-chrome-mcp/mcp-server",
+    "soak": "node --import ./e2e/ts-loader.mjs e2e/soak.ts",
+    "privacy:bundles": "node --import ./e2e/ts-loader.mjs e2e/privacy-bundles.ts",
+    "privacy:netlog": "node --import ./e2e/ts-loader.mjs e2e/privacy-netlog.ts",
+    "privacy:sockets": "node --import ./e2e/ts-loader.mjs e2e/privacy-sockets.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

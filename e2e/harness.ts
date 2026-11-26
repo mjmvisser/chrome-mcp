@@ -156,11 +156,16 @@ export function envWithoutServerSettings(): Record<string, string> {
 
 /** The SDK transport, plus a read-only tap on the child stdout. It does not change the data flow. */
 class TappedTransport extends StdioClientTransport {
+  // A plain field, not a parameter property: Node type stripping cannot run a parameter
+  // property, and `npm run bench` and `npm run soak` load this file that way (D-104).
+  private readonly checker: StdoutChecker;
+
   constructor(
-    private readonly checker: StdoutChecker,
+    checker: StdoutChecker,
     params: ConstructorParameters<typeof StdioClientTransport>[0],
   ) {
     super(params);
+    this.checker = checker;
   }
 
   override start(): Promise<void> {
