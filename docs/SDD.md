@@ -262,7 +262,7 @@ Claude Code `.mcp.json` (no token; D-021):
 └── e2e/               Playwright tests and fixture site
 ```
 
-Root scripts: `build`, `typecheck`, `lint`, `test`, `test:e2e`, `bench`, `dev:extension` (esbuild watch), `token` (prints the token, and creates the file if needed).
+Root scripts: `build`, `typecheck`, `lint`, `test`, `test:e2e`, `bench`, `soak`, `privacy:bundles`, `privacy:sockets`, `privacy:netlog`, `dev:extension` (esbuild watch), `token` (prints the token, and creates the file if needed).
 
 ## 10. Test strategy
 
@@ -272,6 +272,8 @@ Root scripts: `build`, `typecheck`, `lint`, `test`, `test:e2e`, `bench`, `dev:ex
 | Integration | Vitest + `ws` | Bridge auth, request correlation, timeouts, takeover between two server processes, fake extension client. |
 | End-to-end | Playwright + Chromium in the container | Load the built extension in Playwright's full Chromium with `launchPersistentContext`. An MCP client spawns the server over stdio. Each tool and each `computer` action runs against a local fixture site (matrix in PLAN section 6). |
 | Benchmark | Node script `e2e/bench.ts` with the E2E harness (D-104) | NFR-3 latency numbers (B-064). Playwright Chromium in the container, or the real Chrome with `--real`. |
+| Soak | Node script `e2e/soak.ts` with the E2E harness (D-104, D-135) | One tool call each 10 s for 60 min through two servers that take over from each other, with service worker stops (B-092). Playwright Chromium in the container, or the real Chrome with `--real`. |
+| Privacy | Node scripts `e2e/privacy-*.ts` (D-136) | URL literals in the built bundles, the server sockets, and a Chrome net-log filtered to the requests of the extension (B-094, NFR-1). |
 | Manual | Checklist | Real Chrome on macOS through the VS Code forward: badge, Retina scaling, `cmd` keys, infobar, session switch, covered agent window. |
 
 Playwright needs Chromium and system libraries in the image. The Dockerfile installs them, so a rebuild keeps them (PLAN M0).
