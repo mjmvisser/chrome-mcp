@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-export interface NetLogRequest {
+interface NetLogRequest {
   url: string;
   method: string;
   /** For example `other` (the bridge WebSocket) or `main frame` (a navigation of a tab). */
@@ -20,7 +20,10 @@ export type NetLogResult = "PASS" | "FAIL" | "INCONCLUSIVE";
 /** Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE (D-136). */
 export const EXIT_CODES: Record<NetLogResult, number> = { PASS: 0, FAIL: 1, INCONCLUSIVE: 2 };
 
-/** The URL hostname (IPv6 without brackets) is `localhost`, `*.localhost`, `127.0.0.0/8`, or `::1`. */
+/**
+ * The URL hostname (IPv6 with or without brackets) is `localhost`, `*.localhost`, `127.0.0.0/8`,
+ * or `::1`. The bundle scan uses it too.
+ */
 export function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase();
   return (
@@ -93,6 +96,30 @@ export class NetLogFilter {
   }
 }
 
+/** `<scheme>//<host>` of a request URL. An unparseable URL gives itself, and its host is not loopback. */
+function requestOrigin(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return url;
+  }
+}
+
+/** One summary row for each origin and request type: `ok` or `FAIL`, the key, and the count. */
+export function requestRows(requests: readonly NetLogRequest[]): string[] {
+  const groups = new Map<string, { count: number; loopback: boolean }>();
+  for (const request of requests) {
+    const key = `${requestOrigin(request.url)}  ${request.requestType || "?"}`;
+    const group = groups.get(key) ?? { count: 0, loopback: request.loopback };
+    group.count++;
+    groups.set(key, group);
+  }
+  return [...groups].map(
+    ([key, group]) => `  ${group.loopback ? "ok  " : "FAIL"}  ${key}  (${group.count})`,
+  );
+}
+
 const USAGE = "Usage: npm run privacy:netlog -- <net-log file> --extension-id <id>";
 
 async function main(): Promise<number> {
@@ -115,19 +142,9 @@ async function main(): Promise<number> {
     return 1;
   }
 
-  const groups = new Map<string, { count: number; loopback: boolean }>();
-  for (const request of filter.requests) {
-    const url = new URL(request.url);
-    const key = `${url.protocol}//${url.host}  ${request.requestType || "?"}`;
-    const group = groups.get(key) ?? { count: 0, loopback: request.loopback };
-    group.count++;
-    groups.set(key, group);
-  }
   console.log(`URL requests in the log: ${filter.startJobs}`);
   console.log(`requests started by chrome-extension://${extensionId}: ${filter.requests.length}`);
-  for (const [key, group] of groups) {
-    console.log(`  ${group.loopback ? "ok  " : "FAIL"}  ${key}  (${group.count})`);
-  }
+  for (const row of requestRows(filter.requests)) console.log(row);
   const result = filter.result();
   const reasons: Record<NetLogResult, string> = {
     PASS: "",

@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { isLoopbackHostname } from "./privacy-netlog.js";
 
 const repoDir = fileURLToPath(new URL("..", import.meta.url));
 
@@ -12,7 +13,7 @@ const repoDir = fileURLToPath(new URL("..", import.meta.url));
  * URL literals that are not request targets. A template expression is written with `${}`. Add an
  * entry only after you read the code that uses the string.
  */
-export const REVIEWED: readonly { url: string; reason: string }[] = [
+const REVIEWED: readonly { url: string; reason: string }[] = [
   {
     url: "https://json-schema.org/draft/2020-12/schema",
     reason: "zod JSON Schema output: the `$schema` identifier. zod does not fetch it.",
@@ -49,22 +50,13 @@ export function urlHost(url: string): string | undefined {
   return host.includes("${") ? undefined : host.toLowerCase();
 }
 
-export function isLoopbackUrlHost(host: string): boolean {
-  return (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    /^127\.\d+\.\d+\.\d+$/.test(host) ||
-    host === "::1"
-  );
-}
-
 /** The class of a URL found in a literal (or in an HTML, CSS, or JSON file). */
 export function classifyUrl(url: string): UrlClass {
   if (REVIEWED.some((entry) => entry.url === url)) return "reviewed";
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase() ?? "";
   if (!NETWORK_SCHEMES.has(scheme)) return "non-network scheme";
   const host = urlHost(url);
-  return host !== undefined && isLoopbackUrlHost(host) ? "loopback" : "unreviewed";
+  return host !== undefined && isLoopbackHostname(host) ? "loopback" : "unreviewed";
 }
 
 export interface Finding {
@@ -139,17 +131,25 @@ function filesIn(dir: string, skip: (path: string) => boolean): string[] {
   });
 }
 
-/** The shipped files: the extension, and the server without its compiled tests and maps. */
-export function bundleFiles(): string[] {
+/** The `.js` files of a package `dist` directory, without the compiled tests. */
+function packageJsFiles(dir: string): string[] {
+  return filesIn(dir, (f) => f === join(dir, "test")).filter((f) => extname(f) === ".js");
+}
+
+/**
+ * The shipped files: the extension, the server, and the shared package that the server loads at
+ * run time. The server and the shared package without their compiled tests, maps, and `.d.ts` files.
+ */
+function bundleFiles(): string[] {
   const extensionDir = join(repoDir, "packages/extension/dist");
-  const serverDir = join(repoDir, "packages/mcp-server/dist");
   const extension = filesIn(extensionDir, () => false).filter((f) =>
     [".js", ".html", ".css", ".json"].includes(extname(f)),
   );
-  const server = filesIn(serverDir, (f) => f === join(serverDir, "test")).filter(
-    (f) => extname(f) === ".js",
-  );
-  return [...extension, ...server];
+  return [
+    ...extension,
+    ...packageJsFiles(join(repoDir, "packages/mcp-server/dist")),
+    ...packageJsFiles(join(repoDir, "packages/shared/dist")),
+  ];
 }
 
 function main(): number {

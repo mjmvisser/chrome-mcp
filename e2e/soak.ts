@@ -16,7 +16,7 @@ import { checkServerSockets } from "./privacy-sockets.js";
 import {
   CALL_INTERVAL_MS,
   activeClient,
-  hasPending,
+  continues,
   parseSoakArgs,
   resultCode,
   stopTimes,
@@ -86,6 +86,11 @@ async function containerSetup(): Promise<Setup> {
   return { clients: [harness.callTool, b.callTool], tabId, stopWorker };
 }
 
+/** The soak page of the real Chrome (D-137). The user serves `e2e/fixtures/site` on port 8080. */
+const REAL_PAGE = "http://localhost:8080/article.html";
+/** Text of the `h1` of the soak page. */
+const REAL_PAGE_MARKER = "How the tide tables are computed";
+
 /** The real Chrome. Both servers use the configuration of the session's server, as the benchmark. */
 async function realSetup(): Promise<Setup> {
   const env: Record<string, string> = {};
@@ -98,13 +103,24 @@ async function realSetup(): Promise<Setup> {
   const created = await a.callTool("tabs_create_mcp", { url: "about:blank" });
   const match = /^Created tabId (\d+) /.exec(created.text);
   if (created.isError || !match) throw new Error(`tabs_create_mcp failed: ${created.text}`);
+  const tabId = Number(match[1]);
+  // D-137: `read_page` needs a content script, so the soak tab shows the fixture page.
+  const loaded = await a.callTool("navigate", { tabId, url: REAL_PAGE, waitUntil: "load" });
+  const text = loaded.isError ? undefined : await a.callTool("get_page_text", { tabId });
+  if (!text || text.isError || !text.text.includes(REAL_PAGE_MARKER)) {
+    throw new Error(
+      `The soak page ${REAL_PAGE} did not load: ${(text ?? loaded).text}\n` +
+        "Start the fixture server with `python3 -m http.server 8080 -d e2e/fixtures/site`, " +
+        "and forward port 8080 in VS Code. Docs: docs/PLAN.md 5.1.",
+    );
+  }
   const stopWorker = async (): Promise<string> => {
     console.error(
       ">>> Stop the service worker now: chrome://serviceworker-internals, Agent Bridge, Stop.",
     );
     return "worker-stop: user asked to stop the worker";
   };
-  return { clients: [a.callTool, b.callTool], tabId: Number(match[1]), stopWorker };
+  return { clients: [a.callTool, b.callTool], tabId, stopWorker };
 }
 
 /** The tools of the 3-call rotation. Each is safe in a real browser. */
@@ -160,7 +176,7 @@ async function main(): Promise<void> {
 
   for (let tick = 0; ; tick++) {
     const tickMs = tick * CALL_INTERVAL_MS;
-    if (tickMs >= totalMs && !hasPending(records, tickMs)) break;
+    if (!continues(records, tickMs, totalMs)) break;
     if (tick > 0 && elapsed() > tickMs) {
       // The previous call ran past this tick. One call at a time, on a fixed 10 s schedule.
       skipped++;

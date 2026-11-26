@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const SERVER_ENTRY = "mcp-server/dist/index.js";
 
 /** Pids of the processes that run the MCP server, from `/proc/<pid>/cmdline`. */
-export function serverPids(): Set<number> {
+function serverPids(): Set<number> {
   const pids = new Set<number>();
   for (const name of readdirSync("/proc")) {
     if (!/^\d+$/.test(name)) continue;
@@ -30,7 +30,7 @@ export function addressHost(address: string): string {
   return host.replace(/^\[(.*)\]$/, "$1").replace(/%.*$/, "");
 }
 
-export function isLoopbackHost(host: string): boolean {
+function isLoopbackHost(host: string): boolean {
   return /^127\.\d+\.\d+\.\d+$/.test(host) || host === "::1" || /^::ffff:127\./i.test(host);
 }
 

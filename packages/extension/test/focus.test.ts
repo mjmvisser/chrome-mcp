@@ -16,6 +16,11 @@ beforeEach(() => {
     <div id="ce" contenteditable tabindex="0"><p id="ce-child" tabindex="0">x</p></div>
     <div id="plain" contenteditable="plaintext-only"></div>
     <div id="off" contenteditable="false" tabindex="0"></div>
+    <div id="upper" contenteditable="TRUE" tabindex="0"></div>
+    <div id="upper-off" contenteditable="False" tabindex="0"></div>
+    <div contenteditable="true"><p id="invalid-in-on" contenteditable="foo" tabindex="0">x</p></div>
+    <div contenteditable="false"><p id="invalid-in-off" contenteditable="foo" tabindex="0">x</p></div>
+    <p id="invalid" contenteditable="foo" tabindex="0">x</p>
     <button id="go">Go</button>
     <iframe id="frame" title="Menu"></iframe>
     <div id="host"></div>`;
@@ -60,5 +65,21 @@ describe("focus.describe (TSD-06 section 3.4, D-130)", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     document.designMode = "on";
     expect(focusDescribe()).toEqual({ editable: true });
+  });
+
+  it("ignores the case of the contenteditable value", () => {
+    focus("#upper");
+    expect(focusDescribe()).toEqual({ editable: true });
+    focus("#upper-off");
+    expect(focusDescribe()).toMatchObject({ editable: false });
+  });
+
+  it("lets an invalid contenteditable value inherit from the parent", () => {
+    focus("#invalid-in-on");
+    expect(focusDescribe()).toEqual({ editable: true });
+    for (const selector of ["#invalid-in-off", "#invalid"]) {
+      focus(selector);
+      expect(focusDescribe(), selector).toMatchObject({ editable: false });
+    }
   });
 });

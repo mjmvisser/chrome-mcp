@@ -40,6 +40,7 @@ An extension context is a context from `Runtime.executionContextCreated` whose `
 - The context rule drops a content script entry also when page code called the content script, for example through a DOM event dispatch.
 - An extension can add a `<script>` with a `chrome-extension:` URL to the page. That script runs in the main world of the page. The stack rule drops its entries when only its frames are on the stack, for example at its start or in a listener that Chrome calls.
 - The stack rule keeps an entry if a page frame is on the stack. Thus a page `console.error` call through an extension wrapper of `console.error` stays. A listener of a main-world extension script that page code calls synchronously also stays: the stack cannot show which of the two cases it is.
+- The stack rule reads only the synchronous frames (`callFrames`). It does not read the async parent stacks (`parent`). An extension wrapper of a `console` method that runs `await` before it calls the original method thus has only extension frames on its stack. The buffer then drops the page message.
 - Our content script also runs in an isolated world. It does not log to the page console. It sends its errors to the service worker as operation errors.
 - `Runtime.enable` sends `executionContextCreated` for the contexts that exist before it replays old messages. Thus the context rule also drops replayed entries. Verified in Chromium 1255 (OB-14, first read).
 - A service worker that adopted a session runs `Runtime.enable` again. Not verified: whether Chrome then sends `executionContextCreated` again for a session that has `Runtime` on. If it does not, only the stack rule applies to the contexts that existed before, until the next navigation.
@@ -110,7 +111,7 @@ Data URLs and requests from extensions are ignored. A request is from an extensi
 - Its URL starts with `chrome-extension:`.
 - Each frame of `initiator.stack` has a URL that starts with `chrome-extension:` (D-134). If the initiator has no stack frames, `initiator.url` is the only frame. Thus a request that the parser of an extension page starts is from an extension. A request whose initiator has no frames and no URL is not from an extension.
 
-The console buffer uses the same stack rule (section 2.1.1). A page `fetch` call through an extension wrapper of `fetch` has a page frame on the stack, so the request stays.
+The console buffer uses the same stack rule (section 2.1.1). A page `fetch` call through an extension wrapper of `fetch` has a page frame on the stack, so the request stays. The rule reads only the synchronous frames of `initiator.stack`, not its async parent stacks. If the wrapper runs `await` before it calls the original `fetch`, the stack has only extension frames, and the buffer drops the page request.
 
 Limit: the tab session does not get all Network events of an out-of-process iframe. Site isolation puts a cross-site iframe in a different process. Verified in Chromium 1255 (E2E test "a cross-site iframe"):
 

@@ -141,7 +141,7 @@ describe("validateShortcut: D-117 rules", () => {
   });
 });
 
-describe("validateShortcut: length limits (D-133)", () => {
+describe("validateShortcut: length limits (D-133, D-138)", () => {
   const param = (over: object) => ({ name: "p", ...over });
   const cases: [string, Partial<Shortcut>, Partial<Shortcut>, string][] = [
     ["name", { name: "n".repeat(100) }, { name: "n".repeat(101) }, "name"],
@@ -176,6 +176,12 @@ describe("validateShortcut: length limits (D-133)", () => {
       { params: [param({ description: "d".repeat(501) })] },
       "params.0.description",
     ],
+    [
+      "param default",
+      { params: [param({ default: "d".repeat(500) })] },
+      { params: [param({ default: "d".repeat(501) })] },
+      "params.0.default",
+    ],
   ];
 
   it.each(cases)(
@@ -184,7 +190,7 @@ describe("validateShortcut: length limits (D-133)", () => {
       expect(validateShortcut(shortcut(atLimit)).ok).toBe(true);
       const list = errors(shortcut(over));
       expect(list).toHaveLength(1);
-      expect(list[0]).toMatch(new RegExp(`^${path.replace(".", "\\.")}`));
+      expect(list[0]).toMatch(new RegExp(`^${path.replaceAll(".", "\\.")}`));
     },
   );
 });

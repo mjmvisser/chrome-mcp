@@ -1,4 +1,4 @@
-/** Pure parts of the soak test (B-092): arguments, schedule, failure judgment, and summary (D-135). */
+/** Pure parts of the soak test (B-092): arguments, schedule, failure judgment, and summary (D-135, D-137). */
 
 export interface SoakArgs {
   /** Use the real Chrome on the configured port instead of Playwright Chromium. */
@@ -47,13 +47,15 @@ export function parseSoakArgs(argv: string[]): SoakArgs {
 
 /** One call each 10 s (B-092). */
 export const CALL_INTERVAL_MS = 10_000;
-/** A failure with an expected code is recovered by a success within this time (D-135). */
-export const RECOVERY_MS = 60_000;
+/** A failure with an expected code is recovered by a success within this time after its end (D-137). */
+const RECOVERY_MS = 60_000;
+/** After the planned end, the calls continue for this time at most (D-137). */
+const TAIL_MS = 60_000;
 /**
  * Codes that a service worker restart or a takeover can give (D-135). `CLIENT_TIMEOUT` is the
  * MCP SDK request timeout (60 s by default).
  */
-export const EXPECTED_CODES: ReadonlySet<string> = new Set([
+const EXPECTED_CODES: ReadonlySet<string> = new Set([
   "NOT_CONNECTED",
   "TIMEOUT",
   "BRIDGE_TAKEN_OVER",
@@ -96,26 +98,35 @@ export interface CallRecord {
   takeover: boolean;
 }
 
-export type Verdict = "recovered" | "unrecovered" | "pending";
+type Verdict = "recovered" | "unrecovered" | "pending";
 
 /**
- * The verdict of the failed call at `index` (D-135). An unexpected code is unrecovered at once.
- * An expected code is recovered if a later call of either client succeeds and starts within
- * `RECOVERY_MS` after the start of the failed call. Without such a call, it is `pending` while
- * that time is not over at `nowMs`, else unrecovered.
+ * The verdict of the failed call at `index` (D-135, D-137). An unexpected code is unrecovered at
+ * once. An expected code is recovered if a later call of either client succeeds and starts within
+ * `RECOVERY_MS` after the end of the failed call. Without such a call, it is `pending` while that
+ * time is not over at `nowMs`, else unrecovered.
  */
 export function verdict(records: CallRecord[], index: number, nowMs: number): Verdict {
   const failed = records[index] as CallRecord;
   if (!EXPECTED_CODES.has(failed.code ?? "")) return "unrecovered";
-  const limit = failed.startMs + RECOVERY_MS;
+  const limit = failed.startMs + failed.durationMs + RECOVERY_MS;
   const recovered = records.slice(index + 1).some((record) => record.ok && record.startMs <= limit);
   if (recovered) return "recovered";
   return nowMs <= limit ? "pending" : "unrecovered";
 }
 
-/** True while a failure waits for its verdict at `nowMs`. The soak then continues after the end. */
+/** True while a failure waits for its verdict at `nowMs`. */
 export function hasPending(records: CallRecord[], nowMs: number): boolean {
   return records.some((r, i) => !r.ok && verdict(records, i, nowMs) === "pending");
+}
+
+/**
+ * True if the soak makes a call at the tick `tickMs` (D-137). Before the planned end `totalMs`,
+ * always. After it, while a failure waits for its verdict, for `TAIL_MS` at most.
+ */
+export function continues(records: CallRecord[], tickMs: number, totalMs: number): boolean {
+  if (tickMs < totalMs) return true;
+  return tickMs < totalMs + TAIL_MS && hasPending(records, tickMs);
 }
 
 /** Nearest-rank percentile. */
@@ -124,7 +135,7 @@ function percentile(samples: number[], p: number): number {
   return sorted[Math.max(1, Math.ceil((p / 100) * sorted.length)) - 1] as number;
 }
 
-export interface SoakSummary {
+interface SoakSummary {
   text: string;
   unrecovered: number;
   pass: boolean;

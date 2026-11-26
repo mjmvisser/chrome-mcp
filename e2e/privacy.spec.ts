@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { classifyUrl, scanJs, scanText, urlHost } from "./privacy-bundles.js";
-import { EXIT_CODES, NetLogFilter } from "./privacy-netlog.js";
+import { EXIT_CODES, NetLogFilter, requestRows } from "./privacy-netlog.js";
 import { addressHost, serverSockets } from "./privacy-sockets.js";
 
 // B-094: the pure parts of the privacy check (D-136). No browser.
@@ -105,4 +105,15 @@ test("NetLogFilter keeps the extension requests and judges the hosts (D-136)", (
   expect(run(netLog([bridge], false)).result()).toBe("PASS");
   expect(run(['"events": [', `${JSON.stringify(bridge)},`]).hasConstants).toBe(false);
   expect(EXIT_CODES).toEqual({ PASS: 0, FAIL: 1, INCONCLUSIVE: 2 });
+});
+
+test("an unparseable URL of the extension gives a FAIL row with the raw URL", () => {
+  const bridge = start("ws://127.0.0.1:18765/", `chrome-extension://${ID}`);
+  const broken = start("http://exa mple.com:99999/", `chrome-extension://${ID}`);
+  const filter = run(netLog([bridge, broken]));
+  expect(filter.result()).toBe("FAIL");
+  expect(requestRows(filter.requests)).toEqual([
+    "  ok    ws://127.0.0.1:18765  other  (1)",
+    "  FAIL  http://exa mple.com:99999/  other  (1)",
+  ]);
 });

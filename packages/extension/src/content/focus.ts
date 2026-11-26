@@ -18,9 +18,15 @@ function isEditable(el: Element): boolean {
     return TYPED_INPUT_TYPES.has(el.type) && !el.disabled && !el.readOnly;
   }
   if (document.designMode === "on") return true;
-  // The nearest `contenteditable` attribute decides, also for a child of an editing host.
-  const host = el.closest("[contenteditable]");
-  return host !== null && EDITABLE_VALUES.has(host.getAttribute("contenteditable") ?? "");
+  // The nearest valid `contenteditable` value decides, also for a child of an editing host. The
+  // value ignores case. An invalid value inherits from the parent, as in HTML.
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const value = node.getAttribute("contenteditable")?.toLowerCase();
+    if (value === undefined) continue;
+    if (EDITABLE_VALUES.has(value)) return true;
+    if (value === "false") return false;
+  }
+  return false;
 }
 
 /** `focus.describe`: is the focused element of the page editable (D-130)? */

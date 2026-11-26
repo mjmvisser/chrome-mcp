@@ -233,12 +233,14 @@ Options:
 | `--stop-minutes <n>` | 5 | Time between service worker stops. The first stop is at half this time (D-135). |
 | `--log <file>` | `.local-chrome-mcp/soak-<time>.log` | Log file. It gets one line for each call and the summary. |
 
-Failure rule (D-135):
+With `--real`, the soak tab shows the fixture page `http://localhost:8080/article.html` (D-137). `read_page` needs a content script, and `about:blank` has none. If the page does not load at the start, the script stops with exit code 1 before the first soak call. The message then tells you to start the fixture server and to forward port 8080. Without `--real`, the soak uses the fixture site of the E2E harness.
+
+Failure rule (D-135, D-137):
 
 - A failure is a tool result with `isError`, or an error from the MCP client. A client timeout (60 s, the MCP SDK default) has the code `CLIENT_TIMEOUT`.
-- A failure with `NOT_CONNECTED`, `TIMEOUT`, `BRIDGE_TAKEN_OVER`, or `CLIENT_TIMEOUT` is recovered if a call of either server succeeds and starts within 60 s after the failed call started.
+- A failure with `NOT_CONNECTED`, `TIMEOUT`, `BRIDGE_TAKEN_OVER`, or `CLIENT_TIMEOUT` is recovered if a call of either server succeeds and starts within 60 s after the failed call ended. Example: a `CLIENT_TIMEOUT` that starts at 0 s ends at 60 s. The script skips the 60 s mark, so a success at 70 s recovers it.
 - A failure with another code is unrecovered at once.
-- After the planned end, the calls continue until the first success, for a maximum of 60 s.
+- After the planned end, the calls continue until the first success, for a maximum of 60 s. This applies only while a failure has no result yet. A failure that has no result after the 60 s is unrecovered.
 - The soak passes with 0 unrecovered failures, 0 socket violations (section 5.2), and clean server stdout (MS-3). The exit code is 0 for a pass and 1 for a fail.
 
 A service worker stop gives some `NOT_CONNECTED` failures. Each one takes 5 s, because a call waits that long for the extension. The keep-alive alarm (30 s) starts the service worker again, and the next call succeeds. In the container, the script stops the service worker itself with CDP `Target.closeTarget`, as EX-4 does.
@@ -254,10 +256,13 @@ Procedure on macOS, with the net-log of section 5.2:
 
    Caution: the soak takes over the browser from the Claude Code session (D-008). Do not use browser tools in Claude Code during the soak, because each takeover changes the results.
 
-5. In a terminal in the container, run `npm run soak -- --real`.
-6. When the script writes `>>> Stop the service worker now`, open `chrome://serviceworker-internals`. Find the entry whose scope is `chrome-extension://<id>/`, with the extension ID of step 2, and click **Stop**. The script writes this message at 2.5 min, and then each 5 min.
-7. After 60 min, read the summary. It ends with `RESULT: PASS` or `RESULT: FAIL`.
-8. Stop the net-log and do its check (section 5.2, steps 4-6).
+5. In a terminal in the container, start the fixture server: `python3 -m http.server 8080 -d e2e/fixtures/site`.
+6. Make sure that VS Code forwards port 8080. The **Ports** view shows the forwarded ports.
+7. In another terminal in the container, run `npm run soak -- --real`.
+8. When the script writes `>>> Stop the service worker now`, open `chrome://serviceworker-internals`. Find the entry whose scope is `chrome-extension://<id>/`, with the extension ID of step 2, and click **Stop**. The script writes this message at 2.5 min, and then each 5 min.
+9. After 60 min, read the summary. It ends with `RESULT: PASS` or `RESULT: FAIL`.
+10. Stop the net-log and do its check (section 5.2, steps 4-6).
+11. Stop the fixture server: press Ctrl+C in its terminal.
 
 ### 5.2 Privacy check (B-094)
 
@@ -265,13 +270,13 @@ The privacy check has 3 parts (D-136). NFR-1 is the requirement.
 
 | Command | Where | Check | Result |
 |---|---|---|---|
-| `npm run privacy:bundles` | Container, after `npm run build` | URL literals in `packages/extension/dist` and in `packages/mcp-server/dist` (without `dist/test`). | PASS, or FAIL (exit code 1) for each URL that is not loopback, not of a non-network scheme such as `chrome://`, and not in the `REVIEWED` list of `e2e/privacy-bundles.ts`. |
+| `npm run privacy:bundles` | Container, after `npm run build` | URL literals in `packages/extension/dist`, `packages/mcp-server/dist`, and `packages/shared/dist`. The server loads `@local-chrome-mcp/shared` from `packages/shared/dist` at run time. In the server and the shared package, the scan reads only the `.js` files, without `dist/test`. | PASS, or FAIL (exit code 1) for each URL that is not loopback, not of a non-network scheme such as `chrome://`, and not in the `REVIEWED` list of `e2e/privacy-bundles.ts`. |
 | `npm run privacy:sockets` | Container, while a server runs | The TCP and UDP sockets (`ss -tunap`) of each process that runs `mcp-server/dist/index.js`. | PASS, or FAIL (exit code 1) for an address that is not loopback, or if no server socket exists. The soak does this check after each call. |
 | `npm run privacy:netlog -- <file> --extension-id <id>` | Container, with a net-log from Chrome | The requests in the net-log whose `initiator` is `chrome-extension://<id>`. | PASS (exit code 0). FAIL (exit code 1) for a host that is not loopback. INCONCLUSIVE (exit code 2) if no request of the extension exists, because the bridge request is the positive control. |
 
 The bundle scan parses each JavaScript file. A URL in a comment cannot cause a request, so the scan lists it as `comment` and ignores it. Add a `REVIEWED` entry only after you read the code that uses the string. The scan does not include the npm dependencies of the server, because the socket check covers them at run time.
 
-The net-log check fails on each navigation of an MCP tab to a host that is not loopback. Chrome gives such a navigation the extension as its `initiator`, with the request type `main frame`. The soak tab shows `about:blank`, so the soak makes no navigation.
+The net-log check fails on each navigation of an MCP tab to a host that is not loopback. Chrome gives such a navigation the extension as its `initiator`, with the request type `main frame`. With `--real`, the soak makes one navigation: the soak tab opens `http://localhost:8080/article.html`. Its host is loopback, so the check accepts it.
 
 Net-log procedure on macOS:
 

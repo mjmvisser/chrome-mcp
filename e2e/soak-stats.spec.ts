@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   activeClient,
+  continues,
   hasPending,
   parseSoakArgs,
   resultCode,
@@ -58,10 +59,16 @@ test("resultCode and thrownCode give the error code", () => {
   expect(thrownCode(new Error("closed"))).toBe("CLIENT_ERROR");
 });
 
-function call(startS: number, ok: boolean, code?: string, client: "A" | "B" = "A"): CallRecord {
+function call(
+  startS: number,
+  ok: boolean,
+  code?: string,
+  client: "A" | "B" = "A",
+  durationMs = 5,
+): CallRecord {
   return {
     startMs: startS * 1000,
-    durationMs: 5,
+    durationMs,
     client,
     tool: "tabs_context_mcp",
     ok,
@@ -70,7 +77,7 @@ function call(startS: number, ok: boolean, code?: string, client: "A" | "B" = "A
   };
 }
 
-test("an expected code recovers with a success of either client within 60 s (D-135)", () => {
+test("an expected code recovers with a success of either client within 60 s after its end (D-137)", () => {
   const records = [
     call(0, false, "NOT_CONNECTED"),
     call(10, false, "TIMEOUT"),
@@ -87,6 +94,27 @@ test("an expected code recovers with a success of either client within 60 s (D-1
   expect(verdict([call(0, false, "CLIENT_TIMEOUT"), call(30, true)], 0, Infinity)).toBe(
     "recovered",
   );
+
+  // A 60 s client timeout ends at 60 s. The soak skips the tick at 60 s, so the next call starts
+  // at 70 s, 10 s after the end of the failed call.
+  const timeout = call(0, false, "CLIENT_TIMEOUT", "A", 60_000);
+  expect(verdict([timeout, call(70, true, undefined, "B")], 0, Infinity)).toBe("recovered");
+  expect(verdict([timeout], 0, 119_000)).toBe("pending");
+  expect(verdict([timeout, call(121, true)], 0, Infinity)).toBe("unrecovered");
+});
+
+test("after the planned end, the calls continue while a failure is pending, for 60 s at most (D-137)", () => {
+  const total = 120_000;
+  expect(continues([], 110_000, total)).toBe(true);
+  expect(continues([call(100, true)], 120_000, total)).toBe(false);
+  const pending = [call(110, false, "NOT_CONNECTED")];
+  expect(continues(pending, 120_000, total)).toBe(true);
+  expect(continues([...pending, call(120, true)], 130_000, total)).toBe(false);
+  // Each tail call fails with an expected code, so a failure is always pending.
+  const failing = [110, 120, 130, 140, 150, 160, 170].map((s) => call(s, false, "TIMEOUT"));
+  expect(hasPending(failing, 180_000)).toBe(true);
+  expect(continues(failing, 170_000, total)).toBe(true);
+  expect(continues(failing, 180_000, total)).toBe(false);
 });
 
 test("any other code is unrecovered at once (D-135)", () => {

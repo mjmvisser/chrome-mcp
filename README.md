@@ -155,7 +155,7 @@ If you select **All sites**, the extension does not block hosts. Do this only if
 
 Most tools attach the Chrome debugger to the MCP tab. At the first attach, Chrome shows an infobar that says the extension "started debugging this browser". This is normal. The infobar makes the viewport approximately 55 CSS px shorter. The project does not hide it (D-007).
 
-If you click **Cancel** in the infobar, the debugger detaches from the tab. The next tool call on that tab fails with `DEBUGGER_DETACHED` one time, so that Claude asks you before it continues. The call after that attaches again, and the infobar comes back. If you open DevTools on an MCP tab, the result is the same.
+If you click **Cancel** in the infobar, the debugger detaches from the tab. The next tool call on that tab that needs the debugger fails with `DEBUGGER_DETACHED` one time, so that Claude asks you before it continues. Examples are a `computer` click, `type`, or `key`, and `javascript_tool`. Screenshots, `navigate`, `read_page`, `find`, `get_page_text`, and `form_input` do not attach the debugger after a Cancel, so they still work (D-094, D-095). The next call that needs the debugger after the failed call attaches again, and the infobar comes back. If you open DevTools on an MCP tab, the result is the same.
 
 The extension detaches from all tabs after 60 s with no bridge connection. The infobar then closes.
 
@@ -210,7 +210,7 @@ The extension defines no keyboard commands.
 | Tool fails with `DOMAIN_NOT_ALLOWED`, or the tab shows "Host not allowed" | The allowlist blocks the host. | Approve the domain in the popup (see [Allowlist](#allowlist)). |
 | Tool fails with `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP` | You closed the agent window or the tab, or the tab is not in the MCP group. | Ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. It opens a new agent window. |
 | Infobar "started debugging this browser" | The extension attached the debugger. | No action is necessary (see [Debugging infobar](#debugging-infobar)). |
-| Tool fails with `DEBUGGER_DETACHED` | You clicked **Cancel** in the infobar, or opened DevTools on the tab. Or the session ended while an action ran: then the action can have run. | Tell Claude to continue. The next call attaches again. |
+| Tool fails with `DEBUGGER_DETACHED` | You clicked **Cancel** in the infobar, or opened DevTools on the tab. Or the session ended while an action ran: then the action can have run. | Tell Claude to continue. The next call that needs the debugger attaches again. |
 | Tool fails with `DEBUGGER_BLOCKED` | Another extension has a frame in the page, for example the inline menu of a password manager. Chrome does not let an extension debug that page (D-094). | Turn off the inline menu of that extension for the site, or turn off that extension. `read_page`, `find`, `get_page_text`, `form_input`, and `computer` `screenshot` still work. |
 | `computer` `type` output has the line `warning: focus is on ... not on an editable element` | No editable element has the focus. The text went to the focused element, for example the frame of another extension (D-130). | Ask Claude to click the field first and to check the field value. |
 | Tool fails with `FILE_ACCESS_REQUIRED` | `upload_image` with `path`, and the extension has no file access. | Turn on **Allow access to file URLs** (see [File uploads from the Mac](#file-uploads-from-the-mac)). |

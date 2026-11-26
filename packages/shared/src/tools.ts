@@ -65,7 +65,7 @@ export const ShortcutSchema = z.object({
         name: z.string().min(1).max(64),
         description: z.string().max(500).optional(),
         required: z.boolean().optional(),
-        default: scalar.optional(),
+        default: z.union([z.string().max(500), z.number(), z.boolean()]).optional(),
       }),
     )
     .max(20)
@@ -354,7 +354,7 @@ export const toolDefinitions = {
     description:
       "Save a shortcut, or delete one. Give exactly one of shortcut and deleteId. " +
       "A shortcut has id ([a-z0-9-], 1-64 characters), name, optional description and params, and 1-50 steps of { tool, args }. " +
-      "Limits: name 1-100 characters; description at most 1000; at most 20 params, each with name 1-64 characters and description at most 500. " +
+      "Limits: name 1-100 characters; description at most 1000; at most 20 params, each with name 1-64 characters, description at most 500, and a string default at most 500. " +
       "String values in args can hold {{param}} placeholders. A value that is only a placeholder keeps the parameter type. " +
       "Steps cannot call shortcuts_execute, shortcuts_save, or update_plan. Each step's args are validated against that tool's schema. " +
       "Errors: INVALID_ARGUMENT.",

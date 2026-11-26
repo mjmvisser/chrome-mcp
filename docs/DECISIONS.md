@@ -1080,6 +1080,7 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - A check of the server sockets with `ss -tunap` (TCP and UDP) after each soak call. An address that is not loopback fails.
 - **Alternatives:** Also scan the production dependencies of the server; one `ss -tanp` check (TCP only), as the B-094 text says; a net-log without extension requests passes.
 - **Reason:** The product owner chose it on 2026-11-26, at the start of the B-094 work. The socket check at run time covers the dependencies of the server, so a static scan of `node_modules` adds many reviewed entries and little coverage. UDP shows a DNS lookup. One `ss` check can miss a short socket. A log without the bridge request cannot show that the filter works.
+- **Scope note:** The bundle scan also covers `packages/shared/dist`, because the server loads the `shared` package from it at run time. It is part of the built bundles of the server.
 
 ## D-137: Soak test: recovery window from the end of the failed call, fixture page in real mode
 
