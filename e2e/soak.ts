@@ -115,8 +115,8 @@ async function realSetup(): Promise<Setup> {
         "and forward port 8080 in VS Code. Docs: docs/PLAN.md 5.1.",
     );
   }
-  // D-139: the soak waits for Enter, and makes no calls while it waits. `terminal: false` keeps
-  // the terminal in line mode, so Ctrl+C still sends SIGINT.
+  // D-140: the promise ends when the user presses Enter. `terminal: false` keeps the terminal in
+  // line mode, so Ctrl+C still sends SIGINT.
   const stopWorker = async (): Promise<string> => {
     const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
     try {
@@ -181,6 +181,7 @@ async function main(): Promise<void> {
   const socketViolations: string[] = [];
   let skipped = 0;
   let lastClient = 0; // Server A owns the bridge after the setup.
+  let pendingStop: Promise<void> | undefined; // A stop prompt that waits for Enter.
   const start = performance.now();
   const elapsed = (): number => performance.now() - start;
   const stamped = (ms: number, text: string): string =>
@@ -201,10 +202,19 @@ async function main(): Promise<void> {
       log(stamped(elapsed(), "interrupted"));
       break;
     }
-    while (stops.length > 0 && (stops[0] as number) <= tickMs) {
-      stops.shift();
-      log(stamped(elapsed(), await setup.stopWorker()));
+    if (stops.length > 0 && (stops[0] as number) <= tickMs) {
+      // D-140: one prompt covers all stops that are due. The calls continue while it waits.
+      while (stops.length > 0 && (stops[0] as number) <= tickMs) stops.shift();
+      if (pendingStop === undefined) {
+        const stop = setup.stopWorker().then((line) => {
+          log(stamped(elapsed(), line));
+          pendingStop = undefined;
+        });
+        if (args.real) pendingStop = stop;
+        else await stop;
+      }
     }
+    if (stopController.signal.aborted) break;
 
     const clientIndex = activeClient(tickMs, switchMs);
     const client = clientIndex === 0 ? "A" : "B";
@@ -275,6 +285,10 @@ async function main(): Promise<void> {
       `failure at +${(r.startMs / 1000).toFixed(1)}s, ${r.client} ${r.tool} ${r.code}: ` +
         verdict(records, i, Infinity),
     );
+  }
+  if (pendingStop !== undefined) {
+    stopController.abort(); // Ends the open stop prompt.
+    await pendingStop;
   }
   const summary = summarize(records, skipped, socketViolations, stdoutViolation);
   appendFileSync(logFile, `\n${summary.text}\n`);

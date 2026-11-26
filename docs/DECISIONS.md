@@ -145,7 +145,8 @@ Rules:
 | D-136 | 2026-11-26 | Privacy check: scope and results | Accepted |
 | D-137 | 2026-11-26 | Soak test: recovery window from the end of the failed call, fixture page in real mode | Accepted |
 | D-138 | 2026-11-26 | Length limits in the shortcut schema, with the parameter default | Accepted |
-| D-139 | 2026-11-26 | Soak test: the real mode waits for Enter after each stop prompt | Accepted |
+| D-139 | 2026-11-26 | Soak test: the real mode waits for Enter after each stop prompt | Superseded by D-140 |
+| D-140 | 2026-11-26 | Soak test: the calls continue while a stop prompt waits for Enter | Accepted |
 
 ---
 
@@ -1103,3 +1104,11 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** With `--real`, the soak waits for Enter after each prompt to stop the service worker (B-092). It makes no calls while it waits, and it logs each missed 10 s mark as `skipped`. The log line `worker-stop: the user confirmed the stop` gives the time of the stop. The stop schedule of D-135 gives the earliest time of each prompt.
 - **Alternatives:** Only print the prompt, and do not wait; wait for Enter, and continue the calls while the script waits.
 - **Reason:** The product owner asked for it on 2026-11-26, after a real soak in which the user missed the prompts, so no stop occurred. A pause keeps the script at one call at a time. With calls during the wait, the log cannot show when the stop occurred.
+
+**Superseded by D-140.** In a real soak, the user pressed Enter 37 min after the first prompt. After that, the script skipped the missed 10 s marks, and the stops that were due gave one prompt after another. Two `NOT_CONNECTED` failures had no later call within 60 s, so the soak failed because of the script.
+
+## D-140: Soak test: the calls continue while a stop prompt waits for Enter
+
+- **Decision:** With `--real`, the soak shows the prompt to stop the service worker and waits for Enter, as in D-139. The 10 s calls continue while the prompt waits. If more stop times come due before Enter, the script drops them and shows no other prompt. The log line `worker-stop: the user confirmed the stop` gives the time of each Enter. After Ctrl+C, the script makes no more calls.
+- **Alternatives:** Pause the calls while the prompt waits, and after Enter restart the call schedule and the stop schedule from the time of the Enter.
+- **Reason:** The product owner chose it on 2026-11-26, after the failed soak of D-139. A late Enter cannot cause a failure, and the run stays at 60 min. The time of a stop is the time of its Enter, within the few seconds that the user needs to press it.
