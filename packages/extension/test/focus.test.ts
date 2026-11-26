@@ -82,4 +82,10 @@ describe("focus.describe (TSD-06 section 3.4, D-130)", () => {
       expect(focusDescribe(), selector).toMatchObject({ editable: false });
     }
   });
+
+  it("stops at contenteditable=false inside an editable ancestor", () => {
+    document.body.innerHTML = `<div contenteditable="true"><p id="locked" contenteditable="false" tabindex="0">x</p></div>`;
+    focus("#locked");
+    expect(focusDescribe()).toMatchObject({ editable: false });
+  });
 });

@@ -1080,11 +1080,11 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - A check of the server sockets with `ss -tunap` (TCP and UDP) after each soak call. An address that is not loopback fails.
 - **Alternatives:** Also scan the production dependencies of the server; one `ss -tanp` check (TCP only), as the B-094 text says; a net-log without extension requests passes.
 - **Reason:** The product owner chose it on 2026-11-26, at the start of the B-094 work. The socket check at run time covers the dependencies of the server, so a static scan of `node_modules` adds many reviewed entries and little coverage. UDP shows a DNS lookup. One `ss` check can miss a short socket. A log without the bridge request cannot show that the filter works.
-- **Scope note:** The bundle scan also covers `packages/shared/dist`, because the server loads the `shared` package from it at run time. It is part of the built bundles of the server.
+- **Scope note:** The bundle scan also covers `packages/shared/dist`, because the server loads the `shared` package from it at run time. The product owner accepted this scope on 2026-11-26, after the M9 code review.
 
 ## D-137: Soak test: recovery window from the end of the failed call, fixture page in real mode
 
-- **Decision:** D-135 stays, with two changes (B-092):
+- **Decision:** D-135 stays, with these changes (B-092):
   - The 60 s recovery window starts at the end of the failed call, not at its start. A failure with `NOT_CONNECTED`, `TIMEOUT`, `BRIDGE_TAKEN_OVER`, or a client timeout is recovered if a call of either client succeeds and starts within 60 s after the failed call ended.
   - After the planned end, the calls continue until the first success, for a maximum of 60 s in total.
   - With `--real`, the soak tab shows the fixture page `http://localhost:8080/article.html`. The user serves `e2e/fixtures/site` on port 8080 and forwards that port in VS Code.
@@ -1095,4 +1095,4 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 
 - **Decision:** The limits of D-133 stay. A string parameter `default` also has at most 500 characters (B-118, TSD-02). A value outside a limit fails schema validation.
 - **Alternatives:** A limit of 100 characters; a limit of 1000 characters.
-- **Reason:** The product owner chose it on 2026-11-26, after the M9 code review. `shortcuts_list` shows each default, so without a limit one long default still hid later shortcuts. 500 characters is the limit of a parameter description. One line then has at most about 23000 characters (an estimate), so each line fits in the 80000-character cap (D-122).
+- **Reason:** The product owner chose it on 2026-11-26, after the M9 code review. `shortcuts_list` shows each default, so without a limit one long default still hid later shortcuts. 500 characters is the limit of a parameter description. One line then has at most about 23000 characters of plain text. `shortcuts_list` writes `name` and each `default` as JSON, so control characters become 6-character escapes, and the worst case is about 73500 characters (an estimate). Each line still fits in the 80000-character cap (D-122).
