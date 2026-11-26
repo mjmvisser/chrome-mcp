@@ -146,7 +146,8 @@ Rules:
 | D-137 | 2026-11-26 | Soak test: recovery window from the end of the failed call, fixture page in real mode | Accepted |
 | D-138 | 2026-11-26 | Length limits in the shortcut schema, with the parameter default | Accepted |
 | D-139 | 2026-11-26 | Soak test: the real mode waits for Enter after each stop prompt | Superseded by D-140 |
-| D-140 | 2026-11-26 | Soak test: the calls continue while a stop prompt waits for Enter | Accepted |
+| D-140 | 2026-11-26 | Soak test: the calls continue while a stop prompt waits for Enter | Superseded by D-141 |
+| D-141 | 2026-11-26 | Soak test: the soak clock stops while a stop prompt waits for Enter | Accepted |
 
 ---
 
@@ -1112,3 +1113,11 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** With `--real`, the soak shows the prompt to stop the service worker and waits for Enter, as in D-139. The 10 s calls continue while the prompt waits. If more stop times come due before Enter, the script drops them and shows no other prompt. The log line `worker-stop: the user confirmed the stop` gives the time of each Enter. After Ctrl+C, the script makes no more calls.
 - **Alternatives:** Pause the calls while the prompt waits, and after Enter restart the call schedule and the stop schedule from the time of the Enter.
 - **Reason:** The product owner chose it on 2026-11-26, after the failed soak of D-139. A late Enter cannot cause a failure, and the run stays at 60 min. The time of a stop is the time of its Enter, within the few seconds that the user needs to press it.
+
+**Superseded by D-141.** In the next real soak, the later call lines moved the prompt out of view, and the user did not see it. No service worker stop occurred in 60 min.
+
+## D-141: Soak test: the soak clock stops while a stop prompt waits for Enter
+
+- **Decision:** With `--real`, the soak shows the prompt to stop the service worker and waits for Enter for an unlimited time. It makes no calls while it waits, so the prompt stays the last line in the terminal. The soak clock stops during the wait: the call schedule, the stop schedule, the planned run time, and the recovery windows of D-137 do not include it. The log line of the stop gives the wait time. In the container, the script stops the service worker itself, so the wait is a few ms.
+- **Alternatives:** Repeat the prompt with a terminal bell each 30 s until Enter, while the calls continue; keep D-140 and ask the user to watch the terminal.
+- **Reason:** The product owner chose it on 2026-11-26. The user does not watch the terminal during the soak, and the terminal bell is off. A paused soak cannot fail because of a late Enter, and the run takes 60 min plus the waits.
