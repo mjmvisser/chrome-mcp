@@ -69,8 +69,8 @@ Checks:
 
 - [ ] All tests listed in B-016 and B-024 pass.
 - [ ] `claude mcp list` shows the `local-chrome` server as connected.
-- [ ] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
-- [ ] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
+- [x] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
+- [x] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
 
 ### M2: Session takeover
 
@@ -79,7 +79,7 @@ Tasks: B-020 to B-023.
 Checks:
 
 - [ ] All tests listed in B-023 pass.
-- [ ] **Manual (user):** start Claude Code in a terminal and in the VS Code panel. Call `tabs_context_mcp` from each in turn. Each call works. The popup owner label changes each time and tells the two sessions apart.
+- [x] **Manual (user):** start Claude Code in a terminal and in the VS Code panel. Call `tabs_context_mcp` from each in turn. Each call works. The popup owner label changes each time and tells the two sessions apart.
 
 ### M3: Permissions, navigation, E2E harness
 
@@ -194,6 +194,17 @@ Checks:
 - [ ] Privacy check (B-094) passes.
 - [ ] Each Proposed entry in DECISIONS.md is Accepted, changed, or superseded.
 - [ ] Every row in the tool test matrix (section 6) has a passing test.
+
+Manual checklist result (B-093, 2026-11-26, Chrome 158 arm64, Mac mini with an external non-Retina display, device pixel ratio 1, fixture site on port 8080, default allowlist with `example.org`):
+
+- Pass, steps 5-8: `tabs_context_mcp`, `navigate`, a screenshot, and a click on the first link reached "Fixture Page 2". A new agent window opened behind the window of the user, which kept the focus. After the user closed the agent window, a screenshot gave `TAB_NOT_FOUND` with the hint.
+- Pass, M1: after the server stopped, the badge showed `OFF` at once. After `/mcp` Reconnect, it showed `ON` in less than 10 s. The new agent window had the orange "MCP Agent" group.
+- Pass, M2: calls from the VS Code panel session and from a terminal session worked in turn. The popup Session row changed from `claude-code chrome-mcp#2538993` to `claude-code chrome-mcp#2541538` and back. Both sessions have the client name `claude-code`, so only the server pid tells them apart.
+- Pass, M3: `navigate` to `https://example.com` gave `DOMAIN_NOT_ALLOWED`. After the user added `example.com` in the popup, the next call loaded "Example Domain" in 956 ms. After the user removed it, the call failed again.
+- Pass, M5, on `input.html`: screenshots of 1280 × 623 px at scale 1 before and after the first click; click accuracy (`trusted: true`); `cmd+a`, `Backspace`, and `cmd+z`; a capture of a covered window shows the current page; `DEBUGGER_DETACHED` once after Cancel, then a normal click; `Page.crash` (D-089).
+- Pass, M7: `recordings/m9-manual-check.gif` from 10 `computer` actions has 11 frames, 800 × 389 px, 73429 bytes, and 0 dropped frames. macOS Preview showed the actions.
+- Not tested in this run: steps 1-4. The fresh-clone check covers them. 1Password did not block a call, because `input.html` has no sign-in form.
+- Findings: none.
 
 ## 4. Risks to the plan
 
