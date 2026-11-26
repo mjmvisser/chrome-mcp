@@ -141,6 +141,8 @@ Rules:
 | D-132 | 2026-11-25 | An `upload_image` coordinate drop uses the deep hit test | Accepted |
 | D-133 | 2026-11-25 | Length limits in the shortcut schema | Accepted |
 | D-134 | 2026-11-25 | An entry or request counts as from an extension only when all its stack frames are extension frames | Accepted |
+| D-135 | 2026-11-26 | Soak test: unrecovered failures and the stop schedule | Accepted |
+| D-136 | 2026-11-26 | Privacy check: scope and results | Accepted |
 
 ---
 
@@ -1054,3 +1056,23 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** The console buffer and the network buffer use one stack rule (B-111, TSD-07). A console entry, an exception, or a request counts as from an extension, and the buffer drops it, when every frame of its stack (or initiator stack) has a `chrome-extension:` URL. The console buffer also drops each entry from an extension execution context (D-131).
 - **Alternatives:** The top frame decides in both buffers; the console buffer uses all frames and the network buffer keeps the top frame.
 - **Reason:** The product owner chose it on 2026-11-25, after the B-111 work. Some extensions wrap `console` or `fetch` in the main world, for example React DevTools. With a top-frame rule, their frame is on top of each page call, so the buffers would hide page messages and page requests. The cost: an extension listener that page code calls synchronously still shows, because its stack also has a page frame.
+
+## D-135: Soak test: unrecovered failures and the stop schedule
+
+- **Decision:** The soak script (B-092) counts failures as follows:
+  - A failure is a result with `isError` or a thrown client error.
+  - A failure with the code `NOT_CONNECTED`, `TIMEOUT`, or `BRIDGE_TAKEN_OVER`, or a client timeout, is recovered if a call of either client succeeds within 60 s after the start of the failed call. Else it is unrecovered.
+  - A failure with any other code is unrecovered at once.
+  - After the planned end, the script continues the 10 s calls until the first success or for 60 s, so a late failure also gets a result.
+  - The script tells the user to stop the service worker at 2.5 min, 7.5 min, 12.5 min, and then each 5 min. The client switches are at each 10 min, so no stop falls on a switch.
+- **Alternatives:** Only a later success of the same client recovers a failure; every code can recover; stops at each 5 min, so every second stop falls on a switch.
+- **Reason:** The product owner chose it on 2026-11-26, at the start of the B-092 work. 60 s covers the longest reconnect: the backoff maximum of 36 s with jitter (TSD-01 section 7), the 10 s connect deadline (D-107), and the 10 s call interval. A worker restart or a takeover must not give other codes, so one such code fails the soak. A success of the other client shows that the bridge and the extension recovered. With the offset stops, each failure has one cause.
+
+## D-136: Privacy check: scope and results
+
+- **Decision:** The privacy check (B-094) has three parts:
+  - A static scan of the built bundles in `packages/extension/dist` and `packages/mcp-server/dist` for URL literals. The npm dependencies of the server in `node_modules` are not scanned. A URL that is not loopback and not in the reviewed list of the scan fails.
+  - A filter of a Chrome net-log to the requests that the extension started. A host that is not loopback fails. If the log has no request of the extension at all, the result is INCONCLUSIVE (exit code 2), because the bridge request is the positive control of the filter.
+  - A check of the server sockets with `ss -tunap` (TCP and UDP) after each soak call. An address that is not loopback fails.
+- **Alternatives:** Also scan the production dependencies of the server; one `ss -tanp` check (TCP only), as the B-094 text says; a net-log without extension requests passes.
+- **Reason:** The product owner chose it on 2026-11-26, at the start of the B-094 work. The socket check at run time covers the dependencies of the server, so a static scan of `node_modules` adds many reviewed entries and little coverage. UDP shows a DNS lookup. One `ss` check can miss a short socket. A log without the bridge request cannot show that the filter works.
