@@ -35,7 +35,7 @@ These functions also work:
 - Saved shortcuts, and the options page to edit, import, and export them.
 - GIF recording of the agent's actions.
 
-Development is in milestone M9 (release readiness). The 60-minute soak, the manual macOS checklist, and the privacy check on macOS are open. See [docs/PLAN.md](docs/PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
+Development is in milestone M9 (release readiness). The fresh-clone setup check is open. See [docs/PLAN.md](docs/PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ## Requirements
 

@@ -190,10 +190,10 @@ Tasks: B-090 to B-095.
 Checks:
 
 - [ ] A fresh clone, set up by following README.md only, reaches `ON` in under 10 minutes (timed by the user).
-- [ ] 60-minute soak (B-092): zero unrecovered failures.
-- [ ] Privacy check (B-094) passes.
-- [ ] Each Proposed entry in DECISIONS.md is Accepted, changed, or superseded.
-- [ ] Every row in the tool test matrix (section 6) has a passing test.
+- [x] 60-minute soak (B-092): zero unrecovered failures.
+- [x] Privacy check (B-094) passes.
+- [x] Each Proposed entry in DECISIONS.md is Accepted, changed, or superseded.
+- [x] Every row in the tool test matrix (section 6) has a passing test.
 
 Manual checklist result (B-093, 2026-11-26, Chrome 158 arm64, Mac mini with an external non-Retina display, device pixel ratio 1, fixture site on port 8080, default allowlist with `example.org`):
 
@@ -205,6 +205,15 @@ Manual checklist result (B-093, 2026-11-26, Chrome 158 arm64, Mac mini with an e
 - Pass, M7: `recordings/m9-manual-check.gif` from 10 `computer` actions has 11 frames, 800 × 389 px, 73429 bytes, and 0 dropped frames. macOS Preview showed the actions.
 - Not tested in this run: steps 1-4. The fresh-clone check covers them. 1Password did not block a call, because `input.html` has no sign-in form.
 - Findings: none.
+
+Soak result (B-092, 2026-11-26 to 2026-11-27, same setup, `npm run soak -- --real`, log `.local-chrome-mcp/soak-2026-11-26T19-17-00-652Z.log`):
+
+- Pass: 360 calls in 60 min of soak time, 18 `NOT_CONNECTED` failures, all recovered, 0 unrecovered failures, 0 skipped ticks, 5 takeovers (p50 875.8 ms, maximum 1309.5 ms), 0 socket violations, clean server stdout. The longest outage was 30.0 s.
+- The user stopped the service worker 12 times. 10 stops gave 1-3 `NOT_CONNECTED` failures each. After 2 stops, the next call succeeded, because the extension connected again within the 5 s wait of the call.
+- The waits for Enter (D-141) took 13.6 s to 16638.9 s. The soak clock does not include them.
+- Findings: the prompt problems of D-139 and D-140, which D-141 corrects, and B-125.
+
+Privacy result (B-094, same setup): `npm run privacy:netlog` on the net-log of the soak gives PASS. The extension `cekhejicoohcmdokaobcdjhnhnabmemo` started 15 requests: 14 to `ws://127.0.0.1:18765` and 1 navigation to `http://localhost:8080`. Chrome on macOS writes the `initiator` field. The log ends at 23:31 UTC, so it covers the soak up to about 2840 s of soak time, with 9 of the 12 service worker stops. In the container, `npm run privacy:bundles` and `npm run privacy:sockets` pass, and the soak socket check had 0 violations.
 
 ## 4. Risks to the plan
 
