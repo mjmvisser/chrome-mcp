@@ -94,6 +94,12 @@ const REAL_PAGE_MARKER = "How the tide tables are computed";
 
 /** The real Chrome. Both servers use the configuration of the session's server, as the benchmark. */
 async function realSetup(): Promise<Setup> {
+  if (!process.stdin.isTTY) {
+    // D-141: each stop prompt waits for Enter, so the soak needs a terminal on stdin.
+    throw new Error(
+      "The real soak needs a terminal on stdin for the stop prompts. Docs: docs/PLAN.md 5.1.",
+    );
+  }
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
   const a = await soakServer(env, repoDir, "soak-a");
@@ -115,23 +121,31 @@ async function realSetup(): Promise<Setup> {
         "and forward port 8080 in VS Code. Docs: docs/PLAN.md 5.1.",
     );
   }
-  // D-141: the promise ends when the user presses Enter. `terminal: false` keeps the terminal in
-  // line mode, so Ctrl+C still sends SIGINT.
-  const stopWorker = async (): Promise<string> => {
-    const rl = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
-    try {
-      await rl.question(
+  // D-141: one line reader for the whole soak. A line counts only while a prompt waits, so an
+  // Enter typed between prompts cannot confirm the next one. `terminal: false` keeps the terminal
+  // in line mode, so Ctrl+C still sends SIGINT. If stdin closes (Ctrl+D), the soak ends.
+  const rl = createInterface({ input: process.stdin, terminal: false });
+  cleanups.push(async () => rl.close());
+  let confirm: (() => void) | undefined;
+  rl.on("line", () => confirm?.());
+  rl.on("close", () => stopController.abort());
+  const stopWorker = (): Promise<string> =>
+    new Promise((resolve) => {
+      const done = (line: string): void => {
+        confirm = undefined;
+        stopController.signal.removeEventListener("abort", onAbort);
+        resolve(line);
+      };
+      const onAbort = (): void =>
+        done("worker-stop: interrupted before the user confirmed the stop");
+      if (stopController.signal.aborted) return onAbort();
+      stopController.signal.addEventListener("abort", onAbort);
+      confirm = () => done("worker-stop: the user confirmed the stop");
+      console.error(
         ">>> Stop the service worker now: chrome://serviceworker-internals, Agent Bridge, Stop." +
-          " Then press Enter.\n",
-        { signal: stopController.signal },
+          " Then press Enter.",
       );
-      return "worker-stop: the user confirmed the stop";
-    } catch {
-      return "worker-stop: interrupted before the user confirmed the stop";
-    } finally {
-      rl.close();
-    }
-  };
+    });
   return { clients: [a.callTool, b.callTool], tabId, stopWorker };
 }
 
