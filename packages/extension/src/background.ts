@@ -17,9 +17,6 @@ import {
   PageFormInputParamsSchema,
   PageUploadParamsSchema,
   PlanSetParamsSchema,
-  ShortcutsGetParamsSchema,
-  ShortcutsListParamsSchema,
-  ShortcutsSaveParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
@@ -65,9 +62,7 @@ import {
 import { pageFind, pageRead } from "./pageRead.js";
 import { planSet } from "./plan.js";
 import { tabsCreateChecked } from "./permissions.js";
-import { parseOptionsMessage } from "./optionsModel.js";
 import { parsePopupMessage } from "./popupModel.js";
-import { handleOptionsMessage, shortcutsGet, shortcutsList, shortcutsSave } from "./shortcuts.js";
 import { registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 import { pageUpload, uploadPath } from "./upload.js";
@@ -136,21 +131,6 @@ registerMethod("tabs.navigate", {
   debugger: "ifPossible",
   params: TabsNavigateParamsSchema,
   handler: tabsNavigate,
-});
-registerMethod("shortcuts.list", {
-  gated: false,
-  params: ShortcutsListParamsSchema,
-  handler: shortcutsList,
-});
-registerMethod("shortcuts.get", {
-  gated: false,
-  params: ShortcutsGetParamsSchema,
-  handler: shortcutsGet,
-});
-registerMethod("shortcuts.save", {
-  gated: false,
-  params: ShortcutsSaveParamsSchema,
-  handler: shortcutsSave,
 });
 // `update_plan` grants nothing: the plan only reports the domains (D-032).
 registerMethod("plan.set", {
@@ -248,12 +228,7 @@ registerMethod("dialog.handle", {
 
 setRequestHandler(route);
 
-chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
-  const options = parseOptionsMessage(raw, sender, chrome.runtime.id);
-  if (options) {
-    void handleOptionsMessage(options).then(sendResponse);
-    return true; // Keep the channel open for the asynchronous reply.
-  }
+chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
   const message = parsePopupMessage(raw, sender, chrome.runtime.id);
   if (!message) return;
   void (message.type === "popup-open" ? connectUnlessReplaced() : reconnectNow());

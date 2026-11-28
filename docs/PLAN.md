@@ -178,6 +178,8 @@ Checks:
 - [x] MS-4, MS-5, SC-1, PL-1 pass.
 - [x] The options page imports the JSON it exported, with no change. The E2E test OP-1 (`e2e/options.spec.ts`) does this check, so it is not a manual check.
 
+D-142 removed the shortcut tools, the options page, and their tests MS-4, MS-5, SC-1, SC-2, OP-1, and OP-2.
+
 Manual check result (2026-11-25, Chrome 158 arm64, Mac mini with an external non-Retina display, device pixel ratio 1, default allowlist without `example.org`):
 
 - Pass: `update_plan` with `localhost` and `example.org` gave `allowed: localhost. blocked: example.org.` Before the approval, `navigate` to `https://example.org` failed with `DOMAIN_NOT_ALLOWED`. The user clicked Approve next to `example.org` in the popup Plan section, and the domain moved from the blocked list to the allowlist. The next `navigate` loaded "Example Domain" in 584 ms.
@@ -346,7 +348,6 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `read_console_messages` | OB-1 to OB-4 |
 | `read_network_requests` | OB-5 to OB-7 |
 | `gif_creator` | GF-1 (E2E), MS-6 (unit) |
-| `shortcuts_list`, `shortcuts_save`, `shortcuts_execute` | SC-1, MS-4, MS-5 |
 | `update_plan` | PL-1, MS-12 |
 
 ## 7. Definition of done (each task)

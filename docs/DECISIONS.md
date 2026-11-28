@@ -11,7 +11,7 @@ Rules:
 | D-002 | 2026-11-20 | Bind to 127.0.0.1 by default | Accepted |
 | D-003 | 2026-11-20 | Token in WebSocket subprotocol | Superseded by D-040 |
 | D-004 | 2026-11-20 | upload_image uses in-page DataTransfer | Accepted |
-| D-005 | 2026-11-20 | Add shortcuts_save tool | Accepted |
+| D-005 | 2026-11-20 | Add shortcuts_save tool | Superseded by D-142 |
 | D-006 | 2026-11-20 | Tools act only on the MCP group | Accepted |
 | D-007 | 2026-11-20 | CDP for all mouse and keyboard input | Accepted |
 | D-008 | 2026-11-20 | Multi-session: take over on use | Accepted |
@@ -21,7 +21,7 @@ Rules:
 | D-012 | 2026-11-20 | javascript_tool uses CDP Runtime.evaluate | Accepted |
 | D-013 | 2026-11-20 | Screenshots scaled to CSS pixels | Superseded by D-025 |
 | D-014 | 2026-11-20 | GIF frames stored and encoded in the server | Accepted |
-| D-015 | 2026-11-20 | Shortcuts run in the server | Accepted |
+| D-015 | 2026-11-20 | Shortcuts run in the server | Superseded by D-142 |
 | D-016 | 2026-11-20 | Content script injected on demand | Accepted |
 | D-017 | 2026-11-20 | Third-party libraries for accessible names and readable text | Accepted |
 | D-018 | 2026-11-20 | Bind at startup if the port is free | Accepted |
@@ -123,18 +123,18 @@ Rules:
 | D-114 | 2026-11-22 | `gif_creator` export does not upscale frames | Accepted |
 | D-115 | 2026-11-23 | `upload_image` input and drag events are composed | Accepted |
 | D-116 | 2026-11-23 | GIF palette from RGB444 bins | Accepted |
-| D-117 | 2026-11-23 | Shortcut parameters and placeholders are strict | Accepted |
+| D-117 | 2026-11-23 | Shortcut parameters and placeholders are strict | Superseded by D-142 |
 | D-118 | 2026-11-23 | Length limits of `update_plan` | Accepted |
-| D-119 | 2026-11-23 | Duplicate shortcut parameter names fail | Accepted |
-| D-120 | 2026-11-23 | An unknown shortcut id fails | Accepted |
-| D-121 | 2026-11-23 | `shortcuts_save` with an existing id replaces the shortcut | Accepted |
-| D-122 | 2026-11-24 | `shortcuts_list` output has a fixed 80000-character cap | Accepted |
-| D-123 | 2026-11-24 | A dialog stops a shortcut run; a file chooser does not | Accepted |
-| D-124 | 2026-11-25 | Save-time sample search also checks the cross-field rules | Accepted |
-| D-125 | 2026-11-25 | `shortcuts_execute` output: skipped steps, hints, images, cancel | Accepted |
-| D-126 | 2026-11-25 | Options page: import merges all or nothing, export is a plain array, delete asks first | Accepted |
+| D-119 | 2026-11-23 | Duplicate shortcut parameter names fail | Superseded by D-142 |
+| D-120 | 2026-11-23 | An unknown shortcut id fails | Superseded by D-142 |
+| D-121 | 2026-11-23 | `shortcuts_save` with an existing id replaces the shortcut | Superseded by D-142 |
+| D-122 | 2026-11-24 | `shortcuts_list` output has a fixed 80000-character cap | Superseded by D-142 |
+| D-123 | 2026-11-24 | A dialog stops a shortcut run; a file chooser does not | Superseded by D-142 |
+| D-124 | 2026-11-25 | Save-time sample search also checks the cross-field rules | Superseded by D-142 |
+| D-125 | 2026-11-25 | `shortcuts_execute` output: skipped steps, hints, images, cancel | Superseded by D-142 |
+| D-126 | 2026-11-25 | Options page: import merges all or nothing, export is a plain array, delete asks first | Superseded by D-142 |
 | D-127 | 2026-11-25 | `update_plan` domain classes and output | Accepted |
-| D-128 | 2026-11-25 | A shortcut step error without a code shows its first line | Accepted |
+| D-128 | 2026-11-25 | A shortcut step error without a code shows its first line | Superseded by D-142 |
 | D-129 | 2026-11-25 | The server keeps no plan state | Accepted |
 | D-130 | 2026-11-25 | `type` warns when no editable page element has the focus | Accepted |
 | D-131 | 2026-11-25 | The console buffer drops entries from extension contexts | Accepted |
@@ -144,10 +144,11 @@ Rules:
 | D-135 | 2026-11-26 | Soak test: unrecovered failures and the stop schedule | Superseded by D-137 |
 | D-136 | 2026-11-26 | Privacy check: scope and results | Accepted |
 | D-137 | 2026-11-26 | Soak test: recovery window from the end of the failed call, fixture page in real mode | Accepted |
-| D-138 | 2026-11-26 | Length limits in the shortcut schema, with the parameter default | Accepted |
+| D-138 | 2026-11-26 | Length limits in the shortcut schema, with the parameter default | Superseded by D-142 |
 | D-139 | 2026-11-26 | Soak test: the real mode waits for Enter after each stop prompt | Superseded by D-140 |
 | D-140 | 2026-11-26 | Soak test: the calls continue while a stop prompt waits for Enter | Superseded by D-141 |
 | D-141 | 2026-11-26 | Soak test: the soak clock stops while a stop prompt waits for Enter | Accepted |
+| D-142 | 2026-11-28 | Remove the shortcuts feature | Accepted |
 
 ---
 
@@ -183,6 +184,8 @@ Rules:
 - **Decision:** Add `shortcuts_save` (create, update, delete). The tool count is 18. The options page also has a JSON editor with import and export.
 - **Alternatives:** Options page only (17 tools).
 - **Reason:** The spec had no way to create shortcuts. The agent needs to save a workflow that it just did.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-006: Tools act only on the MCP group
 
@@ -249,6 +252,8 @@ Rules:
 - **Decision:** Shortcut definitions are stored in `chrome.storage.local` (per spec). `shortcuts_execute` fetches the definition and runs each step through the server's own tool dispatcher.
 - **Alternatives:** Run steps in the extension.
 - **Reason:** Some steps are server-side (`wait`, `gif_creator`, screenshot storage). One dispatcher means one code path for validation, permissions, and recording.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-016: Content script injected on demand
 
@@ -946,6 +951,8 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Alternatives:** The same rules, but `tabId` can be a declared parameter and `params.tabId` is rejected; lenient rules, where an undeclared placeholder takes its value from `params` and a placeholder with no value becomes an empty string.
 - **Reason:** The product owner chose it on 2026-11-23, at the start of M8. A mistyped placeholder fails at save, not later during a run. A run with a missing value fails before step 1, so no step runs with an empty or wrong value.
 
+**Superseded by D-142.** The product owner removed the shortcuts feature.
+
 ## D-118: Length limits of `update_plan`
 
 - **Decision:** The `update_plan` schema has these limits (B-084, TSD-02 section 3.18): `title` has 1-200 characters; `steps` has 1-50 items; each step `description` has 1-500 characters; `domains` has 0-20 items; each domain has 1-253 characters. A value outside a limit fails schema validation.
@@ -958,11 +965,15 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Alternatives:** Also limit parameter names to a pattern, which changes the `Shortcut` schema; allow duplicates, and the last declaration wins.
 - **Reason:** The product owner chose it on 2026-11-23, after the B-080 work. With duplicates, the `required` and `default` values of the first declaration had no effect, and no message told the author.
 
+**Superseded by D-142.** The product owner removed the shortcuts feature.
+
 ## D-120: An unknown shortcut id fails
 
 - **Decision:** `shortcuts_execute { id }` and `shortcuts_save { deleteId }` with an id that no stored shortcut has fail with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (B-081, B-082, TSD-02 sections 3.16 and 3.17).
 - **Alternatives:** `execute` fails, but `deleteId` of an unknown id succeeds, and the output says that nothing was deleted.
 - **Reason:** The product owner chose it on 2026-11-23, before B-081. The agent sees a wrong id at once, also for a delete.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-121: `shortcuts_save` with an existing id replaces the shortcut
 
@@ -970,11 +981,15 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Alternatives:** Fail with `INVALID_ARGUMENT` (`shortcut <id> exists`), so the agent must delete it first.
 - **Reason:** The product owner chose it on 2026-11-23, before B-081. D-005 makes `shortcuts_save` the tool for create, update, and delete, and it has no other update path. D-112 uses the same rule for GIF files.
 
+**Superseded by D-142.** The product owner removed the shortcuts feature.
+
 ## D-122: `shortcuts_list` output has a fixed 80000-character cap
 
 - **Decision:** `shortcuts_list` cuts its output at 80000 characters, at the end of a whole line. It then adds the shared marker `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (B-081, TSD-02 sections 1 and 3.15). The schema does not change.
 - **Alternatives:** No cap, with an exception in TSD-02 section 1; a new `limit` parameter.
 - **Reason:** The product owner chose it on 2026-11-24, after the B-081 work. TSD-02 section 1 caps the text of each tool at 80000 characters. The tool has no `limit` or `max_chars` parameter, and a shortcut list is usually short, so a fixed cap is sufficient.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-123: A dialog stops a shortcut run; a file chooser does not
 
@@ -984,11 +999,15 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Alternatives:** Both interruptions stop the run; both continue, and the next step after a dialog fails with `DIALOG_OPEN`.
 - **Reason:** The product owner chose it on 2026-11-24, before B-082. After a dialog, each later step fails with `DIALOG_OPEN`, so the agent must answer the dialog first. After a file chooser, the next step is usually `upload_image`, which needs no other action.
 
+**Superseded by D-142.** The product owner removed the shortcuts feature.
+
 ## D-124: Save-time sample search also checks the cross-field rules
 
 - **Decision:** When `validateShortcut` replaces a placeholder with a sample value (TSD-02 section 3.17), it accepts a set of samples only if the tool schema and `checkToolArgs` both pass. For a placeholder in an enum field, it tries each enum value. If no sample passes, it reports the errors of the first sample. The search has a fixed bound, so a shortcut with many placeholders cannot block the server (B-080, review of B-080 and B-081).
 - **Alternatives:** Skip `checkToolArgs` at save when a placeholder is in a field that a cross-field rule reads, and let the runner check at run time; keep the first value that the schema accepts, and document the false rejects.
 - **Reason:** The product owner chose it on 2026-11-25, after the code review of B-080 and B-081. With the first enum value as the sample, `computer` `action: "{{a}}"` failed with `computer action screenshot needs tabId`, an action that the author did not write. The new search rejects a step only when no value of the placeholder can pass.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-125: `shortcuts_execute` output: skipped steps, hints, images, cancel
 
@@ -1000,6 +1019,8 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Alternatives:** List each step that did not run as `<n> <tool> not run`; no hint line, so each step has exactly one line.
 - **Reason:** The product owner chose it on 2026-11-25, after the B-082 work. The output stays short, and the last line names the step that stopped the run (MS-5). The hint line gives the next action, as the error format of TSD-02 section 1 does.
 
+**Superseded by D-142.** The product owner removed the shortcuts feature.
+
 ## D-126: Options page: import merges all or nothing, export is a plain array, delete asks first
 
 - **Decision:** On the options page (B-083, TSD-04 section 12):
@@ -1008,6 +1029,8 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - Delete shows a `confirm()` dialog that names the shortcut before it deletes it.
 - **Alternatives:** Import replaces the whole stored list; import saves the valid shortcuts and lists the others. A versioned export object (`{ "version": 1, "shortcuts": [...] }`). Delete with no confirmation.
 - **Reason:** The product owner chose it on 2026-11-25, before B-083. An import with an error changes nothing, so the user can correct the file and import it again. The export array has the same objects that `shortcuts_save` takes. A delete cannot be undone, except from an earlier export.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-127: `update_plan` domain classes and output
 
@@ -1025,6 +1048,8 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** In the `shortcuts_execute` output (TSD-02 section 3.16), the runner reads `<CODE>: ` at the start of an error result as a code only if `<CODE>` is in `ERROR_CODES`. An error result without such a code (today the exception of `javascript_tool`) gives the line `<n> <tool> error <first line of the text>`, cut to 200 characters. The next line is `Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.` No new error code is added. This extends D-125.
 - **Alternatives:** Show the error as `INVALID_ARGUMENT` with its hint; show the whole exception text (up to 20000 characters) on one line.
 - **Reason:** The product owner chose it on 2026-11-25, after the M8 code review. Before, a page exception showed as `error INTERNAL` with the whole stack and no hint line, and the agent read it as a server bug. A check against `ERROR_CODES` stops page text such as `NOT_FOUND: ...` from showing as a code.
+
+**Superseded by D-142.** The product owner removed the shortcuts feature.
 
 ## D-129: The server keeps no plan state
 
@@ -1100,6 +1125,8 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Alternatives:** A limit of 100 characters; a limit of 1000 characters.
 - **Reason:** The product owner chose it on 2026-11-26, after the M9 code review. `shortcuts_list` shows each default, so without a limit one long default still hid later shortcuts. 500 characters is the limit of a parameter description. One line then has at most about 23000 characters of plain text. `shortcuts_list` writes `name` and each `default` as JSON, so control characters become 6-character escapes, and the worst case is about 73500 characters (an estimate). Each line still fits in the 80000-character cap (D-122).
 
+**Superseded by D-142.** The product owner removed the shortcuts feature.
+
 ## D-139: Soak test: the real mode waits for Enter after each stop prompt
 
 - **Decision:** With `--real`, the soak waits for Enter after each prompt to stop the service worker (B-092). It makes no calls while it waits, and it logs each missed 10 s mark as `skipped`. The log line `worker-stop: the user confirmed the stop` gives the time of the stop. The stop schedule of D-135 gives the earliest time of each prompt.
@@ -1121,3 +1148,14 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** With `--real`, the soak shows the prompt to stop the service worker and waits for Enter for an unlimited time. It makes no calls while it waits, so the prompt stays the last line in the terminal. The soak clock stops during the wait: the call schedule, the stop schedule, the planned run time, and the recovery windows of D-137 do not include it. The log line of the stop gives the wait time. In the container, the script stops the service worker itself, so the wait is a few ms.
 - **Alternatives:** Repeat the prompt with a terminal bell each 30 s until Enter, while the calls continue; keep D-140 and ask the user to watch the terminal.
 - **Reason:** The product owner chose it on 2026-11-26. The user does not watch the terminal during the soak, and the terminal bell is off. A paused soak cannot fail because of a late Enter, and the run takes 60 min plus the waits.
+
+## D-142: Remove the shortcuts feature
+
+- **Decision:** Remove the shortcuts feature from the code and the documents:
+  - The tools `shortcuts_list`, `shortcuts_execute`, and `shortcuts_save`. The server has 15 tools.
+  - The bridge methods `shortcuts.list`, `shortcuts.get`, and `shortcuts.save`. `PROTOCOL_VERSION` stays 1, because the server and the extension come from the same build.
+  - The extension options page, which held only the shortcut list, the JSON editor, and import and export. The manifest has no `options_page`.
+  - The shortcut schema, the template code, and the shortcut runner.
+  - The extension does not delete shortcuts that a build saved before under the `chrome.storage.local` key `shortcuts`. v1 is not released, and removing the extension deletes them.
+- **Alternatives:** Keep the three tools (SPEC item 15, D-005); keep `shortcuts_list` and `shortcuts_execute` without `shortcuts_save`; keep an empty options page for later settings; bump `PROTOCOL_VERSION` to 2; delete the stored shortcuts on update.
+- **Reason:** The product owner chose it on 2026-11-28, after M9. The feature is P1, not part of the MVP. Claude Code can keep a repeated workflow in a skill or a script. Fixed steps stop working when a page changes, because refs change on each render. The feature used 3 of 18 tools, a template engine, an options page, and 13 decisions. This decision changes SPEC item 15, which stays as a record.

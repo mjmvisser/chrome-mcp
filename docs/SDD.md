@@ -17,13 +17,13 @@ macOS host                                     Linux Dev Container
 │ ┌────────────────────────────────┐ │         │   │ stdio (MCP JSON-RPC)              │
 │ │ Agent Bridge extension         │ │         │   ▼                                   │
 │ │  service worker ── WebSocket ──┼─┼──┐      │ mcp-server (Node 22)                  │
-│ │   │  client                    │ │  │      │   ├─ MCP tool layer (18 tools)        │
+│ │   │  client                    │ │  │      │   ├─ MCP tool layer (15 tools)        │
 │ │   ├─ chrome.debugger (CDP)     │ │  │      │   ├─ bridge: ws server                │
 │ │   ├─ chrome.scripting ─┐       │ │  │      │   │  127.0.0.1:18765                  │
 │ │   ├─ declarativeNetRequest     │ │  │      │   ├─ screenshot store, GIF encoder    │
-│ │   └─ tabs / tabGroups  │       │ │  │      │   ├─ shortcut runner                  │
-│ │ content script (per page) ◄────┘ │  │      │   └─ token file (.local-chrome-mcp/) │
-│ │ popup / options                │ │  │      └──────────────▲────────────────────────┘
+│ │   └─ tabs / tabGroups  │       │ │  │      │   └─ token file (.local-chrome-mcp/) │
+│ │ content script (per page) ◄────┘ │  │      └──────────────▲────────────────────────┘
+│ │ popup                          │ │  │                     │
 │ └────────────────────────────────┘ │  │                     │
 │ Agent window: "MCP Agent" group    │  │  VS Code port forward│
 └────────────────────────────────────┘  │                     │
@@ -44,14 +44,13 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 |---|---|
 | `protocol.ts` | JSON-RPC 2.0 envelopes, method names, close codes, protocol version. |
 | `methods.ts` | Zod schemas for the params and result of each bridge method. |
-| `tools.ts` | Zod input schemas and descriptions for the 18 MCP tools. |
+| `tools.ts` | Zod input schemas and descriptions for the 15 MCP tools. |
 | `errors.ts` | Error code enum and default hint text. |
 | `refs.ts` | `ref_N` format and parser. |
 | `keys.ts` | Key-combination parser, key definition table, and macOS command table (TSD-06). |
 | `allowlist.ts` | Domain pattern matcher, and the compiler from patterns to `declarativeNetRequest` rules. |
 | `url.ts` | URL normalizer and scheme check for `navigate` and `tabs_create_mcp` (D-044). |
 | `imageScale.ts` | Screenshot scale function for the image tiers (D-025). |
-| `shortcuts.ts` | Shortcut definition schema and template interpolation. |
 
 ### 3.2 `packages/mcp-server`
 
@@ -65,7 +64,6 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 | `tools/*.ts` | One file per tool: schema from `shared`, a handler that calls bridge methods, output formatting. |
 | `media/screenshots.ts` | LRU store of captured images by `imageId`. |
 | `media/gif.ts` | Recording state, frame store, GIF encoder. |
-| `tools/shortcutsExecute.ts` | Shortcut runner: run each step through the tool dispatcher. |
 | `tools/updatePlan.ts` | Handler of `update_plan`. Send the plan to the extension. The server keeps no plan (D-129). |
 
 ### 3.3 `packages/extension`
@@ -75,7 +73,6 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 | `background.ts` (service worker, ES module) | Connection manager, method router, badge, alarms, debugger manager, agent window and group manager, permission gate, network rules, dialog tracking, screenshot pipeline. |
 | `content.ts` (isolated world, injected on demand) | Ref registry, tree builder, `find`, page text, `form_input`, element geometry, upload via `DataTransfer`. |
 | `popup.html` / `popup.ts` | Status, port, token, allowlist, "Allow any tab", current plan. |
-| `options.html` / `options.ts` | Shortcut editor, import/export. |
 | `manifest.json` | MV3, `minimum_chrome_version: "120"`. Permissions are in TSD-04. |
 
 Build: esbuild bundles each entry. `background.js` is ESM. `content.js` is an IIFE. Static files are copied to `packages/extension/dist/`. The user loads that folder on macOS through the bind mount.
@@ -147,7 +144,6 @@ Session B server                 Session A server (owner)           Extension
 |---|---|---|---|
 | Token (server side) | Server | `<repo>/.local-chrome-mcp/token`, mode 0600, gitignored | Container rebuild (bind mount) |
 | Settings (port, token, allowlist, flags) | Extension | `chrome.storage.local` | Browser restart |
-| Shortcuts | Extension | `chrome.storage.local` | Browser restart |
 | Agent window id, group id, popup-window MCP tab ids, current plan, connection state, attached tab ids, open dialogs | Extension | `chrome.storage.session` | Worker restart, not browser restart |
 | Network rules for the allowlist | Chrome | `declarativeNetRequest` session rules | Worker restart, not browser restart |
 | Console and network buffers | Extension | Worker memory (ring buffers) | Lost if the worker stops. An attached debugger and the heartbeat keep it running. |

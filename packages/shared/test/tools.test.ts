@@ -14,8 +14,8 @@ function message(name: (typeof TOOL_NAMES)[number], args: unknown): string | und
 }
 
 describe("tool table", () => {
-  it("has 18 tools with descriptions and object schemas", () => {
-    expect(tools).toHaveLength(18);
+  it("has 15 tools with descriptions and object schemas", () => {
+    expect(tools).toHaveLength(15);
     for (const tool of tools) {
       expect(tool.description.length).toBeGreaterThan(20);
       expect(tool.inputSchema.def.type).toBe("object");
@@ -135,27 +135,6 @@ describe("checkToolArgs", () => {
     expect(message("gif_creator", { action: "start_recording" })).toMatch(/needs tabId/);
     expect(message("gif_creator", { action: "start_recording", tabId: 1 })).toBeUndefined();
     expect(message("gif_creator", { action: "export" })).toBeUndefined();
-  });
-
-  it("requires exactly one of shortcut and deleteId, and rejects forbidden steps", () => {
-    const shortcut = { id: "a", name: "A", steps: [{ tool: "navigate", args: {} }] };
-    expect(message("shortcuts_save", {})).toMatch(/exactly one/);
-    expect(message("shortcuts_save", { shortcut, deleteId: "a" })).toMatch(/exactly one/);
-    expect(message("shortcuts_save", { shortcut })).toBeUndefined();
-    expect(message("shortcuts_save", { deleteId: "a" })).toBeUndefined();
-    expect(message("shortcuts_save", { deleteId: "" })).toBe("deleteId is empty");
-    expect(message("shortcuts_execute", { id: "" })).toBe("id is empty");
-    expect(message("shortcuts_execute", { id: "a" })).toBeUndefined();
-    const nested = {
-      ...shortcut,
-      steps: [
-        { tool: "navigate", args: {} },
-        { tool: "update_plan", args: {} },
-      ],
-    };
-    expect(message("shortcuts_save", { shortcut: nested })).toMatch(
-      /step 2 cannot call update_plan/,
-    );
   });
 
   it("passes tools without cross-field rules and rejects non-objects", () => {

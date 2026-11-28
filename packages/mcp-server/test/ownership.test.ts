@@ -433,7 +433,6 @@ describe("ownership", () => {
         "tabs_context_mcp",
         {},
         {
-          depth: 0,
           signal: new AbortController().signal,
           env: {
             config: {
@@ -842,7 +841,6 @@ describe("state after a release", () => {
       "tabs_context_mcp",
       {},
       {
-        depth: 0,
         signal: new AbortController().signal,
         env: {
           config: {

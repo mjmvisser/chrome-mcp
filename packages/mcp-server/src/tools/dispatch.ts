@@ -26,7 +26,7 @@ async function requireBridge(ctx: DispatchContext): Promise<void> {
   await bridge.waitReady(config.connectGraceMs);
 }
 
-/** The one entry point for MCP calls and shortcut steps (TSD-03 section 3.3). */
+/** The one entry point for MCP calls (TSD-03 section 3.3). */
 export async function dispatch(
   name: ToolName,
   args: unknown,

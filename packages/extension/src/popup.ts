@@ -294,10 +294,6 @@ async function init(): Promise<void> {
   tokenInput.addEventListener("input", () =>
     showError(tokenErr, tokenError(tokenInput.value.trim())),
   );
-  el("options-link").addEventListener("click", (ev) => {
-    ev.preventDefault();
-    void chrome.runtime.openOptionsPage();
-  });
 
   send({ type: "popup-open" });
 }

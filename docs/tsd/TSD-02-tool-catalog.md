@@ -13,7 +13,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
-- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`. The one exception is the cut of an error line in the output of `shortcuts_execute` (D-128, section 3.16), which has no marker.
+- **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`.
 - **Images:** returned as MCP `ImageContent` (`type: "image"`, `data`, `mimeType`) plus a text item with metadata.
 
 ## 2. Tool list
@@ -34,9 +34,6 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 | 12 | `read_console_messages` | extension (CDP) |
 | 13 | `read_network_requests` | extension (CDP) |
 | 14 | `gif_creator` | server |
-| 15a | `shortcuts_list` | extension storage |
-| 15b | `shortcuts_execute` | server runner |
-| 15c | `shortcuts_save` | extension storage |
 | 16 | `update_plan` | server + extension popup |
 
 ## 3. Tools
@@ -347,106 +344,7 @@ Output: a header line, then one line per request, `GET 200 Fetch 142ms 3.1kB htt
 - The export width is the smaller of `width` and the frame width. Frames are not scaled up (D-114).
 - `export` with no frames fails with `INVALID_ARGUMENT`.
 
-### 3.15 `shortcuts_list`
-
-```ts
-{}
-```
-
-Output: a first line `<n> shortcuts` (`1 shortcut` for one). Then one line for each shortcut, in storage order:
-
-```
-- id: login | name: "Log in" | description: Sign in to the app | params: email (required; Account email), remember (default true)
-- id: noop | name: "Nothing" | params: none
-```
-
-- The `description` field is not in the line if the shortcut has no description, or if the description has only whitespace. Line breaks in a description become one space.
-- The `name` field is a JSON string. Line breaks in a parameter name and in a parameter description become one space, so each shortcut has exactly one line.
-- A parameter shows `required`, `default <JSON value>`, and its description, in this order, in parentheses with `; ` between them. A parameter with none of these shows only its name. A parameter description of only whitespace is not shown.
-- An empty list prints `No shortcuts saved. Call shortcuts_save to create one.`
-- The tool has no `limit` parameter. The text before the truncation marker is at most 80000 characters. If more shortcuts exist, the server cuts after the last whole line that fits. It then adds the marker `[truncated: <n> more entries; delete unused shortcuts with shortcuts_save deleteId]`, where `<n>` is the number of shortcuts not shown (D-122).
-
-### 3.16 `shortcuts_execute`
-
-```ts
-{ id: string, params?: Record<string, string | number | boolean>, tabId?: number }
-```
-
-- `tabId` is available to steps as `{{tabId}}`.
-- Before step 1, the server checks the parameters (D-117). Each of these conditions fails with `INVALID_ARGUMENT` that names the parameter:
-  - A required parameter is missing.
-  - `params` has a name that is not declared. `tabId` in `params` is also not declared.
-  - A step uses a placeholder that has no value. A parameter has no value if it is optional, has no `default`, and is not in `params`. `{{tabId}}` has no value if the call has no `tabId`.
-- A parameter that is not in `params` takes its `default`.
-- Steps run in order. The first failed step stops the run.
-- A step cannot use a result of an earlier step (for example the `tabId` from `tabs_create_mcp`). Pass values in as parameters instead.
-- An `id` that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
-- An empty `id` fails in the server with `INVALID_ARGUMENT` and the message `id is empty`, before the bridge check. `dispatch` does this check with the cross-field rules, so the hint is the default hint of `INVALID_ARGUMENT`. (D-120).
-- The server checks the stored shortcut again with the `shortcuts_save` rules before step 1, because the options page also writes the storage. A failure gives `INVALID_ARGUMENT: stored shortcut <id> is not valid: <errors>`, with the hint to save a corrected shortcut with `shortcuts_save`.
-- A step that calls `shortcuts_execute`, `shortcuts_save`, or `update_plan` fails that check, so no step runs.
-- A substituted value that does not match the tool schema fails that step with `INVALID_ARGUMENT`, for example a string parameter in a number field.
-- Output: one line for each step that ran. Steps that did not run have no line (D-125).
-
-  | Step result | Line |
-  |---|---|
-  | Success | `<n> <tool> ok` |
-  | File chooser (D-123) | `<n> <tool> ok: <note>`. The next step runs. |
-  | Error | `<n> <tool> error <CODE> <message>`, then a line `Hint: <hint>`. Line breaks in the message become one space. The run stops. The text must start with `<CODE>: ` and `<CODE>` must be in `ERROR_CODES`. |
-  | Error without a known code (D-128) | The text has no known code if the text does not start with a code in `ERROR_CODES`, or if it has no `Hint: ` line. Every error of the server has a `Hint: ` line, and an exception of the page does not, also if its `name` is a code. The line is `<n> <tool> error <first non-empty line of the text>`, cut to 200 code points with no marker, or `<n> <tool> error (no message)` if no line has text. Then the line `Hint: The page code threw an exception. Run the step alone with javascript_tool to see the full stack.`. The run stops. Today only the exception of `javascript_tool` gives this result. |
-  | Dialog (D-123) | `<n> <tool> dialog <type> "<message>"`, then a line ``Hint: Use `computer` `handle_dialog`.``. The message is a JSON string. The run stops. |
-
-  ```
-  1 navigate ok
-  2 computer error REF_NOT_FOUND ref_4 is not on the page.
-  Hint: Call `read_page` or `find` again.
-  ```
-
-- The result sets `isError` when a step failed. A dialog does not set `isError` (D-074).
-- If the last step returns an image, the output adds the content of that step after the step lines: the image and its metadata text. The image of an earlier step is not included.
-- If the MCP request is cancelled, the server runs no more steps. The output adds the line `cancelled before step <n>`, and the result sets `isError`.
-
-### 3.17 `shortcuts_save`
-
-```ts
-{ shortcut?: Shortcut, deleteId?: string }   // exactly one; checked in the handler
-```
-
-The `Shortcut` schema:
-
-```ts
-{
-  id: string,                       // [a-z0-9-]{1,64}
-  name: string,                     // 1-100 characters
-  description?: string,             // at most 1000 characters
-  params?: { name: string,          // 1-64 characters
-             description?: string,  // at most 500 characters
-             required?: boolean,
-             default?: string | number | boolean }[],  // string: at most 500 characters; at most 20 params
-  steps: { tool: ToolName, args: Record<string, unknown> }[]  // 1-50 steps
-}
-```
-
-- A value outside a limit fails `ShortcutSchema` with `INVALID_ARGUMENT` (D-133, D-138). With the limits, one line of `shortcuts_list` has at most about 23000 characters of plain text. The line writes `name` and each `default` as JSON, so control characters become 6-character escapes, and the worst case is about 73500 characters (an estimate). Each line fits in the 80000-character cap.
-- String values in `args` can contain `{{param}}` placeholders. A value that is only a placeholder keeps the parameter type.
-- Steps cannot call `shortcuts_execute`, `shortcuts_save`, or `update_plan`.
-- `shortcuts_save` validates each step's `args` against that tool's schema and the cross-field rules, with placeholders replaced by type-correct sample values. An error names the step (1-based) and the problem.
-- The sample search (D-124):
-  - A placeholder that is a whole string gets a sample value. `{{tabId}}` is always the number 1. A placeholder inside a longer string is replaced by `1`.
-  - For each placeholder, the search finds the scalars that the schema accepts at its path: `"sample"`, `"ref_1"`, `1`, `true`, and the enum values, minimum, and maximum that the schema issues show. A field that is not an enum takes the first value that the schema accepts. An enum field keeps each value that the schema accepts.
-  - The search accepts a set of samples only if the tool schema and the cross-field rules both pass. It tries the sets in order, and the first set has the first value of each placeholder.
-  - If no set passes, the error has the problems of the first set.
-  - The search has a fixed bound: 1 first parse, at most 32 parses to find the values, and at most 64 sets. The number of placeholders does not change the number of parses.
-- `required` is `false` when it is missing. A parameter with `required: true` and a `default` fails with `INVALID_ARGUMENT` (D-117).
-- Each placeholder must be the name of a declared parameter or `tabId`. Other names fail with `INVALID_ARGUMENT` (D-117).
-- `tabId` is a reserved name. A declared parameter with the name `tabId` fails with `INVALID_ARGUMENT` (D-117).
-- A parameter name that is declared two or more times fails with `INVALID_ARGUMENT` and the message `parameter <name> is declared twice` (D-119).
-- A save that fails validation returns `INVALID_ARGUMENT`. The message has all errors, separated by `; `. The server sends nothing to the extension.
-- A save with the id of a stored shortcut replaces that shortcut and keeps its place in the list (D-121).
-- An empty `deleteId` fails with `INVALID_ARGUMENT` and the message `deleteId is empty`. The check is a cross-field rule that `dispatch` runs before the bridge check, so the hint is the default hint of `INVALID_ARGUMENT`. The server sends nothing to the extension.
-- `deleteId` with an id that no stored shortcut has fails with `INVALID_ARGUMENT` and the message `no shortcut with id <id>`. The hint tells the agent to call `shortcuts_list` (D-120).
-- Output: `Saved shortcut <id>` for a new id, `Replaced existing shortcut <id>` for a stored id, `Deleted shortcut <id>` for `deleteId`.
-- The extension stores the shortcuts in `chrome.storage.local` under the key `shortcuts`. It checks each `shortcut` with `ShortcutSchema` before it stores it. It skips a stored entry that fails `ShortcutSchema` when it lists or reads shortcuts, and it keeps that entry in storage. The options page sends its writes to the service worker, which stores them in the same key (TSD-04 section 12).
-- The extension runs `shortcuts.save` calls and the options page writes one at a time, so two saves that arrive together both stay.
+Section numbers 3.15, 3.16, and 3.17 are not used (D-142).
 
 ### 3.18 `update_plan`
 

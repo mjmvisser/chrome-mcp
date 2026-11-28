@@ -20,7 +20,6 @@ interface Param {
   type?: string;
 }
 interface ParseContext {
-  named: Record<string, ParamMap>;
   /** Parameter names that the document lists as integers. */
   integers: Set<string>;
 }
@@ -126,8 +125,6 @@ function canonicalType(text: string, ctx: ParseContext, leaf: string): string {
   if (record) return `record<${canonicalType(splitTopLevel(record[1]!)[1] ?? "", ctx, leaf)}>`;
   if (/^"[^"]*"$/.test(type)) return `enum(${type.slice(1, -1)})`;
   if (type === "number") return ctx.integers.has(leaf) ? "integer" : "number";
-  if (type === "ToolName") return `enum(${[...TOOL_NAMES].sort().join("|")})`;
-  if (ctx.named[type]) return "object";
   return type;
 }
 
@@ -155,8 +152,6 @@ function parseObject(body: string, ctx: ParseContext, prefix = ""): ParamMap {
       for (const [key, value] of parseObject(braceBody(type), ctx, `${path}.`)) {
         result.set(key, value);
       }
-    } else if (ctx.named[type]) {
-      for (const [key, value] of ctx.named[type]) result.set(`${path}.${key}`, value);
     }
   }
   return result;
@@ -175,19 +170,10 @@ function parseCatalog(markdown: string): Map<string, ParamMap> {
   const blocksOf = (section: string): string[] =>
     [...section.matchAll(/```ts\n([\s\S]*?)```/g)].map((m) => m[1]!);
   const catalog = new Map<string, ParamMap>();
-  // The `Shortcut` schema is the second block of shortcuts_save.
-  const shortcutSection = sections[sections.indexOf("shortcuts_save") + 1] ?? "";
-  const shortcut = parseObject(braceBody(blocksOf(shortcutSection)[1] ?? ""), {
-    named: {},
-    integers,
-  });
   for (let i = 1; i < sections.length; i += 2) {
     const [first] = blocksOf(sections[i + 1]!);
     expect(first, `TSD-02 has no ts block for ${sections[i]}`).toBeDefined();
-    catalog.set(
-      sections[i]!,
-      parseObject(braceBody(first!), { named: { Shortcut: shortcut }, integers }),
-    );
+    catalog.set(sections[i]!, parseObject(braceBody(first!), { integers }));
   }
   return catalog;
 }
@@ -309,7 +295,7 @@ const markdown = readFileSync(tsdFile, "utf8");
 const catalog = parseCatalog(markdown);
 
 describe("MS-13 TSD-02 matches shared/tools.ts", () => {
-  it("lists the same 18 tool names", () => {
+  it("lists the same 15 tool names", () => {
     expect([...catalog.keys()].sort()).toEqual([...TOOL_NAMES].sort());
     expect(tools.map((tool) => tool.name)).toEqual([...TOOL_NAMES]);
   });
@@ -382,10 +368,6 @@ describe("MS-13 TSD-02 matches shared/tools.ts", () => {
     expect(catalog.get("update_plan")?.get("steps.status")).toMatchObject({
       optional: true,
       default: '"pending"',
-    });
-    expect(catalog.get("shortcuts_save")?.get("shortcut.steps.tool")).toMatchObject({
-      optional: false,
-      default: undefined,
     });
   });
 });

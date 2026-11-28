@@ -8,4 +8,3 @@ export * from "./url.js";
 export * from "./timeouts.js";
 export * from "./imageScale.js";
 export * from "./keys.js";
-export * from "./shortcuts.js";

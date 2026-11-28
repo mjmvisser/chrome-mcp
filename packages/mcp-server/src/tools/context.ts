@@ -23,8 +23,6 @@ export interface ToolEnv {
 }
 
 export interface DispatchContext {
-  /** Shortcut nesting depth. MCP calls use 0. */
-  depth: number;
   /** Aborts when the MCP request is cancelled. */
   signal: AbortSignal;
   env: ToolEnv;

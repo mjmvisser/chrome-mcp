@@ -9,7 +9,7 @@ test("classifyUrl separates loopback, non-network schemes, reviewed, and other U
   expect(classifyUrl("http://localhost/")).toBe("loopback");
   expect(classifyUrl("http://app.localhost:3000/x")).toBe("loopback");
   expect(classifyUrl("http://[::1]:80/")).toBe("loopback");
-  expect(classifyUrl("chrome-extension://${}/options.html")).toBe("non-network scheme");
+  expect(classifyUrl("chrome-extension://${}/popup.html")).toBe("non-network scheme");
   expect(classifyUrl("https://json-schema.org/draft/2020-12/schema")).toBe("reviewed");
   expect(classifyUrl("http://[${}]")).toBe("reviewed");
   expect(classifyUrl("https://example.com/collect")).toBe("unreviewed");

@@ -25,9 +25,6 @@ export const METHOD_TIMEOUTS_MS = {
   "capture.zoom": 10_000,
   "console.read": 5000,
   "network.read": 20_000,
-  "shortcuts.list": 5000,
-  "shortcuts.get": 5000,
-  "shortcuts.save": 5000,
   "plan.set": 5000,
 } as const satisfies Record<string, number | null>;
 

@@ -17,9 +17,6 @@ export const TOOL_NAMES = [
   "read_console_messages",
   "read_network_requests",
   "gif_creator",
-  "shortcuts_list",
-  "shortcuts_execute",
-  "shortcuts_save",
   "update_plan",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
@@ -46,36 +43,6 @@ const COORDINATES =
 const DIALOG =
   'If a JavaScript dialog opens during the call, the result is `Dialog open: <type> "<message>"` instead of the normal output. Answer it with computer action handle_dialog.';
 const TAB_ERRORS = "TAB_NOT_FOUND, TAB_NOT_IN_GROUP (the tab is not in the MCP group)";
-
-export const SHORTCUT_FORBIDDEN_TOOLS = [
-  "shortcuts_execute",
-  "shortcuts_save",
-  "update_plan",
-] as const;
-
-const scalar = z.union([z.string(), z.number(), z.boolean()]);
-
-export const ShortcutSchema = z.object({
-  id: z.string().regex(/^[a-z0-9-]{1,64}$/),
-  name: z.string().min(1).max(100),
-  description: z.string().max(1000).optional(),
-  params: z
-    .array(
-      z.object({
-        name: z.string().min(1).max(64),
-        description: z.string().max(500).optional(),
-        required: z.boolean().optional(),
-        default: z.union([z.string().max(500), z.number(), z.boolean()]).optional(),
-      }),
-    )
-    .max(20)
-    .optional(),
-  steps: z
-    .array(z.object({ tool: z.enum(TOOL_NAMES), args: z.record(z.string(), z.unknown()) }))
-    .min(1)
-    .max(50),
-});
-export type Shortcut = z.infer<typeof ShortcutSchema>;
 
 export const toolDefinitions = {
   tabs_context_mcp: {
@@ -332,38 +299,6 @@ export const toolDefinitions = {
         .describe("export: keeps aspect ratio. Not larger than the recorded frames."),
     }),
   },
-  shortcuts_list: {
-    description: "List the saved shortcuts: id, name, description, and parameters of each.",
-    needsBridge: "always",
-    inputSchema: z.object({}),
-  },
-  shortcuts_execute: {
-    description:
-      "Run a saved shortcut by id. Steps run in order and the first failed step stops the run. " +
-      "tabId is available to steps as {{tabId}}. A step cannot use the result of an earlier step: pass values as params. " +
-      "Output is one line per step. If the last step returns an image, the image is included. " +
-      "Errors: INVALID_ARGUMENT (unknown id, missing or unknown param), plus the errors of each step.",
-    needsBridge: "always",
-    inputSchema: z.object({
-      id: z.string(),
-      params: z.record(z.string(), scalar).optional(),
-      tabId: tabId.optional(),
-    }),
-  },
-  shortcuts_save: {
-    description:
-      "Save a shortcut, or delete one. Give exactly one of shortcut and deleteId. " +
-      "A shortcut has id ([a-z0-9-], 1-64 characters), name, optional description and params, and 1-50 steps of { tool, args }. " +
-      "Limits: name 1-100 characters; description at most 1000; at most 20 params, each with name 1-64 characters, description at most 500, and a string default at most 500. " +
-      "String values in args can hold {{param}} placeholders. A value that is only a placeholder keeps the parameter type. " +
-      "Steps cannot call shortcuts_execute, shortcuts_save, or update_plan. Each step's args are validated against that tool's schema. " +
-      "Errors: INVALID_ARGUMENT.",
-    needsBridge: "always",
-    inputSchema: z.object({
-      shortcut: ShortcutSchema.optional(),
-      deleteId: z.string().optional(),
-    }),
-  },
   update_plan: {
     description:
       "Replace the current plan. The extension popup shows it. " +
@@ -483,29 +418,6 @@ function checkUploadImage(args: Record<string, unknown>): CheckResult {
   return { ok: true };
 }
 
-/** The bridge schema needs at least 1 character. Fail here, not with INTERNAL from the bridge. */
-function checkShortcutsExecute(args: Record<string, unknown>): CheckResult {
-  return args.id === "" ? fail("id is empty") : { ok: true };
-}
-
-function checkShortcutsSave(args: Record<string, unknown>): CheckResult {
-  const given = ["shortcut", "deleteId"].filter((key) => has(args, key));
-  if (given.length !== 1) {
-    return fail(`shortcuts_save needs exactly one of shortcut, deleteId; got ${listed(given)}`);
-  }
-  if (args.deleteId === "") return fail("deleteId is empty");
-  const steps = isRecord(args.shortcut) ? args.shortcut.steps : undefined;
-  if (Array.isArray(steps)) {
-    for (const [index, step] of steps.entries()) {
-      const tool: unknown = isRecord(step) ? step.tool : undefined;
-      if ((SHORTCUT_FORBIDDEN_TOOLS as readonly unknown[]).includes(tool)) {
-        return fail(`shortcuts_save step ${index + 1} cannot call ${String(tool)}`);
-      }
-    }
-  }
-  return { ok: true };
-}
-
 /**
  * Cross-field rules of TSD-02 (D-022). Checks only the rules that involve more
  * than one field. The caller validates each field against `toolDefinitions[name].inputSchema`.
@@ -517,10 +429,6 @@ export function checkToolArgs(name: ToolName, args: unknown): CheckResult {
       return checkComputer(args);
     case "upload_image":
       return checkUploadImage(args);
-    case "shortcuts_execute":
-      return checkShortcutsExecute(args);
-    case "shortcuts_save":
-      return checkShortcutsSave(args);
     case "gif_creator":
       return args.action === "start_recording" && !has(args, "tabId")
         ? fail("gif_creator action start_recording needs tabId")

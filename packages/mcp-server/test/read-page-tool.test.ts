@@ -6,7 +6,6 @@ import { readPage } from "../src/tools/readPage.js";
 
 function ctxWith(request: ReturnType<typeof vi.fn>): DispatchContext {
   return {
-    depth: 0,
     signal: new AbortController().signal,
     env: { bridge: { request, waitReady: vi.fn() } },
   } as unknown as DispatchContext;

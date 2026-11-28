@@ -5,7 +5,6 @@ import { formInput } from "../src/tools/formInput.js";
 function ctxWith(result: unknown): { ctx: DispatchContext; request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(() => Promise.resolve(result));
   const ctx = {
-    depth: 0,
     signal: new AbortController().signal,
     env: { bridge: { request, waitReady: vi.fn() } },
   } as unknown as DispatchContext;

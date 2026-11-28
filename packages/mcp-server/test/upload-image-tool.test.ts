@@ -14,7 +14,6 @@ import {
 function ctxWith(result: unknown): { ctx: DispatchContext; request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(() => Promise.resolve(result));
   const ctx = {
-    depth: 0,
     signal: new AbortController().signal,
     env: {
       config: { token: { ok: true }, connectGraceMs: 0 },

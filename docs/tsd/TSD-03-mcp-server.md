@@ -1,6 +1,6 @@
 # TSD-03: MCP server
 
-Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-015, D-018, D-021, D-022, D-029
+Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029
 
 ## 1. Dependencies
 
@@ -26,7 +26,7 @@ Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `ts
    2. Else read `<data dir>/token` and trim whitespace. Same format check.
    3. If the file does not exist: create the data directory, generate 32 random bytes, write them as base64url with mode 0600, and log `token created at <path>; run "npm run token" and paste it in the extension popup` to stderr.
    4. On any failure, the process still starts. Each tool that needs the bridge returns `CONFIG_INVALID_TOKEN` with the reason, so Claude can tell the user.
-3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 18 tools.
+3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 15 tools.
 4. Connect the stdio transport.
 5. Start `Ownership` (TSD-01 section 8). Try to bind.
 6. Shut down when stdin ends, when the MCP transport closes, or on `SIGINT` or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
@@ -58,10 +58,10 @@ SDK v2 names (`2.4.0`):
 
 The SDK validates input against the schema. Invalid input gives a result with `isError: true` and the text `Input validation error: ...`. The handler is not called.
 
-All 18 tools are registered from M1 (D-033). Each tool has a handler in `tools/handlers.ts`.
+The server registers all 15 tools (D-033, D-142). Each tool has a handler in `tools/handlers.ts`.
 
 - `description` text lives next to the schema. It states the coordinate rules, the dialog rule, and the main errors, because the agent reads it.
-- `dispatch(name, args, ctx)` is the one entry point. MCP calls and shortcut steps both use it.
+- `dispatch(name, args, ctx)` is the one entry point for MCP calls.
 - Rules that involve more than one field are checked at the start of each handler with a shared helper that returns `INVALID_ARGUMENT` (D-022).
 
 ### 3.2 Bridge need per tool
@@ -70,7 +70,7 @@ All 18 tools are registered from M1 (D-033). Each tool has a handler in `tools/h
 |---|---|---|
 | `never` | `computer` with `action: "wait"` | No token check, no ownership, no extension. |
 | `optional` | `update_plan` | Does not take over. If this server is the owner and the extension is connected, it sends `plan.set`. Else it succeeds, and the output says the domain check did not run. |
-| `always` | All other tools, including `gif_creator` (captures frames), `shortcuts_execute` (reads the definition), `shortcuts_list`, `shortcuts_save` | Token check, `ownership.ensure()`, wait for the extension. |
+| `always` | All other tools, including `gif_creator` (captures frames) | Token check, `ownership.ensure()`, wait for the extension. |
 
 ### 3.3 Dispatch pipeline
 
@@ -89,7 +89,7 @@ dispatch(name, args, ctx)
 
 - Bridge errors map to `isError: true` results. Exceptions from code bugs map to `INTERNAL`, and the stack is logged.
 - A bridge result that matches `InterruptionSchema` replaces the tool output. `dispatch` gives each handler a bridge that checks every result. A `dialog` result is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`, and does not set `isError` (D-074). The message is a JSON string. A `fileChooser` result is formatted as its note, and does not set `isError`.
-- `ctx` carries `depth` (shortcut nesting guard) and `signal` (cancel on MCP request cancel).
+- `ctx` carries `signal` (cancel on MCP request cancel).
 
 ### 3.4 Output formatting
 
@@ -131,22 +131,9 @@ The export yields to the event loop after each frame and after the palette, so b
 
 Load `gifenc` with `createRequire`. The package has a CommonJS build and an ES build with different default exports, and Vitest selects the ES build. `src/types/gifenc.d.ts` gives the types.
 
-## 6. Shortcut runner (D-015)
+## 6. Not used
 
-The handler is `tools/shortcutsExecute.ts`.
-
-1. If `id` is empty, fail with `INVALID_ARGUMENT: id is empty`. `checkToolArgs` in `packages/shared` does this check, and `dispatch` runs it before the bridge check (section 3.3). The result has the default hint of `INVALID_ARGUMENT`.
-2. If `ctx.depth` is 1 or more, fail with `INVALID_ARGUMENT: a shortcut cannot run a shortcut`. A step runs at `ctx.depth + 1`, and a step depth more than 1 is rejected.
-3. `shortcuts.get { id }` from the extension. An unknown id fails in the extension with `INVALID_ARGUMENT` (D-120).
-4. Check the stored shortcut again with `validateShortcut`, because the options page also writes the storage. This check also rejects a step that calls a tool in `SHORTCUT_FORBIDDEN_TOOLS`. A failure gives `INVALID_ARGUMENT`, and no step runs.
-5. Validate params (D-117, TSD-02 section 3.16): required present, defaults applied, unknown names rejected. Fail if a placeholder that a step uses has no value. `resolveShortcutParams` in `packages/shared` does these checks. The error names the parameter.
-6. For each step:
-   1. If `ctx.signal` aborted, stop and add `cancelled before step <n>`.
-   2. Replace the `{{name}}` placeholders (`substitutePlaceholders`).
-   3. Parse the args with the tool schema (`toolDefinitions[tool].inputSchema`). The MCP SDK validates only the top-level call, so the runner does this parse. The parse applies the schema defaults, as the SDK does for a call. A failure gives `INVALID_ARGUMENT` with the issue paths (`args.<path>: <issue>`) for this step, and `dispatch` is not called.
-   4. Call `dispatch(step.tool, args, { ...ctx, depth: ctx.depth + 1 })`. `dispatch` checks the cross-field rules and `needsBridge`, runs the recorder hook, and formats interruptions, as for an MCP call.
-7. Stop at the first `isError` result. Stop at a `dialog` interruption. Continue after a `fileChooser` interruption (D-123). `interruptionOf(result)` in `tools/interruption.ts` gives the interruption behind a result.
-8. Format the output as TSD-02 section 3.16 says.
+Section number 6 is not used (D-142).
 
 ## 7. Plan state
 
@@ -172,11 +159,9 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 
 | ID | Test |
 |---|---|
-| MS-1 | MCP `listTools` returns 18 tools. Each input schema has `type: "object"`. |
+| MS-1 | MCP `listTools` returns 15 tools. Each input schema has `type: "object"`. |
 | MS-2 | A tool call with no extension returns `NOT_CONNECTED` within the grace period plus 200 ms. |
 | MS-3 | Nothing except JSON-RPC lines appears on stdout during a full E2E run. `startServer` in `e2e/harness.ts` starts every E2E server, also the servers of `e2e/bench.ts`. A read-only tap on the child stdout (`e2e/stdout-check.ts`) parses each line as JSON and checks `jsonrpc: "2.0"`. The tap reads the raw bytes, because the SDK transport drops a non-JSON line without an error. A bad line fails `McpServer.close`, the harness fixture, and the benchmark. `e2e/stdout-check.spec.ts` shows that a bad line fails. |
-| MS-4 | Shortcut with a `{{tabId}}` number placeholder passes a number, not a string. |
-| MS-5 | Shortcut step 2 fails: step 3 does not run, and the output names step 2. |
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |
 | MS-7 | Token cases: no env and no file → file created with mode 0600 and a valid token; env set to the literal `${LOCAL_CHROME_MCP_TOKEN}` → `CONFIG_INVALID_TOKEN`; unreadable data directory → server starts, `listTools` works, tool calls return `CONFIG_INVALID_TOKEN`. |
 | MS-8 | `SIGTERM` closes the port within 1 s, so a second server can bind it. |
@@ -186,6 +171,4 @@ The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name`
 | MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
 | MS-13 | Tool names, parameter names, optional markers, defaults, types, enum members, and integer versus number in `shared/tools.ts` match the TypeScript blocks and the integer list in TSD-02 (the test parses the markdown, D-046). |
 | GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. The harness sets `LOCAL_CHROME_MCP_DATA_DIR` to a temporary directory, so the file is not in the repository. |
-| SC-1 | E2E: `shortcuts_save` a 4-step login shortcut with `{{email}}`, `shortcuts_list` shows it, `shortcuts_execute` logs in on the fixture, `shortcuts_save { deleteId }` removes it, and `shortcuts_list` does not show it. The steps use no ref, because refs exist only after `read_page` or `find` at run time: `navigate`, `javascript_tool` focuses the email field, `computer` `type`, `computer` `key` `Enter`. A submit of the login fixture adds `Signed in as <email>` to the page, and the test checks this text. |
-| SC-2 | Unit: `validateShortcut` accepts a value at each length limit of `ShortcutSchema` and rejects a value one over it (D-133, D-138): `name` 1-100, `description` 1000, `params` 20, parameter `name` 1-64, parameter `description` 500, string parameter `default` 500. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |

@@ -17,7 +17,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 
 | ID | Goal |
 |---|---|
-| G1 | Give Claude Code full browser capability through MCP tools: read, find, click, type, navigate, screenshot, JavaScript, console, network, recordings, shortcuts. |
+| G1 | Give Claude Code full browser capability through MCP tools: read, find, click, type, navigate, screenshot, JavaScript, console, network, recordings. |
 | G2 | **100% local.** Screenshots, DOM, and commands travel only over host↔container localhost. No telemetry and no remote endpoints. |
 | G3 | Work in the **Dev Container on macOS** topology with only VS Code's port forwarding. No host-side daemons or native messaging hosts. |
 | G4 | **Clean-room** implementation. No proprietary code, branding, IDs, or endpoints. |
@@ -45,7 +45,6 @@ Claude Code in a Dev Container cannot see or drive a browser:
 | S2 | "Check the checkout page at mobile width and screenshot each step." | `resize_window`, `computer` (screenshot/zoom), `gif_creator` |
 | S3 | "Find the 'Export CSV' button on this dashboard and click it." | `find`, `computer` (left_click) |
 | S4 | "Summarize the article in the agent tab." | `get_page_text` |
-| S5 | "Save that login flow as a shortcut, then run it against staging." | `shortcuts_save`, `shortcuts_list`, `shortcuts_execute` |
 | S6 | "Upload this screenshot to the bug tracker form." | `computer` (screenshot), `upload_image` |
 | S7 | "Plan: log in, go to settings, change the theme. These are the domains you'll need." | `update_plan` |
 | S8 | The user switches from the VS Code Claude panel to a CLI session. The CLI session's first browser tool call succeeds with no user action. | (any tool; bridge takeover) |
@@ -67,7 +66,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 
 ### 6.2 Tools
 
-There are 18 MCP tool names: the spec's 16 items, with item 15 expanded to three shortcut tools (`shortcuts_save` was added to the spec). Full schemas are in [TSD-02](tsd/TSD-02-tool-catalog.md).
+There are 15 MCP tool names: the spec's 16 items without item 15 (D-142). Full schemas are in [TSD-02](tsd/TSD-02-tool-catalog.md).
 
 | # | Tool | Summary | Priority |
 |---|---|---|---|
@@ -85,9 +84,6 @@ There are 18 MCP tool names: the spec's 16 items, with item 15 expanded to three
 | 12 | `read_console_messages` | Buffered console logs and exceptions, with filters. | P0 |
 | 13 | `read_network_requests` | Buffered requests with optional bodies, with filters. | P0 |
 | 14 | `gif_creator` | Record frames after `computer` actions and export a GIF. | P1 |
-| 15a | `shortcuts_list` | List saved shortcuts. | P1 |
-| 15b | `shortcuts_execute` | Run a saved shortcut with parameters. | P1 |
-| 15c | `shortcuts_save` | Create, update, or delete a shortcut. | P1 |
 | 16 | `update_plan` | Declare a plan and the domains it needs. Shows the plan in the popup and reports blocked domains. | P1 |
 
 P0 = required for the MVP milestone. P1 = required for v1.0.
@@ -109,7 +105,6 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 | FR-U2 | The popup can set the port (default 18765) and paste the token. It can also generate a token and show the command that writes it to the server's token file. Settings persist in `chrome.storage.local`. | P0 |
 | FR-U3 | The popup has the allowlist mode toggle, domain add/remove, and the "Allow any tab" toggle. | P1 |
 | FR-U4 | The popup shows the current plan from `update_plan`, with an "Approve blocked domains" button. | P1 |
-| FR-U5 | An options page shows shortcuts: list, JSON editor with validation, delete, import/export. | P1 |
 
 ## 7. Non-functional requirements
 
@@ -141,7 +136,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 | Bind `0.0.0.0` | `127.0.0.1` by default | D-002 |
 | Token via subprotocol or header | HMAC proof of the token in the subprotocol, in both directions. The raw token is never sent. | D-003, D-040 |
 | `upload_image` via `DOM.setFileInputFiles` | In-page `DataTransfer` from bytes | D-004 |
-| Shortcuts: list and execute only | Added `shortcuts_save` (18 tools) | D-005 |
+| Item 15: shortcuts, list and execute | Not in the product: no shortcut tools and no options page (15 tools) | D-142 |
 | Token via `LOCAL_CHROME_MCP_TOKEN` | Env var, else a gitignored token file | D-021 |
 | `@modelcontextprotocol/sdk` | SDK v2 packages with zod v4 | D-022 |
 | (unspecified) dialogs | Reported to the agent, `handle_dialog` action | D-026 |
@@ -165,7 +160,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 
 ## 11. Success metrics
 
-- Each of the 18 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
+- Each of the 15 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
 - Fresh-clone setup takes under 10 minutes by following the README.
 - Zero unrecovered disconnects in a 60-minute soak (idle and active, with forced service-worker termination every 5 minutes and session switches every 10 minutes).
 - During the soak, the Chrome net-log shows no request started by the extension except to `127.0.0.1`, and `ss` shows that the server process uses only loopback sockets.

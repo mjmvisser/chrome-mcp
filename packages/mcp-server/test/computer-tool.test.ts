@@ -8,7 +8,6 @@ const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 function ctxWith(result: unknown): { ctx: DispatchContext; request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(() => Promise.resolve(result));
   const ctx = {
-    depth: 0,
     signal: new AbortController().signal,
     env: {
       config: {

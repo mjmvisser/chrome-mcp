@@ -425,7 +425,6 @@ describe("BridgeServer hello", () => {
       "tabs_context_mcp",
       { createIfEmpty: false },
       {
-        depth: 0,
         signal: new AbortController().signal,
         env: {
           config: {
@@ -575,7 +574,7 @@ describe("BridgeServer requests", () => {
     const { port, bridge } = await startBridge();
     const { ws, messages } = await fakeExtension(port);
     const first = bridge.request("tabs.context", { a: 1 }, { timeoutMs: 5000 });
-    const second = bridge.request("shortcuts.list", undefined, { timeoutMs: 5000 });
+    const second = bridge.request("plan.set", undefined, { timeoutMs: 5000 });
     const m1 = await messages.next();
     const m2 = await messages.next();
     expect([m1.id, m2.id]).toEqual([1, 2]);

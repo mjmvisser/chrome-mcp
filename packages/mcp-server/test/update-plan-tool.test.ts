@@ -14,7 +14,6 @@ function ctxWith(bridge: { ready?: boolean; request?: () => Promise<unknown> } |
   const request = vi.fn(bridge?.request ?? (() => Promise.resolve({ blockedDomains: [] })));
   const ensure = vi.fn(() => Promise.reject(new Error("update_plan must not take over")));
   const ctx = {
-    depth: 0,
     signal: new AbortController().signal,
     env: {
       config: { token: { ok: true, token: "t" }, connectGraceMs: 50 },

@@ -90,10 +90,10 @@ function text(result: { content: unknown }): string {
 }
 
 describe("MS-1 listTools", () => {
-  it("returns 18 tools with object input schemas", async () => {
+  it("returns 15 tools with object input schemas", async () => {
     await withClient({}, async (client) => {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(18);
+      expect(tools).toHaveLength(15);
       expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
       for (const tool of tools) {
         expect(tool.inputSchema.type).toBe("object");
@@ -298,7 +298,7 @@ function makeCtx(overrides: {
       },
     },
   };
-  return { ctx: { depth: 0, signal: new AbortController().signal, env }, logged };
+  return { ctx: { signal: new AbortController().signal, env }, logged };
 }
 
 function fakeBridge(waitReady: () => Promise<void> = () => Promise.resolve()): FakeBridge {

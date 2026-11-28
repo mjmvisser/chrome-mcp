@@ -108,7 +108,6 @@ async function setup(captureFails = false): Promise<{
   });
   const warn = vi.fn();
   const ctx = {
-    depth: 0,
     signal: new AbortController().signal,
     env: {
       config: { token: { ok: true }, connectGraceMs: 0, dataDir, imageTier: "standard" },

@@ -15,7 +15,7 @@ Chrome + extension  ── ws://127.0.0.1:18765 ──►  server  ◄── std
 
 ## Status
 
-All 18 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-catalog.md).
+All 15 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-catalog.md).
 
 | Group | Tools |
 |---|---|
@@ -24,7 +24,6 @@ All 18 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-to
 | Actions | `computer`, `form_input`, `upload_image`, `navigate`, `resize_window`, `javascript_tool` |
 | Console and network | `read_console_messages`, `read_network_requests` |
 | Recording | `gif_creator` |
-| Shortcuts | `shortcuts_list`, `shortcuts_execute`, `shortcuts_save` |
 | Plan | `update_plan` |
 
 These functions also work:
@@ -32,7 +31,6 @@ These functions also work:
 - The bridge, with mutual HMAC authentication.
 - Session takeover between Claude Code sessions.
 - The domain allowlist, with approval in the popup and the Approve buttons for the domains of `update_plan`.
-- Saved shortcuts, and the options page to edit, import, and export them.
 - GIF recording of the agent's actions.
 
 Development is in milestone M9 (release readiness). All M9 checks pass. See [docs/PLAN.md](docs/PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
@@ -172,26 +170,6 @@ Without this setting, the tool fails with `FILE_ACCESS_REQUIRED`. The other sour
 ### GIF recordings
 
 `gif_creator` records a frame after each `computer` action on one tab. The action `export` writes the GIF file to `.local-chrome-mcp/recordings/` in the checkout, with the name `recording-<time>.gif` or the `filename` that Claude gives. The folder is gitignored. An export replaces a file with the same name.
-
-### Shortcuts and the options page
-
-A shortcut is a saved sequence of tool calls with optional `{{name}}` parameters. The extension stores the shortcuts in Chrome.
-
-| Tool | Action |
-|---|---|
-| `shortcuts_save` | Save a shortcut, replace one with the same `id`, or delete one with `deleteId`. |
-| `shortcuts_list` | List the saved shortcuts and their parameters. |
-| `shortcuts_execute` | Run a shortcut by `id`, with parameter values. It stops at the first failed step. |
-
-To open the options page, click **Options** at the bottom of the popup. The page "Agent Bridge shortcuts" has these parts:
-
-- **Shortcuts**: the list, with **Edit** and **Delete** for each shortcut.
-- **Editor**: the JSON of one shortcut, with **New** and **Save**.
-- **Export and import**: **Export all** writes `shortcuts.json`. **Import** reads a file in the same format.
-
-An import adds new shortcuts and replaces shortcuts with the same `id`. If one shortcut in the file is not valid, the page imports nothing and shows each error.
-
-The extension defines no keyboard commands.
 
 ## Troubleshooting
 

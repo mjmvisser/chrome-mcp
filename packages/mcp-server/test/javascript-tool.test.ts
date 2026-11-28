@@ -9,7 +9,6 @@ function ctxWith(reply: () => Promise<unknown>): {
 } {
   const request = vi.fn(reply);
   const ctx = {
-    depth: 0,
     signal: new AbortController().signal,
     env: { bridge: { request, waitReady: vi.fn() } },
   } as unknown as DispatchContext;

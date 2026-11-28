@@ -10,9 +10,6 @@ import { readConsoleMessages } from "./readConsoleMessages.js";
 import { readNetworkRequests } from "./readNetworkRequests.js";
 import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
-import { shortcutsExecute } from "./shortcutsExecute.js";
-import { shortcutsList } from "./shortcutsList.js";
-import { shortcutsSave } from "./shortcutsSave.js";
 import { tabsContextMcp } from "./tabsContext.js";
 import { tabsCreateMcp } from "./tabsCreate.js";
 import { updatePlan } from "./updatePlan.js";
@@ -34,8 +31,5 @@ export const handlers: ToolHandlers = {
   read_console_messages: readConsoleMessages,
   read_network_requests: readNetworkRequests,
   gif_creator: gifCreator,
-  shortcuts_list: shortcutsList,
-  shortcuts_execute: shortcutsExecute,
-  shortcuts_save: shortcutsSave,
   update_plan: updatePlan,
 };
