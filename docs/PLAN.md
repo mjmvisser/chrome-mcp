@@ -67,8 +67,8 @@ Steps:
 
 Checks:
 
-- [ ] All tests listed in B-016 and B-024 pass.
-- [ ] `claude mcp list` shows the `local-chrome` server as connected.
+- [x] All tests listed in B-016 and B-024 pass.
+- [x] `claude mcp list` shows the `local-chrome` server as connected.
 - [x] **Manual (user):** load `packages/extension/dist` in Chrome on macOS, run `npm run token`, paste the token, and see `ON`. Stop the server and see `OFF` within 60 s. Start it and see `ON` within 30 s.
 - [x] **Manual (user):** ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. A new Chrome window opens behind the current one, with an orange "MCP Agent" group. The current window does not change.
 
@@ -78,7 +78,7 @@ Tasks: B-020 to B-023.
 
 Checks:
 
-- [ ] All tests listed in B-023 pass.
+- [x] All tests listed in B-023 pass.
 - [x] **Manual (user):** start Claude Code in a terminal and in the VS Code panel. Call `tabs_context_mcp` from each in turn. Each call works. The popup owner label changes each time and tells the two sessions apart.
 
 ### M3: Permissions, navigation, E2E harness
