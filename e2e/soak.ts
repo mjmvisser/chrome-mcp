@@ -94,12 +94,6 @@ const REAL_PAGE_MARKER = "How the tide tables are computed";
 
 /** The real Chrome. Both servers use the configuration of the session's server, as the benchmark. */
 async function realSetup(): Promise<Setup> {
-  if (!process.stdin.isTTY) {
-    // D-141: each stop prompt waits for Enter, so the soak needs a terminal on stdin.
-    throw new Error(
-      "The real soak needs a terminal on stdin for the stop prompts. Docs: docs/PLAN.md 5.1.",
-    );
-  }
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
   const a = await soakServer(env, repoDir, "soak-a");
@@ -125,7 +119,10 @@ async function realSetup(): Promise<Setup> {
   // Enter typed between prompts cannot confirm the next one. `terminal: false` keeps the terminal
   // in line mode, so Ctrl+C still sends SIGINT. If stdin closes (Ctrl+D), the soak ends.
   const rl = createInterface({ input: process.stdin, terminal: false });
-  cleanups.push(async () => rl.close());
+  cleanups.push(async () => {
+    rl.removeAllListeners("close"); // A close at cleanup is not a Ctrl+D.
+    rl.close();
+  });
   let confirm: (() => void) | undefined;
   rl.on("line", () => confirm?.());
   rl.on("close", () => stopController.abort());
@@ -163,6 +160,12 @@ const stopController = new AbortController();
 
 async function main(): Promise<void> {
   const args = parseSoakArgs(process.argv.slice(2));
+  if (args.real && !process.stdin.isTTY) {
+    // D-141: each stop prompt waits for Enter, so the soak needs a terminal on stdin.
+    throw new Error(
+      "The real soak needs a terminal on stdin for the stop prompts. Docs: docs/PLAN.md 5.1.",
+    );
+  }
   const missing = [serverFile, ...(args.real ? [] : [`${builtExtensionDir}/manifest.json`])].filter(
     (file) => !existsSync(file),
   );
