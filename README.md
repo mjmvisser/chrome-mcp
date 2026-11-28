@@ -35,7 +35,7 @@ These functions also work:
 - Saved shortcuts, and the options page to edit, import, and export them.
 - GIF recording of the agent's actions.
 
-Development is in milestone M9 (release readiness). The fresh-clone setup check is open. See [docs/PLAN.md](docs/PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
+Development is in milestone M9 (release readiness). All M9 checks pass. See [docs/PLAN.md](docs/PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ## Requirements
 
@@ -103,7 +103,7 @@ After each extension rebuild, click the reload icon on the extension card.
 
 Start Claude Code in the container, in the VS Code panel or with `claude` in a terminal. Claude Code then starts the server. [.mcp.json](.mcp.json) registers it as `local-chrome`. `.claude/settings.json` sets `enableAllProjectMcpServers`, so Claude Code does not ask for approval.
 
-If Claude Code ran before step 2, start it again. The server file did not exist when it started.
+If Claude Code ran before step 2, for example for `/login` in step 1, the server did not start, because its file did not exist. Run `/mcp` in Claude Code, select `local-chrome`, and click **Reconnect**.
 
 ### 7. Verify
 

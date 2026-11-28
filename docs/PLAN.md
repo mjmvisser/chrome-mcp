@@ -189,7 +189,7 @@ Tasks: B-090 to B-095.
 
 Checks:
 
-- [ ] A fresh clone, set up by following README.md only, reaches `ON` in under 10 minutes (timed by the user).
+- [x] A fresh clone, set up by following README.md only, reaches `ON` in under 10 minutes (timed by the user).
 - [x] 60-minute soak (B-092): zero unrecovered failures.
 - [x] Privacy check (B-094) passes.
 - [x] Each Proposed entry in DECISIONS.md is Accepted, changed, or superseded.
@@ -214,6 +214,8 @@ Soak result (B-092, 2026-11-26 to 2026-11-27, same setup, `npm run soak -- --rea
 - Findings: the prompt problems of D-139 and D-140, which D-141 corrects, and B-125.
 
 Privacy result (B-094, same setup): `npm run privacy:netlog` on the net-log of the soak gives PASS. The extension `cekhejicoohcmdokaobcdjhnhnabmemo` started 15 requests: 14 to `ws://127.0.0.1:18765` and 1 navigation to `http://localhost:8080`. Chrome on macOS writes the `initiator` field. The log ends at 23:31 UTC, so it covers the soak up to about 2840 s of soak time, with 9 of the 12 service worker stops. In the container, `npm run privacy:bundles` and `npm run privacy:sockets` pass, and the soak socket check had 0 violations.
+
+Fresh-clone result (2026-11-28, same setup): a clone of `m9-release` at commit 820e04c in a new folder, with a new Dev Container and new Docker volumes, reached `ON` in less than 10 min. The user followed README.md only, after removing the old extension. Finding: the user ran `/login` in step 1, so Claude Code started before the build, and the server did not start. `/mcp` Reconnect started it, and the badge showed `ON` at once. README step 6 now names this case and the `/mcp` Reconnect step.
 
 ## 4. Risks to the plan
 
