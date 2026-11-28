@@ -5,8 +5,9 @@ RUN apt update && apt install -y less man-db sudo
 
 # jq: .devcontainer/post-create.sh and the hooks in .claude/hooks/ use it.
 # bats and shellcheck: for shell tests and shell script checks.
+# iproute2: `ss` for the privacy socket check and the soak (e2e/privacy-sockets.ts).
 # Without --no-install-recommends, bats pulls in systemd and dbus.
-RUN apt-get install -y --no-install-recommends jq bats shellcheck
+RUN apt-get install -y --no-install-recommends jq bats shellcheck iproute2
 
 # Ensure default `node` user has access to `sudo`
 ARG USERNAME=node

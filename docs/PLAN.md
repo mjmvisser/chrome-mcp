@@ -215,6 +215,8 @@ Soak result (B-092, 2026-11-26 to 2026-11-27, same setup, `npm run soak -- --rea
 
 Privacy result (B-094, same setup): `npm run privacy:netlog` on the net-log of the soak gives PASS. The extension `cekhejicoohcmdokaobcdjhnhnabmemo` started 15 requests: 14 to `ws://127.0.0.1:18765` and 1 navigation to `http://localhost:8080`. Chrome on macOS writes the `initiator` field. The log ends at 23:31 UTC, so it covers the soak up to about 2840 s of soak time, with 9 of the 12 service worker stops. In the container, `npm run privacy:bundles` and `npm run privacy:sockets` pass, and the soak socket check had 0 violations.
 
+Soak prompt recheck (2026-11-28, same setup): the line reader of D-141 (one reader for the soak, a line counts only while a prompt waits) ran in a real 3-minute soak with a stop at 1 min. An Enter pressed before the prompt did not count, the prompt waited 10.9 s, and the 2 `NOT_CONNECTED` failures after the stop recovered: `RESULT: PASS`. After the cleanup change, a 1-minute real soak under a pseudo-terminal gave `RESULT: PASS` and exited after the summary while stdin was still open. Without a terminal on stdin, the real soak stops with exit code 1 before it writes a log file.
+
 Fresh-clone result (2026-11-28, same setup): a clone of `m9-release` at commit 820e04c in a new folder, with a new Dev Container and new Docker volumes, reached `ON` in less than 10 min. The user followed README.md only, after removing the old extension. Finding: the user ran `/login` in step 1, so Claude Code started before the build, and the server did not start. `/mcp` Reconnect started it, and the badge showed `ON` at once. README step 6 now names this case and the `/mcp` Reconnect step.
 
 ## 4. Risks to the plan
