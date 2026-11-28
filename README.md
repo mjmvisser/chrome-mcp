@@ -204,6 +204,7 @@ The extension defines no keyboard commands.
 | Tool fails with `NOT_CONNECTED` | The extension did not connect within 5 s. | Check the badge and the port. Open Chrome if it is closed. |
 | Tool fails with `PORT_IN_USE` | A process in the container that is not a local-chrome-mcp server holds port 18765. The server tries for a maximum of approximately 8 s. | Stop that process. Or change the port (see [Configuration](#configuration)). |
 | Tool fails with `TOKEN_MISMATCH` | The server of a different checkout holds the port and uses a different token file. | Stop the other server, or use one token file. |
+| Badge `OFF` after another Claude Code session, the benchmark, or the soak used the browser | That session or script took over the bridge and then ended. The server of this session does not listen again until its next tool call (D-008). | Ask Claude for a browser tool call, or run `/mcp`, select `local-chrome`, and click **Reconnect**. |
 | Tool fails with `BRIDGE_TAKEN_OVER` | A second Claude Code session took over the bridge during the call (D-008). | No action is necessary. The next tool call of this session takes the bridge back. |
 | Tool fails with `PROTOCOL_MISMATCH` | The extension and the server come from different builds. | Run `npm run build` and reload the extension. |
 | Tool fails with `CONFIG_INVALID_TOKEN` | The token file is missing, unreadable, or malformed, or `LOCAL_CHROME_MCP_TOKEN` is not valid. | Run `npm run token` and read its message. |
