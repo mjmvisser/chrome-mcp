@@ -230,7 +230,7 @@ Tasks: B-135 to B-143.
 
 Checks:
 
-- [x] The E2E tests of `plans/approval-prompt.md` section 5 pass.
+- [x] The E2E tests AP-1 to AP-12 (TSD-04 section 13) pass.
 - [x] Manual check (B-143) on real Chrome on macOS with Claude Code in VS Code: each answer gives the result of D-148, D-153, and D-149, and Chrome comes to the front (D-154).
 - [ ] An approval wait of more than 30 minutes gives the result of the answer. The Claude Code idle limit does not stop it (D-152).
 
