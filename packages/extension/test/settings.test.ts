@@ -4,6 +4,7 @@ import {
   getSettings,
   handleStorageChanged,
   updateSettings,
+  type SettingsChange,
 } from "../src/settings.js";
 
 let local: Record<string, unknown>;
@@ -48,7 +49,7 @@ describe("stored allowAnyTab key from an earlier build (D-143)", () => {
   });
 
   it("handleStorageChanged gives values without the key", () => {
-    const listener = vi.fn();
+    const listener = vi.fn<(change: SettingsChange) => void>();
     handleStorageChanged(
       {
         settings: { oldValue: { allowAnyTab: true }, newValue: { allowAnyTab: true, port: 9999 } },
@@ -56,7 +57,8 @@ describe("stored allowAnyTab key from an earlier build (D-143)", () => {
       "local",
       listener,
     );
-    const [{ oldValue, newValue }] = listener.mock.calls[0];
+    expect(listener).toHaveBeenCalledTimes(1);
+    const { oldValue, newValue } = listener.mock.calls[0]![0];
     expect(oldValue).not.toHaveProperty("allowAnyTab");
     expect(newValue).not.toHaveProperty("allowAnyTab");
     expect(newValue.port).toBe(9999);
