@@ -146,7 +146,7 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 ### 5.1 `capture.screenshot`
 
 1. Run the permission gate (TSD-04 section 6). Screenshots are allowed while a dialog is open.
-2. If the tab is not active in its window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint. The window is not focused or raised (D-024). For an MCP tab this window is the agent window or a popup (D-030). With "Allow any tab" on, it can be a user window, as for `resize_window`.
+2. If the tab is not active in its window, `chrome.tabs.update(tabId, { active: true })`, then wait 100 ms for paint. The window is not focused or raised (D-024). For an MCP tab this window is the agent window or a popup (D-030).
 3. If the window is minimized, return `WINDOW_MINIMIZED`.
 4. Wait for the capture throttle (5.3).
 5. `chrome.tabs.captureVisibleTab(windowId, { format, quality })` gives a data URL in device px. The call has a time limit of 2000 ms (D-093). If it fails or passes the limit, use the CDP fallback below. The extension drops the late result of a call that passed the limit.

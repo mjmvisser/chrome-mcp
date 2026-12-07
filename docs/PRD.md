@@ -92,7 +92,7 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| FR-P1 | Tools act only on MCP tabs: tabs in the `"MCP Agent"` group, and tabs opened from them (D-030). Other tab ids get `TAB_NOT_IN_GROUP`. The popup toggle "Allow any tab" (off by default) lifts this. | P0 |
+| FR-P1 | Tools act only on MCP tabs: tabs in the `"MCP Agent"` group, and tabs opened from them (D-030). Other tab ids get `TAB_NOT_IN_GROUP`. | P0 |
 | FR-P1a | The MCP group lives in a dedicated agent window that the extension opens. Agent actions never change the user's other windows (D-024). | P0 |
 | FR-P2 | Domain allowlist with modes `all` and `allowlist`. The default is `allowlist` with `localhost` and `127.0.0.1` (D-031). In `allowlist` mode, page loads of other hosts in MCP tabs are blocked at the network layer, including link clicks, redirects, and script navigation. Iframes and subresources are not blocked. Over-broad patterns (`com`, `github.io`) are rejected. Tools on a tab with a blocked URL, and `navigate` to a blocked URL, fail with `DOMAIN_NOT_ALLOWED` (D-032). | P1 |
 | FR-P3 | `update_plan` grants nothing. It shows the plan in the popup, reports which declared domains are blocked, and lets the user approve them there with one click, which adds them to the allowlist. | P1 |
@@ -103,7 +103,7 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 |---|---|---|
 | FR-U1 | The popup shows connection status (state, port, last error, server version, owning session label). | P0 |
 | FR-U2 | The popup can set the port (default 18765) and paste the token. It can also generate a token and show the command that writes it to the server's token file. Settings persist in `chrome.storage.local`. | P0 |
-| FR-U3 | The popup has the allowlist mode toggle, domain add/remove, and the "Allow any tab" toggle. | P1 |
+| FR-U3 | The popup has the allowlist mode toggle and domain add/remove. | P1 |
 | FR-U4 | The popup shows the current plan from `update_plan`, with an "Approve blocked domains" button. | P1 |
 
 ## 7. Non-functional requirements
@@ -141,7 +141,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 | `@modelcontextprotocol/sdk` | SDK v2 packages with zod v4 | D-022 |
 | (unspecified) dialogs | Reported to the agent, `handle_dialog` action | D-026 |
 | Debugger attaches for CDP tools only | Attaches on the first gated call to a tab | D-026 |
-| (unspecified) tab scope | MCP group only by default, plus tabs opened from it | D-006, D-030 |
+| (unspecified) tab scope | MCP tabs only: the MCP group and tabs opened from it | D-006, D-030, D-143 |
 | (unspecified) window | Dedicated agent window | D-024 |
 | CDP only for `key` | CDP for all input | D-007 |
 | (unspecified) multi-session | Take over on use | D-008 |

@@ -233,7 +233,7 @@ export const toolDefinitions = {
   },
   resize_window: {
     description:
-      "Resize the agent window (or the tab window when Allow any tab is on). Sets the window state to normal first if it is maximized, minimized, or fullscreen. " +
+      "Resize the agent window. Sets the window state to normal first if it is maximized, minimized, or fullscreen. " +
       "Returns the window size and the viewport size. Screenshot pixels change with the viewport, so take a new screenshot after a resize. " +
       `${DIALOG} Errors: ${TAB_ERRORS}.`,
     needsBridge: "always",

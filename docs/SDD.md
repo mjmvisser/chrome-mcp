@@ -72,7 +72,7 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 |---|---|
 | `background.ts` (service worker, ES module) | Connection manager, method router, badge, alarms, debugger manager, agent window and group manager, permission gate, network rules, dialog tracking, screenshot pipeline. |
 | `content.ts` (isolated world, injected on demand) | Ref registry, tree builder, `find`, page text, `form_input`, element geometry, upload via `DataTransfer`. |
-| `popup.html` / `popup.ts` | Status, port, token, allowlist, "Allow any tab", current plan. |
+| `popup.html` / `popup.ts` | Status, port, token, allowlist, current plan. |
 | `manifest.json` | MV3, `minimum_chrome_version: "120"`. Permissions are in TSD-04. |
 
 Build: esbuild bundles each entry. `background.js` is ESM. `content.js` is an IIFE. Static files are copied to `packages/extension/dist/`. The user loads that folder on macOS through the bind mount.
@@ -159,7 +159,7 @@ Session B server                 Session A server (owner)           Extension
 | Another local process or container drives the browser | HMAC proof of the 256-bit token (time window, replay cache, constant-time compare) checked at upgrade (D-040). Loopback bind (D-002). Token file mode 0600. | Processes in the same container as the same user can read the token file. |
 | A web page connects to the bridge from the browser | Origin must start with `chrome-extension://`. A page cannot get the token. Optional pin with `LOCAL_CHROME_MCP_EXTENSION_ID`. | None known. |
 | A second extension connection replaces the first silently | Only one extension socket. A newer connection closes the old one with 4003, and the server logs it. | None known. |
-| Agent acts on the user's private tabs | MCP tabs only (D-006, D-030). Dedicated agent window (D-024). | "Allow any tab" removes this when the user turns it on. |
+| Agent acts on the user's private tabs | MCP tabs only (D-006, D-030). Dedicated agent window (D-024). | None known. |
 | **Prompt injection:** page text tells the agent to do something the user did not ask for | Page loads enforced at the network layer, default `localhost` only, over-broad patterns rejected (D-031, D-032). MCP tabs only. | The agent can still act inside allowed sites with the user's sign-ins. `javascript_tool` and subresource requests (`fetch`, images) can send data to any host. The user must not allow sites where that is unacceptable. |
 | Agent goes to unexpected sites | Network rules block page loads of hosts that are not allowed in MCP tabs, including clicks, redirects, and script navigation. A new popup tab that loads a blocked host first is replaced with `blocked.html`. | Iframes and subresources are not blocked. A blocked popup page can run briefly before it is replaced. Public suffixes missing from the built-in list pass validation. |
 | Data leaves the machine through this software | No remote URLs in code. A lint rule flags `fetch`, `XMLHttpRequest`, and URL literals outside localhost. No remote resources in extension pages. | Pages the agent opens make their own requests. This is user-directed. |
@@ -212,7 +212,7 @@ Server (environment variables, all optional):
 | `LOCAL_CHROME_MCP_CONNECT_GRACE_MS` | `5000` | How long a tool waits for the extension. |
 | `LOCAL_CHROME_MCP_LOG` | `info` | `error`, `warn`, `info`, `debug`. |
 
-Extension (popup): port, token, allowlist mode and domains, "Allow any tab".
+Extension (popup): port, token, allowlist mode and domains.
 
 Claude Code `.mcp.json` (no token; D-021):
 

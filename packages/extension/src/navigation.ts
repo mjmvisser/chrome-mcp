@@ -132,7 +132,7 @@ export async function tabsNavigate(
     const tab = await currentTab(tabId);
     await checkUrl(tab.url || tab.pendingUrl || "");
   }
-  // Only a replaced MCP tab joins the MCP tab set. With "Allow any tab" a user tab stays out.
+  // Only a replaced MCP tab joins the MCP tab set.
   const wasMcpTab = await isMcpTab(tabId);
   // Events count only after the main-frame `onCommitted` of this call. A load that started
   // before this call (for example from `tabs.create` with a `url`) can commit after the listeners

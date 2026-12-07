@@ -178,14 +178,10 @@ describe("gate order (TSD-04 section 6)", () => {
     await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
   });
 
-  it("step 2: allowAnyTab lifts the group check but not steps 3 and 4", async () => {
+  it("step 2: a stored allowAnyTab key from an earlier build has no effect (D-143)", async () => {
     addTab(1, "http://localhost/", -1);
-    addTab(2, "chrome://settings", -1);
-    addTab(3, "https://example.com/", -1);
     settings({ allowAnyTab: true });
-    await expect(gateTab(1)).resolves.toMatchObject({ id: 1 });
-    expect((await codeOf(gateTab(2))).code).toBe("RESTRICTED_URL");
-    expect((await codeOf(gateTab(3))).code).toBe("DOMAIN_NOT_ALLOWED");
+    expect((await codeOf(gateTab(1))).code).toBe("TAB_NOT_IN_GROUP");
   });
 
   it("step 3: a restricted URL gives RESTRICTED_URL, before the allowlist", async () => {

@@ -4,7 +4,6 @@ import { MAX_ALLOWLIST_PATTERNS, validatePattern } from "@local-chrome-mcp/share
 import { DEFAULT_SETTINGS, type Settings } from "../src/settings.js";
 import {
   addPattern,
-  allowAnyTabPatch,
   allowlistRows,
   createPermissionWriter,
   DUPLICATE_PATTERN_TEXT,
@@ -168,7 +167,6 @@ describe("permissions model", () => {
   });
   it("builds settings patches", () => {
     expect(modePatch("all")).toEqual({ allowlistMode: "all" });
-    expect(allowAnyTabPatch(true)).toEqual({ allowAnyTab: true });
   });
 });
 

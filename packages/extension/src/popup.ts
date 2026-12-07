@@ -2,7 +2,6 @@ import { PLAN_KEY } from "./plan.js";
 import { getSettings, onSettingsChanged, updateSettings, type Settings } from "./settings.js";
 import {
   addPattern,
-  allowAnyTabPatch,
   allowlistRows,
   createPermissionWriter,
   generateToken,
@@ -56,16 +55,15 @@ function showError(node: HTMLElement, text: string | undefined): void {
   node.hidden = !text;
 }
 
-type Permissions = Pick<Settings, "allowlistMode" | "allowlist" | "allowAnyTab">;
+type Permissions = Pick<Settings, "allowlistMode" | "allowlist">;
 
 const domainInput = el<HTMLInputElement>("domain-input");
 const domainErr = el<HTMLElement>("domain-error");
-let permissions: Permissions = { allowlistMode: "allowlist", allowlist: [], allowAnyTab: false };
+let permissions: Permissions = { allowlistMode: "allowlist", allowlist: [] };
 
 function renderPermissions(): void {
   el<HTMLInputElement>("mode-all").checked = permissions.allowlistMode === "all";
   el<HTMLInputElement>("mode-allowlist").checked = permissions.allowlistMode === "allowlist";
-  el<HTMLInputElement>("allow-any-tab").checked = permissions.allowAnyTab;
   el("allowlist-section").hidden = permissions.allowlistMode !== "allowlist";
   const list = el("domain-list");
   list.replaceChildren();
@@ -169,7 +167,6 @@ async function savePermissions(edit: PermissionEdit): Promise<string | undefined
   permissions = {
     allowlistMode: result.settings.allowlistMode,
     allowlist: result.settings.allowlist,
-    allowAnyTab: result.settings.allowAnyTab,
   };
   renderPermissions();
   return undefined;
@@ -233,7 +230,6 @@ async function init(): Promise<void> {
   permissions = {
     allowlistMode: settings.allowlistMode,
     allowlist: settings.allowlist,
-    allowAnyTab: settings.allowAnyTab,
   };
   renderPermissions();
   const stored = await chrome.storage.session.get(["connection", PLAN_KEY]);
@@ -261,7 +257,6 @@ async function init(): Promise<void> {
     permissions = {
       allowlistMode: newValue.allowlistMode,
       allowlist: newValue.allowlist,
-      allowAnyTab: newValue.allowAnyTab,
     };
     renderPermissions();
     renderStatus();
@@ -274,10 +269,6 @@ async function init(): Promise<void> {
       if (input.checked) void savePermissions(() => ({ patch: modePatch(mode) }));
     });
   }
-  el<HTMLInputElement>("allow-any-tab").addEventListener("change", (ev) => {
-    const checked = (ev.target as HTMLInputElement).checked;
-    void savePermissions(() => ({ patch: allowAnyTabPatch(checked) }));
-  });
   el("domain-add").addEventListener("click", addDomain);
   domainInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") addDomain();

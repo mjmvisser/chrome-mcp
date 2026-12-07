@@ -106,8 +106,8 @@ interface Captured {
 function captureTab(tabId: number, format: "jpeg" | "png", quality: number): Promise<Captured> {
   return enqueueCapture(async (throttle) => {
     let tab = await chrome.tabs.get(tabId);
-    // The tab's own window: the agent window, a popup of an MCP tab, or with "Allow any tab"
-    // the user's window (as `resize_window`, TSD-02 section 3.11). The window is not focused.
+    // The tab's own window: the agent window or a popup window of an MCP tab (D-085). The window
+    // is not focused.
     if (!tab.active) {
       await chrome.tabs.update(tabId, { active: true });
       await delay(PAINT_WAIT_MS);

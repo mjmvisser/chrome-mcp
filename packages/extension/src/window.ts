@@ -1,7 +1,6 @@
 import type { WindowResizeParams, WindowResizeResult } from "@local-chrome-mcp/shared";
 import { findAgent } from "./agentWindow.js";
 import { GateError } from "./permissions.js";
-import { getSettings } from "./settings.js";
 
 /** Upper bound for the wait for the renderer to apply the new size. */
 const VIEWPORT_WAIT_MS = 1000;
@@ -52,11 +51,11 @@ async function readViewport(
 
 /**
  * `window.resize` (TSD-02 section 3.11). The gate has checked the tab. The window must be the
- * agent window, unless "Allow any tab" is on (D-024).
+ * agent window (D-024).
  */
 export async function windowResize(params: WindowResizeParams): Promise<WindowResizeResult> {
   const tab = await chrome.tabs.get(params.tabId);
-  if (!(await getSettings()).allowAnyTab && (await findAgent())?.windowId !== tab.windowId) {
+  if ((await findAgent())?.windowId !== tab.windowId) {
     throw new GateError(
       "INVALID_ARGUMENT",
       `Tab ${params.tabId} is not in the agent window. resize_window acts only on the agent window.`,

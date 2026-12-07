@@ -70,7 +70,7 @@ test("EX-12: popup permissions section shows defaults and saves changes", async 
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
-    type Stored = { allowlistMode: string; allowlist: string[]; allowAnyTab: boolean };
+    type Stored = { allowlistMode: string; allowlist: string[] };
     const stored = (): Promise<Stored> =>
       worker.evaluate(async () => {
         const api = (
@@ -90,6 +90,8 @@ test("EX-12: popup permissions section shows defaults and saves changes", async 
     await expect(items.nth(0)).toContainText("localhost and all subdomains");
     await expect(items.nth(1)).toContainText("127.0.0.1");
     await expect(items.nth(1)).toContainText("127.0.0.1 only");
+    // D-143: the popup has no "Allow any tab" checkbox.
+    await expect(page.locator("#allow-any-tab")).toHaveCount(0);
 
     // Add a valid domain.
     await page.fill("#domain-input", "example.com");
@@ -110,11 +112,9 @@ test("EX-12: popup permissions section shows defaults and saves changes", async 
     await expect(items).toHaveCount(2);
     await expect.poll(async () => (await stored()).allowlist).toEqual(["127.0.0.1", "example.com"]);
 
-    // Mode and Allow any tab.
+    // Mode.
     await page.check("#mode-all");
     await expect.poll(async () => (await stored()).allowlistMode).toBe("all");
-    await page.check("#allow-any-tab");
-    await expect.poll(async () => (await stored()).allowAnyTab).toBe(true);
     await page.check("#mode-allowlist");
     await expect.poll(async () => (await stored()).allowlistMode).toBe("allowlist");
   } finally {

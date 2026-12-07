@@ -10,7 +10,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Refs:** every `ref` and `ref_id` parameter matches `^ref_[1-9][0-9]*$` (D-056). A malformed ref fails schema validation. A well-formed ref that the page does not know fails with `REF_NOT_FOUND`.
 - **Tuples:** `[number, number]` and the region `[x0, y0, x1, y1]` are arrays of exactly 2 or 4 numbers. In JSON Schema they have `minItems` and `maxItems` (D-039).
 - **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`.
-- **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030), unless "Allow any tab" is on.
+- **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030).
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
 - **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`.
@@ -291,7 +291,7 @@ Output:
 { tabId: number, width: number /* 200-10000 */, height: number /* 200-10000 */ }
 ```
 
-- Acts only on the agent window (D-024), or on the tab's own window when "Allow any tab" is on. An MCP tab in another window (a popup, D-030) fails with `INVALID_ARGUMENT`.
+- Acts only on the agent window (D-024). An MCP tab in another window (a popup, D-030) fails with `INVALID_ARGUMENT`.
 - Sets the window `state` to `normal` first if it is maximized, minimized, or fullscreen.
 - Output: `Window 77 resized to 1280x800 (viewport 1280x713)`.
 

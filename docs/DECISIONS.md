@@ -149,6 +149,7 @@ Rules:
 | D-140 | 2026-11-26 | Soak test: the calls continue while a stop prompt waits for Enter | Superseded by D-141 |
 | D-141 | 2026-11-26 | Soak test: the soak clock stops while a stop prompt waits for Enter | Accepted |
 | D-142 | 2026-11-28 | Remove the shortcuts feature | Accepted |
+| D-143 | 2026-12-07 | Remove the "Allow any tab" setting | Accepted |
 | D-144 | 2026-12-06 | Take the claude-template rule changes after D-071 | Accepted |
 
 ---
@@ -190,7 +191,7 @@ Rules:
 
 ## D-006: Tools act only on the MCP group
 
-- **Decision:** Tools reject a `tabId` outside the "MCP Agent" tab group with `TAB_NOT_IN_GROUP`. The popup toggle "Allow any tab" (default off) removes the limit.
+- **Decision:** Tools reject a `tabId` outside the "MCP Agent" tab group with `TAB_NOT_IN_GROUP`.
 - **Alternatives:** Any tab.
 - **Reason:** It protects the user's other tabs (email, banking) from mistakes by the agent.
 
@@ -730,9 +731,9 @@ Superseded by [D-093](#d-093-capture-of-an-agent-window-that-macos-does-not-pain
 
 ## D-085: A screenshot activates the target tab in its own window
 
-- **Decision:** If the target tab of `screenshot` or `zoom` is not active, the extension activates it in the window that holds it. With "Allow any tab" on, this can be a user window. The window is not focused or raised. This extends D-024.
+- **Decision:** If the target tab of `screenshot` or `zoom` is not active, the extension activates it in the window that holds it. The window is the agent window or a popup window of an MCP tab (D-030). The window is not focused or raised. This extends D-024.
 - **Alternatives:** Return an error for an inactive tab outside the agent window.
-- **Reason:** The product owner chose it on 2026-11-21, during M5. `captureVisibleTab` captures only the active tab of a window. `resize_window` already acts on a user window in the same mode, and the user turned that mode on.
+- **Reason:** The product owner chose it on 2026-11-21, during M5. `captureVisibleTab` captures only the active tab of a window.
 
 ## D-086: Wait for the debugging infobar after the first attach
 
@@ -1160,6 +1161,17 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The extension does not delete shortcuts that a build saved before under the `chrome.storage.local` key `shortcuts`. v1 is not released, and removing the extension deletes them.
 - **Alternatives:** Keep the three tools (SPEC item 15, D-005); keep `shortcuts_list` and `shortcuts_execute` without `shortcuts_save`; keep an empty options page for later settings; bump `PROTOCOL_VERSION` to 2; delete the stored shortcuts on update.
 - **Reason:** The product owner chose it on 2026-11-28, after M9. The feature is P1, not part of the MVP. Claude Code can keep a repeated workflow in a skill or a script. Fixed steps stop working when a page changes, because refs change on each render. The feature used 3 of 18 tools, a template engine, an options page, and 13 decisions. This decision changes SPEC item 15, which stays as a record.
+
+## D-143: Remove the "Allow any tab" setting
+
+- **Decision:** Tools act only on MCP tabs (D-030), with no exception (B-134):
+  - The popup has no "Allow any tab" checkbox, and `settings` has no `allowAnyTab` key. Gate step 2 returns `TAB_NOT_IN_GROUP` for each tab that is not an MCP tab.
+  - `resize_window` acts only on the agent window. A screenshot activates the target tab in the agent window or in a popup window of an MCP tab.
+  - `withDefaults` in `settings.ts` drops a stored `allowAnyTab` key at each read. The next write of `settings` removes the key from storage.
+  - A user who needs the agent in a tab of their own window is out of scope. The `lastFocusedWindow` value of `plans/agent-placement.md` opens the MCP group in the window of the user.
+  - The text of D-006 and D-085 no longer names the setting. The product owner approved this edit of the 2 entries as an exception to the rule that entries do not change.
+- **Alternatives:** Keep the setting; keep it with a warning text in the popup; leave the stored key in storage, as D-142 did for shortcuts; delete the stored key once in `chrome.runtime.onInstalled` with the reason `update`; add a way to move a user tab into the MCP group.
+- **Reason:** The product owner chose it on 2026-12-07 (`plans/remove-allow-any-tab.md`). With the setting on, the agent can act in each tab of the user, with the sign-ins of the user. A user tab has no network rules, so only gate step 4 checks its URL (D-047, D-050). Without the setting, each tab that a tool can use has network rules in `allowlist` mode. Each new feature also had to define its behavior in user tabs. SPEC item 1 gives only the MCP group.
 
 ## D-144: Take the claude-template rule changes after D-071
 

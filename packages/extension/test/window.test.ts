@@ -147,17 +147,18 @@ describe("window.resize", () => {
     expect(result).toEqual({ windowId: AGENT_WINDOW, width: 800, height: 600 });
   });
 
-  it("refuses a tab in another window without allowAnyTab, and changes nothing", async () => {
+  it("refuses a tab in another window, and changes nothing", async () => {
     await expect(windowResize({ tabId: 2, width: 800, height: 600 })).rejects.toMatchObject({
       code: "INVALID_ARGUMENT",
     });
     expect(chromeMock.windows.update).not.toHaveBeenCalled();
   });
 
-  it("allowAnyTab resizes the tab's own window", async () => {
+  it("refuses a tab in another window with a stored allowAnyTab key (D-143)", async () => {
     local.settings = { allowAnyTab: true };
-    const result = await windowResize({ tabId: 2, width: 800, height: 600 });
-    expect(result.windowId).toBe(3);
-    expect(chromeMock.windows.update).toHaveBeenCalledWith(3, { width: 800, height: 600 });
+    await expect(windowResize({ tabId: 2, width: 800, height: 600 })).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+    });
+    expect(chromeMock.windows.update).not.toHaveBeenCalled();
   });
 });

@@ -118,8 +118,6 @@ The agent works only in the tabs of the MCP group, in its own agent window (D-02
 
 If you close the agent window, the MCP group closes too. The next `tabs_context_mcp` with `createIfEmpty: true`, or the next `tabs_create_mcp`, opens a new agent window.
 
-The popup has the setting **Allow any tab (not only the MCP group)**. It is off by default. If you turn it on, the agent can act on all of your tabs.
-
 ### Allowlist
 
 A new install uses the mode **Allowlist** with the patterns `localhost` and `127.0.0.1` (D-031). The `localhost` pattern also matches `*.localhost`. In MCP tabs, Chrome blocks page loads of other hosts at the network layer. A blocked tab shows the page "Host not allowed". Tools then fail with `DOMAIN_NOT_ALLOWED`.
@@ -216,7 +214,7 @@ Warning: if you change `LOCAL_CHROME_MCP_PORT`, also change `forwardPorts` and `
 | `LOCAL_CHROME_MCP_CONNECT_GRACE_MS` | `5000` | How long a tool waits for the extension, 0-600000 ms. |
 | `LOCAL_CHROME_MCP_LOG` | `info` | `error`, `warn`, `info`, or `debug`. |
 
-For a value that is not valid, the server logs a warning and uses the default. The popup holds the extension settings: port, token, allowlist mode and patterns, and "Allow any tab". The full list is in [docs/SDD.md](docs/SDD.md) section 8.
+For a value that is not valid, the server logs a warning and uses the default. The popup holds the extension settings: port, token, and allowlist mode and patterns. The full list is in [docs/SDD.md](docs/SDD.md) section 8.
 
 ## Security and privacy
 
@@ -224,7 +222,7 @@ For a value that is not valid, the server logs a warning and uses the default. T
 - The extension and the server prove to each other that they know the token with an HMAC. The raw token never crosses the bridge (D-040).
 - The server accepts only `chrome-extension://` origins, so a web page cannot connect.
 - Content scripts cannot read the token in the extension storage (D-058).
-- The agent acts only in MCP tabs, unless you turn on "Allow any tab".
+- The agent acts only in MCP tabs.
 - The code makes no network calls except the bridge. A lint rule rejects `fetch`, `XMLHttpRequest`, `EventSource`, and URL literals that are not localhost.
 
 Warning: any process in the container that runs as your user can read the token file.

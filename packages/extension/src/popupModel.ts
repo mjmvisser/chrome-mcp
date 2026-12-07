@@ -156,13 +156,7 @@ export function modePatch(mode: "all" | "allowlist"): Pick<Settings, "allowlistM
   return { allowlistMode: mode };
 }
 
-export function allowAnyTabPatch(value: boolean): Pick<Settings, "allowAnyTab"> {
-  return { allowAnyTab: value };
-}
-
-export type PermissionPatch = Partial<
-  Pick<Settings, "allowlistMode" | "allowlist" | "allowAnyTab">
->;
+export type PermissionPatch = Partial<Pick<Settings, "allowlistMode" | "allowlist">>;
 export type PermissionEdit = (current: Settings) => { patch: PermissionPatch } | { reason: string };
 export type PermissionWrite = { ok: true; settings: Settings } | { ok: false; reason: string };
 

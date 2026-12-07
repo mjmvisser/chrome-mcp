@@ -5,7 +5,6 @@ export interface Settings {
   token: string;
   allowlistMode: "all" | "allowlist";
   allowlist: string[];
-  allowAnyTab: boolean;
 }
 
 // D-031: the default mode is "allowlist", seeded with localhost.
@@ -14,16 +13,18 @@ export const DEFAULT_SETTINGS: Settings = {
   token: "",
   allowlistMode: "allowlist",
   allowlist: ["localhost", "127.0.0.1"],
-  allowAnyTab: false,
 };
 
 export const SETTINGS_KEY = "settings";
 
 function withDefaults(value: unknown): Settings {
+  // D-143: drop the `allowAnyTab` key of an earlier build. The next write removes it from storage.
+  const stored: Record<string, unknown> = { ...(value as object | undefined) };
+  delete stored.allowAnyTab;
   return {
     ...DEFAULT_SETTINGS,
     allowlist: [...DEFAULT_SETTINGS.allowlist],
-    ...(value as Partial<Settings> | undefined),
+    ...stored,
   };
 }
 

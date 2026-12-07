@@ -2,7 +2,7 @@
 
 Inputs: [PRD](../docs/PRD.md) sections 6.3, 6.4, and 9, [SDD](../docs/SDD.md), [TSD-02](../docs/tsd/TSD-02-tool-catalog.md) sections 1 and 3.11, [TSD-04](../docs/tsd/TSD-04-extension-runtime.md) sections 4, 6, 6.3, and 11, [TSD-06](../docs/tsd/TSD-06-input-capture.md) section 5.1, [DECISIONS](../docs/DECISIONS.md) D-006 and D-085.
 
-This plan is a proposal. It adds no backlog entries and no decision entries. Step 1 adds them after the product owner approves the plan.
+The product owner approved this plan on 2026-12-07. The decision is D-143. The backlog entry is B-134.
 
 ## 1. Goal
 
@@ -32,7 +32,7 @@ These parts of the design stay the same:
 
 | File | Change |
 |---|---|
-| `packages/extension/src/settings.ts` | Remove `allowAnyTab` from `Settings` and from `DEFAULT_SETTINGS`. |
+| `packages/extension/src/settings.ts` | Remove `allowAnyTab` from `Settings` and from `DEFAULT_SETTINGS`. `withDefaults` drops a stored `allowAnyTab` key (section 3.2). |
 | `packages/extension/src/permissions.ts` | Gate step 2: remove the `getSettings()` call and the `allowAnyTab` condition. The step checks only `isMcpTab(tabId)`. |
 | `packages/extension/src/window.ts` | `windowResize`: remove the `allowAnyTab` condition. Change the comment, which names "Allow any tab". |
 | `packages/extension/src/capture.ts` | Change the comment at the start of `captureTab`: the window is the agent window or a popup window of an MCP tab. No code change. |
@@ -42,13 +42,13 @@ These parts of the design stay the same:
 | `packages/extension/static/popup.html` | Remove the `#allow-any-tab` label and checkbox. |
 | `packages/shared/src/tools.ts` | `resize_window` description: remove "(or the tab window when Allow any tab is on)". |
 
-After the change, `grep -rn "allowAnyTab\|allow-any-tab\|Allow any tab" packages e2e` finds nothing.
+After the change, `grep -rn "allowAnyTab\|allow-any-tab\|Allow any tab" packages e2e` finds only the code in `withDefaults` that drops the stored key, the tests that store the key, and the E2E check that `#allow-any-tab` does not exist.
 
 ### 3.2 Stored settings
 
-A build before this change can have `allowAnyTab: true` in the stored `settings` object. `withDefaults` in `settings.ts` keeps unknown keys, and `updateSettings` writes them back. No code reads the key after the change, so the stored key has no effect.
+A build before this change can have `allowAnyTab: true` in the stored `settings` object. `withDefaults` in `settings.ts` keeps unknown keys, and `updateSettings` writes them back.
 
-The extension does not delete the key. v1 is not released, and the precedent is D-142, which did not delete stored shortcuts. Section 3.4 gives the alternative.
+After the change, `withDefaults` drops the `allowAnyTab` key at each read. `getSettings` and the values of `onSettingsChanged` then have no `allowAnyTab` key. The next `updateSettings` call writes `settings` without the key, so the key goes out of storage. Other unknown keys stay.
 
 ### 3.3 Documents
 
@@ -70,7 +70,7 @@ The extension does not delete the key. v1 is not released, and the precedent is 
 These documents do not change:
 
 - `docs/SPEC.md` and `docs/reference/`. They are records.
-- The reason text of D-047 and D-050. It describes the cause of these decisions at that time.
+- The reason text of D-050 and the supersession note under D-047. They describe the cause of these decisions at that time.
 - The manual check notes in `docs/PLAN.md`.
 
 ### 3.4 Decisions
@@ -94,19 +94,19 @@ The step 1 edits:
 
 The index table at the top of `docs/DECISIONS.md` does not change. The titles of D-006 and D-085 stay correct.
 
-Step 1 writes each row below as a decision entry. The "Proposal" column is not a decision.
+The product owner decided the rows below on 2026-12-07. Step 1 writes them in D-143.
 
-| Question | Proposal | Alternatives |
+| Question | Decision | Alternatives that were not selected |
 |---|---|---|
 | Remove the setting | Yes. Tools act only on MCP tabs. The entry names D-006 and D-085 as the entries whose text step 1 edits. | Keep the setting; keep it with a warning text in the popup |
-| Stored `allowAnyTab` key | Leave it in storage, as D-142 did for shortcuts | `withDefaults` drops the key at each read; delete it once in `chrome.runtime.onInstalled` with the reason `update` |
+| Stored `allowAnyTab` key | `withDefaults` drops the key at each read | Leave it in storage, as D-142 did for shortcuts; delete it once in `chrome.runtime.onInstalled` with the reason `update` |
 | A user who needs the agent in a tab of their own window | Out of scope. `plans/agent-placement.md` covers this need with the `lastFocusedWindow` value: the MCP group opens in the user's window. | Add a way to move a user tab into the MCP group |
 
-Reasons for the proposals:
+Reasons for the decisions:
 
 - The setting is off by default, and nobody requested it in the SPEC. SPEC item 1 gives only the MCP group.
 - Without the setting, each tab that a tool can use has network rules in `allowlist` mode. The allowlist then has one enforcement path.
-- A stored key that no code reads cannot change behavior. A delete step adds code and a test for no effect.
+- A key that `withDefaults` drops cannot come back into `settings` through `updateSettings`. A delete step in `chrome.runtime.onInstalled` adds a second code path.
 
 ## 4. Effect on other plans
 
@@ -123,9 +123,9 @@ Sizes are **estimates** (S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days).
 
 | Step | Work | Check | Size (estimate) |
 |---|---|---|---|
-| 1 | Write the decision entry of section 3.4. Make the edits to D-006 and D-085 in section 3.4. Add a backlog entry. | The product owner accepts the entry. `grep -n "Allow any tab" docs/DECISIONS.md` finds only the new entry and the reason text of D-047 and D-050. | S |
+| 1 | Write the decision entry of section 3.4. Make the edits to D-006 and D-085 in section 3.4. Add a backlog entry. | The product owner accepts the entry. `grep -n "Allow any tab" docs/DECISIONS.md` finds only the new entry, the reason text of D-050, and the supersession note under D-047. | S |
 | 2 | Change the documents of section 3.3 and the plans of section 4. | `grep -rn "Allow any tab\|allowAnyTab" README.md docs/PRD.md docs/SDD.md docs/tsd plans` finds nothing. `npm run lint` passes. | S |
-| 3 | Change the code of section 3.1. | `grep -rn "allowAnyTab\|allow-any-tab\|Allow any tab" packages e2e` finds nothing. `npm run build` and `npm run lint` pass. | S |
+| 3 | Change the code of section 3.1. | The grep of section 3.1 finds only the hits that section 3.1 gives. `npm run build` and `npm run lint` pass. | S |
 | 4 | Change the tests of section 6. | `npm test` passes. | S |
 | 5 | Run the E2E tests. | `npm run test:e2e` passes. | S |
 | 6 | Manual check (user) on real Chrome on macOS: open the popup, then call a tool with the `tabId` of a tab outside the MCP group. | The popup has no "Allow any tab" checkbox. The call fails with `TAB_NOT_IN_GROUP`. | S |
@@ -148,6 +148,8 @@ Add these tests:
 
 | Test | Result that must occur |
 |---|---|
+| Unit: `getSettings` with `allowAnyTab: true` in stored `settings` | The result has no `allowAnyTab` key. The other stored values stay. |
+| Unit: `updateSettings` with `allowAnyTab: true` in stored `settings` | The written `settings` object has no `allowAnyTab` key. |
 | Unit: gate step 2 with `allowAnyTab: true` in stored `settings` and a tab outside the MCP group | `TAB_NOT_IN_GROUP`. A stored key from an earlier build has no effect. |
 | Unit: `windowResize` with `allowAnyTab: true` in stored `settings` and a tab outside the agent window | `INVALID_ARGUMENT`. `chrome.windows.update` is not called. |
 | E2E: `popup.spec.ts` | The popup has no element `#allow-any-tab`. |

@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143
 
 ## 1. Manifest
 
@@ -87,8 +87,7 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
   port: number = 18765,
   token: string = "",
   allowlistMode: "all" | "allowlist" = "allowlist",   // D-031
-  allowlist: string[] = ["localhost", "127.0.0.1"],   // D-031
-  allowAnyTab: boolean = false                        // D-006
+  allowlist: string[] = ["localhost", "127.0.0.1"]    // D-031
 }
 ```
 
@@ -128,7 +127,7 @@ A new tab from the opener rule can start loading before its id is in the rules. 
 Order of checks for each gated method:
 
 1. `tabId` exists, else `TAB_NOT_FOUND`.
-2. Tab is an MCP tab, or `allowAnyTab` is true, else `TAB_NOT_IN_GROUP`.
+2. Tab is an MCP tab, else `TAB_NOT_IN_GROUP`.
 3. Tab URL is not restricted, else `RESTRICTED_URL`.
 4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), in both modes, also after the user approves the host (D-050).
 5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
@@ -177,7 +176,6 @@ In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session r
 | Block | 1 | `block` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame` |
 | Allow, one per pattern | 2 | `allow` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`; `regexFilter` (RE2 syntax, under 2 KB) compiled from the pattern by `shared/allowlist.ts` |
 
-- With "Allow any tab" on, the rules apply to MCP tabs only. Other tabs are checked by step 4 of the gate only.
 - In `all` mode there are no rules.
 - While the MCP tab set is empty, there are no rules. Chrome rejects an empty `tabIds` list.
 - Iframes and subresources are not blocked (D-032).
@@ -299,7 +297,7 @@ Plain TypeScript and CSS. No framework, no remote resources. Width 360 px.
 | Status | Colored dot, state text, port, owner session label, server version, last error |
 | Connection | Port input; token input (password field) with Show; Save and reconnect button. The user pastes the token with the keyboard (D-038). |
 | Token help | "Run `npm run token` in the Dev Container and paste the result." A Generate button makes a token and shows the command that writes it to `.local-chrome-mcp/token`, for users who prefer to start from the browser. |
-| Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons and the effective scope of each pattern ("example.com and all subdomains"); add-domain input with validation messages; "Allow any tab" toggle |
+| Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons and the effective scope of each pattern ("example.com and all subdomains"); add-domain input with validation messages |
 | Plan | Plan title and step checklist (read only); blocked domains with their effective scope and "Approve" (adds them to the allowlist). Domains that fail validation are shown as rejected, with no Approve button. |
 
 Plan section (`plan.ts`, `popupModel.ts`):

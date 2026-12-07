@@ -133,8 +133,7 @@ export async function gateTab(
   } catch {
     throw new GateError("TAB_NOT_FOUND", `Tab ${tabId} does not exist.`);
   }
-  const { allowAnyTab } = await getSettings();
-  if (!allowAnyTab && !(await isMcpTab(tabId))) {
+  if (!(await isMcpTab(tabId))) {
     throw new GateError("TAB_NOT_IN_GROUP", `Tab ${tabId} is not in the MCP group.`);
   }
   if (options.skipUrlChecks) return tab;

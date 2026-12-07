@@ -45,10 +45,7 @@ These parts of the design stay the same:
 
 Reason for the last rule: `sendToContent` in `contentBridge.ts` injects `content.js` only when `chrome.tabs.sendMessage` fails with "Receiving end does not exist". A second listener in the frame stops this error. `content.js` then never loads, and the hit test after a click that navigated (TSD-06 section 2) gets a wrong answer.
 
-An overlay tab is a tab that shows the overlay:
-
-- An MCP tab (TSD-04 section 5.2) with a gated call in the last 30 s.
-- With "Allow any tab" on (D-006), also a user tab with a gated call in the last 30 s.
+An overlay tab is a tab that shows the overlay. It is an MCP tab (TSD-04 section 5.2) with a gated call in the last 30 s.
 
 The service worker keeps the set of overlay tabs in memory. A restart of the service worker loses the set. The idle timer of section 3.5 then hides each overlay.
 
@@ -58,7 +55,7 @@ Injection times:
 |---|---|
 | A gated call starts on a tab, the call passes gate step 2 (TSD-04 section 6), and `showOverlay` is on | Inject `overlay.js` if `globalThis.__lcmOverlay` is not set. Then call `show`. Add the tab to the overlay tabs. |
 | `webNavigation.onCommitted`, main frame, in an overlay tab | Inject `overlay.js`. Then call `show` with the last label of the tab (3.3). `executeScript` runs at `document_idle`, so the frame shows when the new document is ready. |
-| An MCP tab leaves the MCP tab set, the user turns "Allow any tab" off, or the user turns `showOverlay` off | Call `hide` in each overlay tab that is not an MCP tab any more, or in all overlay tabs for `showOverlay`. Remove these tabs from the overlay tabs. |
+| An MCP tab leaves the MCP tab set, or the user turns `showOverlay` off | Call `hide` in each overlay tab that is not an MCP tab any more, or in all overlay tabs for `showOverlay`. Remove these tabs from the overlay tabs. |
 
 The extension cannot inject into restricted URLs (TSD-04 section 6.1). These pages show no overlay. The `blocked.html` page shows no overlay.
 
@@ -133,7 +130,6 @@ The time limits in this section and in 3.3 are time limits on a result, not fixe
 - The overlay keeps the idle timer itself. Each call of `show`, `point`, or `label` restarts it. When it ends, the overlay hides itself. A restart of the service worker therefore cannot leave the overlay on.
 - When the bridge disconnects, the service worker calls `hide` in each MCP tab. If the service worker stops before this call, the idle timer hides the overlay.
 - A takeover (D-008) keeps the overlay, because a session uses the tab.
-- With "Allow any tab" on (D-006), the overlay also shows in a user tab that the agent uses.
 - A new popup setting `showOverlay: boolean = true` turns the overlay on and off. TSD-04 section 4 adds it to `settings`.
 
 ### 3.6 Decisions of the product owner
@@ -151,7 +147,6 @@ The product owner answered these questions on 2026-12-07. Step 3 writes each row
 | End of the overlay | 30 s with no call on the tab, or a disconnect | At the end of each call; only at a disconnect |
 | Move time of the agent pointer | 250 ms | No animation (the agent pointer jumps); 500 ms |
 | Overlay flash at each capture (3.4) | Accept | Keep the frame in screenshots and GIF frames, and hide only the agent pointer and the label; no hide |
-| Overlay in a user tab with "Allow any tab" on | Yes | No |
 | Stop button on the status tab | No (section 6) | Yes |
 
 Reasons:
@@ -208,7 +203,6 @@ Screenshot tests in this section use `format: "png"`. A JPEG image of the same p
 | `showOverlay` off | No MCP tab gets `overlay.js`. |
 | A page script removes the host | The next gated call injects a new host. |
 | Tab with a `beforeunload` dialog open | `screenshot` returns an image. The service worker does not call the overlay while the dialog is open. |
-| User tab with "Allow any tab" on | The overlay shows in the user tab. |
 
 ## 6. Deferred
 
