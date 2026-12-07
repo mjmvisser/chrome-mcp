@@ -9,9 +9,9 @@ A request for a commit message is not a request to commit. Run `git commit` only
 
 ## Branches
 
-- Work on the milestone branch `m<N>-<topic>`, created from `main` (D-035).
-- Do not commit to `main` directly.
-- Do not merge into `main`. The user merges after the milestone checks pass.
+- Put the work for one plan in `plans/` on its own branch, created from `main` (D-145).
+- Commit other changes directly on `main`, or on a branch if the user asks for one.
+- Merge into `main` only when the user tells you to. A fast-forward merge is permitted.
 
 ## Message format
 

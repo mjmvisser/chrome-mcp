@@ -41,7 +41,7 @@ Rules:
 | D-032 | 2026-11-20 | Allowlist: page loads only, popup fallback, validated patterns | Accepted |
 | D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Accepted |
 | D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Accepted |
-| D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Accepted |
+| D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Superseded by D-145 |
 | D-036 | 2026-11-20 | TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x` | Accepted |
 | D-037 | 2026-11-20 | Scope of the privacy and stdout lint rules | Accepted |
 | D-038 | 2026-11-20 | No Paste button in the popup | Accepted |
@@ -151,6 +151,7 @@ Rules:
 | D-142 | 2026-11-28 | Remove the shortcuts feature | Accepted |
 | D-143 | 2026-12-07 | Remove the "Allow any tab" setting | Accepted |
 | D-144 | 2026-12-06 | Take the claude-template rule changes after D-071 | Accepted |
+| D-145 | 2026-12-07 | One branch per plan, commits directly on `main` | Accepted |
 
 ---
 
@@ -389,6 +390,8 @@ Rules:
 - **Decision:** The default branch is `main`. Each milestone is built on its own branch, named `m<N>-<topic>` (for example `m0-tooling`, `m1-bridge`). The user merges it into `main` after the milestone checks in PLAN.md pass.
 - **Alternatives:** Commit directly to `main`; keep `master`.
 - **Reason:** One branch per milestone gives a review point and an easy rollback at each milestone boundary, where the plan also runs its checks. The development environment expects `main`.
+
+**Superseded by D-145.** The milestones in PLAN.md are complete. Work now follows the plans in `plans/`.
 
 ## D-036: TypeScript 6.0, ESLint 10 with `eslint-plugin-import-x`
 
@@ -1185,3 +1188,14 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The project keeps `CLAUDE_CODE_OAUTH_TOKEN` in `devcontainer.json`, the decision log format, and AI writing patterns 5 and 10.
 - **Alternatives:** Keep the rules from D-071; take the template `CLAUDE.md` with no project changes; move the decision log to the template format.
 - **Reason:** The product owner chose it on 2026-12-06. The template got these changes from sovscan, from the Fable 5.2 prompting guide, and from a prompt audit. The decision log has more than 140 entries, so a format change costs more than it gives.
+
+## D-145: One branch per plan, commits directly on `main`
+
+- **Decision:** The default branch stays `main`.
+  - The work for one plan in `plans/` goes on its own branch, created from `main`.
+  - Other commits can go directly on `main`.
+  - No rule gives the branch names.
+  - A merge into `main` can be a fast-forward or a merge commit.
+  - The user tells when to merge into `main`.
+- **Alternatives:** Keep one branch per milestone (D-035); a branch for each change; a fixed branch name format.
+- **Reason:** The product owner chose it on 2026-12-07. The milestones in PLAN.md are complete, so D-035 had no milestone to name a branch for. A small change, for example a fix of one sentence, does not need a branch or a merge commit.
