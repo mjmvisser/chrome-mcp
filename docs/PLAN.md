@@ -230,9 +230,19 @@ Tasks: B-135 to B-143.
 
 Checks:
 
-- [ ] The E2E tests of `plans/approval-prompt.md` section 5 pass.
-- [ ] Manual check (B-143) on real Chrome on macOS with Claude Code in VS Code: each answer gives the result of D-148, D-153, and D-149, and Chrome comes to the front (D-154).
+- [x] The E2E tests of `plans/approval-prompt.md` section 5 pass.
+- [x] Manual check (B-143) on real Chrome on macOS with Claude Code in VS Code: each answer gives the result of D-148, D-153, and D-149, and Chrome comes to the front (D-154).
 - [ ] An approval wait of more than 30 minutes gives the result of the answer. The Claude Code idle limit does not stop it (D-152).
+
+Manual check result (B-143, 2026-12-07, Chrome on macOS, Claude Code in VS Code, VS Code in front at the start of each call):
+
+- Pass, Allow Once: `navigate` to `https://example.com`, `https://www.w3.org`, `https://www.wikipedia.org`, and `https://developer.mozilla.org` returned the page after 3.4-19.2 s. The allowlist did not change.
+- Pass, Deny: `navigate` to `https://example.net` failed with `DOMAIN_NOT_ALLOWED` and "The user denied example.net in the approval prompt." The second call to the host failed at once, with no new approval prompt.
+- Pass, Allow Always: `navigate` to `https://example.org` returned the page after 12.7 s, and the allowlist contained `example.org`.
+- Pass, long wait: `navigate` to `https://www.iana.org` waited 113 s, more than the `navigate` default timeout of 30 s, and returned the page after Allow Once.
+- Pass, notice and page: Chrome came to the front on the prompt tab, and the badge showed `WAIT`. The page showed the host, the full URL, and the scope, with no button focused. Tab and Space worked.
+- Not tested: a wait of more than 30 minutes.
+- Findings: none.
 
 ## 4. Risks to the plan
 
