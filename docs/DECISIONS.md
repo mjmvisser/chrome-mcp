@@ -163,6 +163,7 @@ Rules:
 | D-154 | 2026-12-07 | Approval notice: Chrome comes to the front, and the badge shows the wait | Accepted |
 | D-155 | 2026-12-07 | Approval prompt for `tabs.create` and redirects, cancel of queued calls, active prompt tab | Accepted |
 | D-156 | 2026-12-07 | Approval prompt details: progress for queued calls, prompt tabs, Allow Always validation | Accepted |
+| D-157 | 2026-12-07 | A change to `all` mode stops each approval wait | Accepted |
 
 ---
 
@@ -1346,3 +1347,9 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - In `all` mode, a gated call on a prompt tab loads the blocked URL.
 - **Alternatives:** Progress messages only for the waiting request; no notice for a prompt with no waiting call; a popup change has no effect on a wait; only the tab of the call loads the URL; a disabled Allow Always button.
 - **Reason:** A queued request with a stopped clock still has an open tool call in Claude Code. Without progress messages, the idle limit stops it after 30 minutes, and the server gets no cancel (D-146). The other rules give one result for one host in all MCP tabs. The B-138 document work found these questions. The product owner accepted it on 2026-12-07.
+
+## D-157: A change to `all` mode stops each approval wait
+
+- **Decision:** If the popup mode changes from `allowlist` to `all`, each approval wait stops in the same way as Allow Once. The tab loads the blocked URL, and the call continues. The Allow Once hosts and the denied hosts do not change.
+- **Alternatives:** The call continues to wait until the user answers the approval prompt.
+- **Reason:** The product owner chose it on 2026-12-07, after the B-139 work. In `all` mode each host passes the gate. D-156 already loads the blocked URL for a gated call on a prompt tab in `all` mode.

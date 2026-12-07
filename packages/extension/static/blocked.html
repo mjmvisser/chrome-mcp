@@ -2,26 +2,96 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Blocked: Agent Bridge</title>
+    <title>Approval needed: Agent Bridge</title>
     <style>
+      :root {
+        color-scheme: light dark;
+        --fg: #1f2328;
+        --bg: #ffffff;
+        --muted: #656d76;
+        --line: #d0d7de;
+        --accent: #1f6feb;
+        --red: #cf222e;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --fg: #e6edf3;
+          --bg: #0d1117;
+          --muted: #8d96a0;
+          --line: #30363d;
+          --red: #ff7b72;
+        }
+      }
       body {
-        font:
-          16px/1.5 system-ui,
-          sans-serif;
         max-width: 36rem;
         margin: 4rem auto;
         padding: 0 1rem;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        color: var(--fg);
+        background: var(--bg);
       }
-      code {
-        font-weight: bold;
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      #host {
+        font-weight: 600;
+      }
+      .error {
+        color: var(--red);
+      }
+      #actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      button {
+        padding: 6px 12px;
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #denied {
+        font-weight: 600;
+        color: var(--red);
+      }
+      [hidden] {
+        display: none;
       }
     </style>
   </head>
   <body>
     <main>
-      <h1>Host not allowed</h1>
-      <p>The allowlist blocks this host for the MCP agent: <code id="host"></code></p>
-      <p>To allow it, approve the host in the extension popup.</p>
+      <h1>Approval needed</h1>
+      <p>The MCP agent tried to open a site that is not on the allowlist.</p>
+      <dl>
+        <dt>Host</dt>
+        <dd id="host"></dd>
+        <dt>URL</dt>
+        <dd id="url"></dd>
+        <dt id="scope-label">Allow Always adds</dt>
+        <dd id="scope"></dd>
+      </dl>
+      <p id="reason" class="error" hidden></p>
+      <div id="actions"></div>
+      <p id="denied" hidden>Denied</p>
     </main>
     <script type="module" src="blocked.js"></script>
   </body>

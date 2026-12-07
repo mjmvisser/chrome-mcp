@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import {
   AUTH_REPLAY_SECONDS,
@@ -151,6 +151,11 @@ function rawToString(data: RawData): string {
 }
 
 export class BridgeServer {
+  /**
+   * Random ID of this server process, sent in each `hello` result (D-149, TSD-01 section 2.3).
+   * The process makes one `BridgeServer`, so the ID does not change on a reconnect or a takeover.
+   */
+  readonly sessionId = randomBytes(16).toString("base64url");
   private readonly options: BridgeServerOptions;
   private readonly log: Logger;
   private wss: WebSocketServer | undefined;
@@ -613,6 +618,7 @@ export class BridgeServer {
       protocolVersion: PROTOCOL_VERSION,
       serverVersion: this.options.serverVersion,
       sessionLabel: this.options.sessionLabel(),
+      sessionId: this.sessionId,
       imageTier: this.options.imageTier,
       serverProof,
     };

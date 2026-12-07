@@ -17,6 +17,7 @@ import {
   type ErrorCode,
   type HelloParams,
 } from "@local-chrome-mcp/shared";
+import { setSessionId } from "./approvals.js";
 import { updateBadge, type ConnectionStateName } from "./badge.js";
 import { getSettings, type Settings } from "./settings.js";
 
@@ -386,6 +387,8 @@ async function onHello(ws: WebSocket, id: number, result: unknown): Promise<void
     imageTier: hello.imageTier,
     [LAST_HELLO_LABEL_KEY]: hello.sessionLabel,
   });
+  // A new server process clears the Allow Once hosts and the denied hosts (D-149).
+  await setSessionId(hello.sessionId);
   if (current?.id !== id) return;
   attempt = 0;
   failures = 0;

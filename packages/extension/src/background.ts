@@ -29,6 +29,12 @@ import {
   handleTabReplaced,
   tabsContext,
 } from "./agentWindow.js";
+import {
+  handleAllowlistChange,
+  handleApprovalMessage,
+  handleSocketClosed,
+  handleTabClosed,
+} from "./approvals.js";
 import { captureScreenshot, captureZoom } from "./capture.js";
 import {
   connectUnlessReplaced,
@@ -81,6 +87,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   handleStorageChanged(changes, area, (change) => {
     void handleSettingsChange(change.oldValue, change.newValue);
     handleRulesSettingsChange(change);
+    handleAllowlistChange(change.newValue.allowlist);
   });
 });
 
@@ -89,6 +96,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   void handleTabRemoved(tabId);
+  handleTabClosed(tabId);
 });
 
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -110,6 +118,8 @@ initJs();
 initObserve();
 setStateListener((state) => {
   bridgeConnectionChanged(state === "connected");
+  // A closed socket stops all approval waits (TSD-04 section 6.4).
+  if (state !== "connected") handleSocketClosed();
 });
 
 registerMethod("tabs.context", {
@@ -229,6 +239,7 @@ registerMethod("dialog.handle", {
 setRequestHandler(route);
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
+  void handleApprovalMessage(raw, sender);
   const message = parsePopupMessage(raw, sender, chrome.runtime.id);
   if (!message) return;
   void (message.type === "popup-open" ? connectUnlessReplaced() : reconnectNow());

@@ -46,6 +46,7 @@ const helloResult = {
   protocolVersion: 1,
   serverVersion: "0.1.0",
   sessionLabel: "claude-code chrome-mcp#4127",
+  sessionId: "AAAAAAAAAAAAAAAAAAAAAA",
   imageTier: "standard",
   serverProof: "a".repeat(43),
 };

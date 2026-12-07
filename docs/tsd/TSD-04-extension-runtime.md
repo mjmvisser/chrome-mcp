@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156, D-157
 
 ## 1. Manifest
 
@@ -233,6 +233,7 @@ These events stop a wait:
 |---|---|
 | Allow Once or Allow Always for the host, in any approval prompt | The tab of the call loads the blocked URL, and the call continues (see "Answers"). |
 | A change of the allowlist in the popup that matches the host | The same as Allow Always. |
+| A change of the mode in the popup to `all` | The same as Allow Once, but the Allow Once hosts do not change (D-157). |
 | Deny for the host | The call fails with `DOMAIN_NOT_ALLOWED` and the message of step 2 of the host check. |
 | The tab closes | The call fails with `TAB_NOT_FOUND`. |
 | `request.cancel` for the request (TSD-01 section 9.2) | The wait stops. The request gets no response. The approval prompt stays open. |

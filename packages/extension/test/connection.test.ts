@@ -143,6 +143,7 @@ const helloResult = (serverProof: string | undefined, label = "claude-code chrom
     protocolVersion: 1,
     serverVersion: "0.1.0",
     sessionLabel: label,
+    sessionId: "S".repeat(22),
     imageTier: "high",
     ...(serverProof === undefined ? {} : { serverProof }),
   },
@@ -260,6 +261,11 @@ describe("connection", () => {
     expect(badge.color).toBe("#1a7f37");
     expect(badge.title).toBe("Connected to claude-code chrome-mcp#1 on port 18765");
     expect(session.data["imageTier"]).toBe("high");
+    expect(session.data["approvals"]).toEqual({
+      sessionId: "S".repeat(22),
+      allowOnce: [],
+      denied: [],
+    });
     expect(session.data["connection"]).toEqual({
       state: "connected",
       lastError: undefined,
@@ -789,6 +795,7 @@ describe("BP-17: server proof", () => {
     expect(badge.text).not.toBe("ON");
     expect(session.data["imageTier"]).toBeUndefined();
     expect(session.data["lastHelloLabel"]).toBeUndefined();
+    expect(session.data["approvals"]).toBeUndefined();
     expect(ws.sent.some((m) => "result" in m)).toBe(false);
   }
 

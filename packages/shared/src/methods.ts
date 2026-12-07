@@ -18,6 +18,8 @@ export const HelloResultSchema = z.object({
   protocolVersion: z.number().int(),
   serverVersion: z.string(),
   sessionLabel: z.string(),
+  /** Random ID of the server process: 16 bytes, base64url (D-149, TSD-01 section 2.3). */
+  sessionId: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
   imageTier: ImageTierSchema,
   /** HMAC over `lcm-server|<nonce>` (D-040, TSD-01 section 2.3). The extension checks it. */
   serverProof: z.string(),

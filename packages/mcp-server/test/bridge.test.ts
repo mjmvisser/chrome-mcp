@@ -372,11 +372,27 @@ describe("BridgeServer hello", () => {
         protocolVersion: PROTOCOL_VERSION,
         serverVersion: "9.9.9",
         sessionLabel: "test-label",
+        sessionId: bridge.sessionId,
         imageTier: "high",
         serverProof: serverProof(nonce),
       },
     });
     expect(bridge.ready).toBe(true);
+  });
+
+  it("BP-19: sends one session ID per server process, also after a reconnect", async () => {
+    const { port, bridge } = await startBridge();
+    expect(bridge.sessionId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    const first = await fakeExtension(port);
+    const firstClosed = closed(first.ws);
+    first.ws.close();
+    await firstClosed;
+    const second = await fakeExtension(port);
+    expect(first.reply.result.sessionId).toBe(bridge.sessionId);
+    expect(second.reply.result.sessionId).toBe(bridge.sessionId);
+    const other = await startBridge();
+    const third = await fakeExtension(other.port);
+    expect(third.reply.result.sessionId).not.toBe(bridge.sessionId);
   });
 
   it("calls the label function at hello time", async () => {
