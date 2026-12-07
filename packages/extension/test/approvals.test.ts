@@ -9,7 +9,9 @@ import {
   handleApprovalSettingsChange,
   handleSocketClosed,
   handleTabClosed,
+  focusPrompt,
   readApprovals,
+  refreshPromptBadge,
   resetApprovalsForTests,
   setSessionId,
   setWaitNotifier,
@@ -17,6 +19,7 @@ import {
   stoppedMs,
   type WaitEnd,
 } from "../src/approvals.js";
+import { resetBadgeForTests, updateBadge } from "../src/badge.js";
 import { updateNetRules } from "../src/netRules.js";
 import { DEFAULT_SETTINGS } from "../src/settings.js";
 
@@ -47,10 +50,13 @@ let session: ReturnType<typeof area>;
 /** The tabs that `chrome.tabs.query` returns. */
 let openTabs: { id: number; url?: string; pendingUrl?: string }[];
 let tabUpdate: ReturnType<typeof vi.fn>;
+let windowUpdate: ReturnType<typeof vi.fn>;
+const WINDOW_ID = 3;
 
 beforeEach(() => {
   openTabs = [];
   tabUpdate = vi.fn(() => Promise.resolve());
+  windowUpdate = vi.fn(() => Promise.resolve());
   local = area();
   session = area();
   session.data["groupId"] = GROUP_ID;
@@ -59,14 +65,20 @@ beforeEach(() => {
     runtime: { id: EXT_ID, getURL: (path: string) => `chrome-extension://${EXT_ID}/${path}` },
     tabs: {
       get: vi.fn((tabId: number) =>
-        Promise.resolve({ id: tabId, groupId: tabId === OUTSIDE_TAB ? -1 : GROUP_ID }),
+        Promise.resolve({
+          id: tabId,
+          windowId: WINDOW_ID,
+          groupId: tabId === OUTSIDE_TAB ? -1 : GROUP_ID,
+        }),
       ),
       query: vi.fn(() => Promise.resolve(openTabs)),
       update: tabUpdate,
     },
+    windows: { update: windowUpdate },
   });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   resetApprovalsForTests();
+  resetBadgeForTests();
 });
 
 afterEach(() => {
@@ -316,6 +328,11 @@ function promptUrl(host: string, url: string): string {
 }
 
 describe("approval prompt tabs (TSD-04 section 6.4, D-156)", () => {
+  // The focus calls have their own tests (AP-15).
+  beforeEach(() => {
+    local.data["settings"] = { ...DEFAULT_SETTINGS, focusOnApproval: false };
+  });
+
   it("the first wait for a host sends its tab to the prompt; a second wait for the host does not", async () => {
     void startWait(1, MCP_TAB, "https://blocked.test/a");
     void startWait(2, OTHER_TAB, "https://blocked.test/b");
@@ -434,4 +451,103 @@ describe("D-152: wait notifications and the stopped time of a tab", () => {
     vi.advanceTimersByTime(3000);
     expect(stoppedMs(MCP_TAB)).toBe(2000);
   });
+});
+
+describe("AP-15: approval notice", () => {
+  const promptTab = (id: number, host: string): { id: number; url: string } => ({
+    id,
+    url: promptUrl(host, `https://${host}/`),
+  });
+
+  function setFocus(focusOnApproval: boolean): void {
+    local.data["settings"] = { ...DEFAULT_SETTINGS, focusOnApproval };
+  }
+
+  it("the default setting brings the window of the prompt tab to the front and activates the tab", async () => {
+    void startWait(1, MCP_TAB, "https://blocked.test/a");
+    await flush();
+    expect(windowUpdate.mock.calls).toEqual([[WINDOW_ID, { focused: true }]]);
+    expect(tabUpdate.mock.calls).toEqual([
+      [MCP_TAB, { url: promptUrl("blocked.test", "https://blocked.test/a") }],
+      [MCP_TAB, { active: true }],
+    ]);
+  });
+
+  it("with the setting off, the prompt opens with no focus change", async () => {
+    setFocus(false);
+    void startWait(1, MCP_TAB, "https://blocked.test/a");
+    await flush();
+    expect(windowUpdate).not.toHaveBeenCalled();
+    expect(tabUpdate.mock.calls).toEqual([
+      [MCP_TAB, { url: promptUrl("blocked.test", "https://blocked.test/a") }],
+    ]);
+  });
+
+  it("a second wait for the host does not focus again", async () => {
+    openTabs = [promptTab(OTHER_TAB, "blocked.test")];
+    void startWait(1, MCP_TAB, "https://blocked.test/a");
+    await flush();
+    expect(windowUpdate).not.toHaveBeenCalled();
+  });
+
+  it("the tab of the next waiting call gets the prompt and the focus", async () => {
+    openTabs = [promptTab(MCP_TAB, "blocked.test")];
+    void startWait(1, MCP_TAB, "https://blocked.test/a");
+    void startWait(2, OTHER_TAB, "https://blocked.test/b");
+    openTabs = [];
+    await handleTabClosed(MCP_TAB);
+    expect(windowUpdate.mock.calls).toEqual([[WINDOW_ID, { focused: true }]]);
+    expect(tabUpdate).toHaveBeenLastCalledWith(OTHER_TAB, { active: true });
+  });
+
+  it("focusPrompt follows the setting and never uses drawAttention", async () => {
+    setFocus(false);
+    await focusPrompt(MCP_TAB);
+    expect(windowUpdate).not.toHaveBeenCalled();
+    expect(tabUpdate).not.toHaveBeenCalled();
+    setFocus(true);
+    await focusPrompt(MCP_TAB);
+    expect(windowUpdate.mock.calls).toEqual([[WINDOW_ID, { focused: true }]]);
+    expect(tabUpdate.mock.calls).toEqual([[MCP_TAB, { active: true }]]);
+  });
+
+  it.each([true, false])(
+    "the badge shows WAIT while an MCP tab shows a prompt, with focusOnApproval %s",
+    async (focusOnApproval) => {
+      setFocus(focusOnApproval);
+      const setText = vi.fn(() => Promise.resolve());
+      const setColor = vi.fn(() => Promise.resolve());
+      const setTitle = vi.fn(() => Promise.resolve());
+      vi.stubGlobal("chrome", {
+        ...chrome,
+        action: {
+          setBadgeText: setText,
+          setBadgeBackgroundColor: setColor,
+          setTitle,
+        },
+      });
+      await updateBadge({ state: "connected", sessionLabel: "S", port: 1, hasToken: true });
+      expect(setText).toHaveBeenLastCalledWith({ text: "ON" });
+
+      openTabs = [promptTab(OUTSIDE_TAB, "outside.test"), promptTab(MCP_TAB, "blocked.test")];
+      await refreshPromptBadge();
+      expect(setText).toHaveBeenLastCalledWith({ text: "WAIT" });
+      expect(setColor).toHaveBeenLastCalledWith({ color: "#9a6700" });
+      expect(setTitle).toHaveBeenLastCalledWith({
+        title: "Approval needed in Chrome: blocked.test",
+      });
+
+      // A denied host has no open prompt.
+      session.data[APPROVALS_KEY] = { sessionId: "S", allowOnce: [], denied: ["blocked.test"] };
+      await refreshPromptBadge();
+      expect(setText).toHaveBeenLastCalledWith({ text: "ON" });
+
+      session.data[APPROVALS_KEY] = { sessionId: "S", allowOnce: [], denied: [] };
+      await refreshPromptBadge();
+      expect(setText).toHaveBeenLastCalledWith({ text: "WAIT" });
+      openTabs = [];
+      await refreshPromptBadge();
+      expect(setText).toHaveBeenLastCalledWith({ text: "ON" });
+    },
+  );
 });

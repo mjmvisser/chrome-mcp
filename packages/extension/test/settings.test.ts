@@ -64,3 +64,17 @@ describe("stored allowAnyTab key from an earlier build (D-143)", () => {
     expect(newValue.port).toBe(9999);
   });
 });
+
+describe("focusOnApproval (D-154)", () => {
+  it("is on by default, also for settings that an earlier build stored without the key", async () => {
+    expect(DEFAULT_SETTINGS.focusOnApproval).toBe(true);
+    expect((await getSettings()).focusOnApproval).toBe(true);
+    local.settings = { port: 9999 };
+    expect((await getSettings()).focusOnApproval).toBe(true);
+  });
+
+  it("keeps a stored false", async () => {
+    await updateSettings({ focusOnApproval: false });
+    expect((await getSettings()).focusOnApproval).toBe(false);
+  });
+});

@@ -141,6 +141,10 @@ The approval prompt shows the host, the full blocked URL, and the pattern that *
 
 The wait has no time limit (D-151). Claude Code can cancel the call. Then the prompt stays open, and your answer applies to the next call. One answer applies to all the calls that wait for the host. The agent cannot click the buttons: gated tool calls do not act on the prompt page.
 
+While an approval prompt is open, the extension badge shows `WAIT` in amber. The badge tooltip names the host. When a prompt opens, the extension brings its Chrome window to the front (D-154). It also makes the prompt tab the active tab (D-155). To stop this, clear the checkbox **Bring Chrome to the front for an approval** under **Permissions** in the popup. The badge shows `WAIT` with the checkbox on or off.
+
+While a call waits, the server sends an MCP progress message each 60 s. Each message resets the Claude Code idle limit of 30 minutes, so the limit does not stop the call (D-152). The 60 s interval is an estimate. Claude Code does not show the message text.
+
 To add a domain before a task:
 
 1. Open the popup.
@@ -194,7 +198,7 @@ Without this setting, the tool fails with `FILE_ACCESS_REQUIRED`. The other sour
 | Tool fails with `BRIDGE_TAKEN_OVER` | A second Claude Code session took over the bridge during the call (D-008). | No action is necessary. The next tool call of this session takes the bridge back. |
 | Tool fails with `PROTOCOL_MISMATCH` | The extension and the server come from different builds. | Run `npm run build` and reload the extension. |
 | Tool fails with `CONFIG_INVALID_TOKEN` | The token file is missing, unreadable, or malformed, or `LOCAL_CHROME_MCP_TOKEN` is not valid. | Run `npm run token` and read its message. |
-| Tool call does not return, and an MCP tab shows the approval prompt | The allowlist blocks the host, and the call waits for your answer. | Click **Allow Once**, **Allow Always**, or **Deny** in the tab (see [Allowlist](#allowlist)). |
+| Tool call does not return, the badge shows `WAIT`, and an MCP tab shows the approval prompt | The allowlist blocks the host, and the call waits for your answer. | Click **Allow Once**, **Allow Always**, or **Deny** in the tab (see [Allowlist](#allowlist)). |
 | Tool fails with `DOMAIN_NOT_ALLOWED` | You selected **Deny** for the host in the approval prompt. | Add the domain in the popup (see [Allowlist](#allowlist)). An allowlist match comes before a Deny. |
 | Tool fails with `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP` | You closed the agent window or the tab, or the tab is not in the MCP group. | Ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. It opens a new agent window. |
 | Infobar "started debugging this browser" | The extension attached the debugger. | No action is necessary (see [Debugging infobar](#debugging-infobar)). |

@@ -9,7 +9,8 @@ import {
 } from "./harness.js";
 
 // TSD-04 section 13, AP-1 to AP-11. PL-1 in plan.spec.ts covers AP-12. The tests click the
-// buttons of the approval prompt through Playwright, as the user does.
+// buttons of the approval prompt through Playwright, as the user does. BP-21 (TSD-01 section 9.1)
+// has one E2E case for the first progress message.
 
 const HOST = "blocked.test";
 const DEFAULT_ALLOWLIST = undefined; // The harness stores no allowlist: the defaults apply.
@@ -249,4 +250,25 @@ test("AP-11: a computer click on a prompt button does not run and approves no ho
     allowOnce: [],
     denied: [HOST],
   });
+});
+
+test("BP-21: a call that waits for an approval gets a progress message with the host", async ({
+  harness,
+}) => {
+  const tabId = await newTab(harness.callTool);
+  const url = harness.fixtureUrl("index.html", HOST);
+  const progress: { progress: number; message?: string }[] = [];
+  const call = track(
+    harness.callTool("navigate", { tabId, url }, { onprogress: (p) => progress.push(p) }),
+  );
+  await expect.poll(() => progress.length, { message: "no progress message" }).toBe(1);
+  expect(progress[0]).toMatchObject({
+    progress: 1,
+    message: `Waiting for the user to answer the approval prompt for ${HOST} in Chrome.`,
+  });
+  expect(call.settled()).toBe(false);
+  await answer(harness, HOST, "Allow Once");
+  const result = await call.result;
+  expect(result.isError, result.text).toBe(false);
+  expect(progress).toHaveLength(1);
 });

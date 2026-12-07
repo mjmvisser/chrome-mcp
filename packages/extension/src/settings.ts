@@ -5,6 +5,8 @@ export interface Settings {
   token: string;
   allowlistMode: "all" | "allowlist";
   allowlist: string[];
+  /** Bring Chrome to the front when an approval prompt opens (D-154). */
+  focusOnApproval: boolean;
 }
 
 // D-031: the default mode is "allowlist", seeded with localhost.
@@ -13,6 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   token: "",
   allowlistMode: "allowlist",
   allowlist: ["localhost", "127.0.0.1"],
+  focusOnApproval: true,
 };
 
 export const SETTINGS_KEY = "settings";

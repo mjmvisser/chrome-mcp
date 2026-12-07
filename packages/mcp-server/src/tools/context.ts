@@ -1,6 +1,6 @@
 import type { ToolArgs, ToolName } from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type { BridgeServer } from "../bridge/BridgeServer.js";
+import type { BridgeServer, ProgressSender } from "../bridge/BridgeServer.js";
 import type { Ownership } from "../bridge/ownership.js";
 import type { Config } from "../config.js";
 import type { Logger } from "../log.js";
@@ -25,6 +25,11 @@ export interface ToolEnv {
 export interface DispatchContext {
   /** Aborts when the MCP request is cancelled. */
   signal: AbortSignal;
+  /**
+   * Sends `notifications/progress` with the `progressToken` of the tool call. Undefined when the
+   * tool call has no `progressToken` (TSD-03 section 3.3, TSD-01 section 9.1).
+   */
+  progress?: ProgressSender | undefined;
   env: ToolEnv;
 }
 

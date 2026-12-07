@@ -55,13 +55,22 @@ function showError(node: HTMLElement, text: string | undefined): void {
   node.hidden = !text;
 }
 
-type Permissions = Pick<Settings, "allowlistMode" | "allowlist">;
+type Permissions = Pick<Settings, "allowlistMode" | "allowlist" | "focusOnApproval">;
 
 const domainInput = el<HTMLInputElement>("domain-input");
 const domainErr = el<HTMLElement>("domain-error");
-let permissions: Permissions = { allowlistMode: "allowlist", allowlist: [] };
+let permissions: Permissions = { allowlistMode: "allowlist", allowlist: [], focusOnApproval: true };
+
+function permissionsOf(settings: Settings): Permissions {
+  return {
+    allowlistMode: settings.allowlistMode,
+    allowlist: settings.allowlist,
+    focusOnApproval: settings.focusOnApproval,
+  };
+}
 
 function renderPermissions(): void {
+  el<HTMLInputElement>("focus-on-approval").checked = permissions.focusOnApproval;
   el<HTMLInputElement>("mode-all").checked = permissions.allowlistMode === "all";
   el<HTMLInputElement>("mode-allowlist").checked = permissions.allowlistMode === "allowlist";
   el("allowlist-section").hidden = permissions.allowlistMode !== "allowlist";
@@ -164,10 +173,7 @@ const writePermissions = createPermissionWriter({ getSettings, updateSettings })
 async function savePermissions(edit: PermissionEdit): Promise<string | undefined> {
   const result = await writePermissions(edit);
   if (!result.ok) return result.reason;
-  permissions = {
-    allowlistMode: result.settings.allowlistMode,
-    allowlist: result.settings.allowlist,
-  };
+  permissions = permissionsOf(result.settings);
   renderPermissions();
   return undefined;
 }
@@ -227,10 +233,7 @@ async function init(): Promise<void> {
   saved = { port: settings.port, token: settings.token };
   portInput.value = String(settings.port);
   tokenInput.value = settings.token;
-  permissions = {
-    allowlistMode: settings.allowlistMode,
-    allowlist: settings.allowlist,
-  };
+  permissions = permissionsOf(settings);
   renderPermissions();
   const stored = await chrome.storage.session.get(["connection", PLAN_KEY]);
   connection = stored["connection"] as StoredConnection | undefined;
@@ -254,10 +257,7 @@ async function init(): Promise<void> {
   });
   onSettingsChanged(({ newValue }) => {
     saved = { port: newValue.port, token: newValue.token };
-    permissions = {
-      allowlistMode: newValue.allowlistMode,
-      allowlist: newValue.allowlist,
-    };
+    permissions = permissionsOf(newValue);
     renderPermissions();
     renderStatus();
   });
@@ -269,6 +269,10 @@ async function init(): Promise<void> {
       if (input.checked) void savePermissions(() => ({ patch: modePatch(mode) }));
     });
   }
+  el<HTMLInputElement>("focus-on-approval").addEventListener("change", (ev) => {
+    const focusOnApproval = (ev.target as HTMLInputElement).checked;
+    void savePermissions(() => ({ patch: { focusOnApproval } }));
+  });
   el("domain-add").addEventListener("click", addDomain);
   domainInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") addDomain();

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelWait, endWait, handleTabClosed, resetApprovalsForTests } from "../src/approvals.js";
+import {
+  cancelWait,
+  endWait,
+  handleTabClosed,
+  resetApprovalsForTests,
+  setWaitNotifier,
+} from "../src/approvals.js";
 import {
   CancelledError,
   checkTargetUrl,
@@ -83,6 +89,7 @@ function makeChrome() {
         return Promise.resolve({ id: 9, tabs: [tab] });
       }),
       get: vi.fn(() => Promise.resolve({ id: 9, type: "normal" })),
+      update: vi.fn(() => Promise.resolve()),
     },
     tabs: {
       get: vi.fn((id: number) => {
@@ -104,11 +111,11 @@ function makeChrome() {
         for (const t of tabs) if (props.tabIds.includes(t.id)) t.groupId = GROUP;
         return Promise.resolve(GROUP);
       }),
-      update: vi.fn((id: number, props: { url: string }) => {
+      update: vi.fn((id: number, props: { url?: string; active?: boolean }) => {
         const t = tabs.find((x) => x.id === id);
-        if (t) t.url = props.url;
+        if (t && props.url !== undefined) t.url = props.url;
         // A web page load ends with `onCompleted`. The approval prompt never loads here.
-        if (props.url.startsWith("http")) {
+        if (props.url?.startsWith("http")) {
           queueMicrotask(() => {
             for (const fn of [...completed]) fn({ tabId: id, frameId: 0 });
           });
@@ -364,6 +371,33 @@ describe("checkTargetUrl and tabs.create (step 5)", () => {
     const result = await created;
     expect(result.tab).toMatchObject({ tabId: 901, url: "https://example.com/" });
     expect(chromeMock.tabs.update).toHaveBeenLastCalledWith(901, { url: "https://example.com/" });
+  });
+
+  it("AP-15: a new tab on the approval prompt comes to the front; with the setting off it does not", async () => {
+    const started = (): Promise<void> =>
+      new Promise((resolve) =>
+        setWaitNotifier((method) => {
+          if (method === "approval.waitStarted") resolve();
+        }),
+      );
+    let wait = started();
+    let created = codeOf(tabsCreateChecked({ url: "example.com" }, CALL));
+    await wait;
+    expect(chromeMock.windows.update).toHaveBeenCalledWith(9, { focused: true });
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(901, { active: true });
+    endWait(1, "tabClosed");
+    await created;
+
+    settings({ focusOnApproval: false });
+    chromeMock.windows.update.mockClear();
+    chromeMock.tabs.update.mockClear();
+    wait = started();
+    created = codeOf(tabsCreateChecked({ url: "example.com" }, CALL));
+    await wait;
+    endWait(1, "tabClosed");
+    await created;
+    expect(chromeMock.windows.update).not.toHaveBeenCalled();
+    expect(chromeMock.tabs.update).not.toHaveBeenCalledWith(901, { active: true });
   });
 
   it("D-155: a denied host fails with DOMAIN_NOT_ALLOWED and opens nothing", async () => {

@@ -35,6 +35,7 @@ import {
   handleApprovalSettingsChange,
   handleSocketClosed,
   handleTabClosed,
+  refreshPromptBadge,
   setWaitNotifier,
 } from "./approvals.js";
 import { captureScreenshot, captureZoom } from "./capture.js";
@@ -93,8 +94,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
     handleRulesSettingsChange(change);
     void handleApprovalSettingsChange(change.newValue);
   });
-  // The Allow Once hosts have allow rules (TSD-04 section 6.3, D-149).
-  if (area === "session" && APPROVALS_KEY in changes) refreshNetRules();
+  // The Allow Once hosts have allow rules (TSD-04 section 6.3, D-149). A denied host has no
+  // open approval prompt (TSD-04 section 6.4).
+  if (area === "session" && APPROVALS_KEY in changes) {
+    refreshNetRules();
+    void refreshPromptBadge();
+  }
 });
 
 chrome.tabs.onCreated.addListener((tab) => {
@@ -103,6 +108,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   void handleTabRemoved(tabId);
   void handleTabClosed(tabId);
+  void refreshPromptBadge();
 });
 
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -110,6 +116,8 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
 });
 chrome.tabs.onUpdated.addListener((_tabId, changeInfo) => {
   handleTabGroupChanged(changeInfo);
+  // The badge shows WAIT while an MCP tab shows the approval prompt (TSD-04 section 3).
+  if (changeInfo.url !== undefined || "groupId" in changeInfo) void refreshPromptBadge();
 });
 chrome.webNavigation.onCommitted.addListener((details) => {
   void handleCommitted(details);
@@ -258,6 +266,7 @@ export async function boot(): Promise<void> {
   void ensureKeepAlive();
   refreshNetRules();
   void restoreAttached();
+  void refreshPromptBadge();
   await connectUnlessReplaced();
 }
 

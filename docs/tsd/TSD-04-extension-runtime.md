@@ -40,11 +40,11 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
 | `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). Approval wait notifications and `request.cancel` (TSD-01 sections 9.1 and 9.2). |
 | `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). The deadline does not include the time while the tab has an approval wait (section 6.4, D-152). Apply `request.cancel` to queued calls (D-155). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
-| `badge.ts` | Badge text and color. |
+| `badge.ts` | Badge text and color. `WAIT` while an approval prompt is open (section 3). |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
 | `permissions.ts` | Permission gate and restricted-URL check. The approval wait of a call, and the load of the blocked URL after the approval (section 6.4). |
-| `approvals.ts` | Approval waits, Allow Once hosts, denied hosts, and the answers from the approval prompt (section 6.4). The time that each tab had an approval wait (D-152). |
+| `approvals.ts` | Approval waits, Allow Once hosts, denied hosts, and the answers from the approval prompt (section 6.4). The time that each tab had an approval wait (D-152). The notice: the open approval prompts for the badge, and the focus of the prompt tab (section 6.4, "Notice"). |
 | `netRules.ts` | `declarativeNetRequest` session rules (section 6.3). |
 | `debugger.ts` | Attach, detach, send commands, route events (section 7). |
 | `util.ts` | Helpers that more than one module uses: `delay(ms)` and `messageOf(err)`. |

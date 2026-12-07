@@ -1,6 +1,13 @@
 import { normalizeUrl, type ErrorCode } from "@local-chrome-mcp/shared";
 import { isMcpTab, tabsCreate } from "./agentWindow.js";
-import { checkHost, deniedMessage, endWait, isAllowEnd, startWait } from "./approvals.js";
+import {
+  checkHost,
+  deniedMessage,
+  endWait,
+  focusPrompt,
+  isAllowEnd,
+  startWait,
+} from "./approvals.js";
 import { updateNetRules } from "./netRules.js";
 import { getSettings } from "./settings.js";
 
@@ -333,6 +340,7 @@ export async function tabsCreateChecked(
   const host = new URL(target.url).hostname;
   const created = await tabsCreate({ ...params, url: blockedPageUrl(host, target.url) });
   const tabId = created.tab.tabId;
+  await focusPrompt(tabId);
   // The deadline of the call stops while its new tab has an approval wait (D-152).
   call.useTab(tabId);
   await awaitApproval(tabId, target.url, call);

@@ -58,6 +58,17 @@ export interface BridgeServerOptions {
   verifyHook?: (req: IncomingMessage) => Promise<void> | void;
 }
 
+/** The interval of the progress messages during an approval wait (TSD-01 section 9.1, D-152). */
+export const PROGRESS_INTERVAL_MS = 60_000;
+
+/** Sends one MCP progress message on the tool call of a request (TSD-01 section 9.1). */
+export type ProgressSender = (progress: number, message: string) => void;
+
+/** The `message` of a progress message (TSD-01 section 9.1). */
+export function progressMessage(host: string): string {
+  return `Waiting for the user to answer the approval prompt for ${host} in Chrome.`;
+}
+
 export interface RequestOptions {
   timeoutMs: number;
   /**
@@ -65,6 +76,11 @@ export interface RequestOptions {
    * `request.cancel` to the extension (TSD-01 section 9.2).
    */
   signal?: AbortSignal | undefined;
+  /**
+   * Set only when the tool call has a `progressToken`. The server calls it while the clock of
+   * the request is stopped (TSD-01 section 9.1, D-152).
+   */
+  progress?: ProgressSender | undefined;
 }
 
 export interface StartOptions {
@@ -87,6 +103,11 @@ interface Pending {
   remainingMs: number;
   /** The time (ms since epoch) at which the clock started last. */
   runningSince: number;
+  progress: ProgressSender | undefined;
+  /** The number of the last progress message. It increases for each message of the request. */
+  progressCount: number;
+  /** Set while the server sends progress messages for the request. */
+  progressTimer: NodeJS.Timeout | undefined;
   resolve: (value: unknown) => void;
   reject: (error: BridgeError) => void;
   /** Removes the abort listener of the cancel signal. */
@@ -97,8 +118,8 @@ interface Connection {
   ws: WebSocket;
   nextId: number;
   pending: Map<number, Pending>;
-  /** The approval waits of the extension: request id to tab id (TSD-01 section 9.1). */
-  waits: Map<number, number>;
+  /** The approval waits of the extension, by request id (TSD-01 section 9.1). */
+  waits: Map<number, { tabId: number; host: string }>;
   ready: boolean;
   /** Nonce of the auth subprotocol of this connection. The `serverProof` covers it. */
   nonce: string;
@@ -332,13 +353,17 @@ export class BridgeServer {
         timeoutMs: options.timeoutMs,
         remainingMs: options.timeoutMs,
         runningSince: Date.now(),
+        progress: options.progress,
+        progressCount: 0,
+        progressTimer: undefined,
         resolve,
         reject,
         cleanup: () => signal?.removeEventListener("abort", onAbort),
       };
       connection.pending.set(id, pending);
       signal?.addEventListener("abort", onAbort, { once: true });
-      if (!this.tabHasWait(connection, pending.tabId)) this.startClock(connection, id, pending);
+      if (this.tabHasWait(connection, pending.tabId)) this.startProgress(connection, pending);
+      else this.startClock(connection, id, pending);
       const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
       this.log.debug(`request ${method} id=${id} size=${payload.length}`);
       connection.ws.send(payload, (error) => {
@@ -359,6 +384,7 @@ export class BridgeServer {
     if (!pending) return undefined;
     connection.pending.delete(id);
     clearTimeout(pending.timer);
+    this.stopProgress(pending);
     pending.cleanup();
     return pending;
   }
@@ -372,13 +398,40 @@ export class BridgeServer {
     pending.reject(this.cancelledError(pending.method));
   }
 
+  /** The host of the first approval wait on the tab, or undefined when the tab has no wait. */
+  private waitHost(connection: Connection, tabId: number | undefined): string | undefined {
+    if (tabId === undefined) return undefined;
+    for (const wait of connection.waits.values()) if (wait.tabId === tabId) return wait.host;
+    return undefined;
+  }
+
   private tabHasWait(connection: Connection, tabId: number | undefined): boolean {
-    if (tabId === undefined) return false;
-    for (const waitTab of connection.waits.values()) if (waitTab === tabId) return true;
-    return false;
+    return this.waitHost(connection, tabId) !== undefined;
+  }
+
+  /**
+   * Send a progress message now, then one each `PROGRESS_INTERVAL_MS`, until the clock of the
+   * request starts again (TSD-01 section 9.1). Does nothing without a `progressToken`.
+   */
+  private startProgress(connection: Connection, pending: Pending): void {
+    if (!pending.progress || pending.progressTimer !== undefined) return;
+    const send = (): void => {
+      const host = this.waitHost(connection, pending.tabId);
+      if (host === undefined) return;
+      pending.progressCount += 1;
+      pending.progress?.(pending.progressCount, progressMessage(host));
+    };
+    send();
+    pending.progressTimer = setInterval(send, PROGRESS_INTERVAL_MS);
+  }
+
+  private stopProgress(pending: Pending): void {
+    clearInterval(pending.progressTimer);
+    pending.progressTimer = undefined;
   }
 
   private startClock(connection: Connection, id: number, pending: Pending): void {
+    this.stopProgress(pending);
     if (pending.timer !== undefined) return;
     pending.runningSince = Date.now();
     pending.timer = setTimeout(() => {
@@ -400,13 +453,15 @@ export class BridgeServer {
   private onWaitStarted(connection: Connection, params: unknown): void {
     const parsed = ApprovalWaitStartedParamsSchema.safeParse(params);
     if (!parsed.success) return;
-    const { requestId, tabId } = parsed.data;
-    connection.waits.set(requestId, tabId);
+    const { requestId, tabId, host } = parsed.data;
+    connection.waits.set(requestId, { tabId, host });
     // A `tabs.create` request has no `tabId`: its tab is the new tab of its wait.
     const own = connection.pending.get(requestId);
     if (own && own.tabId === undefined) own.tabId = tabId;
     for (const pending of connection.pending.values()) {
-      if (pending.tabId === tabId) this.stopClock(pending);
+      if (pending.tabId !== tabId) continue;
+      this.stopClock(pending);
+      this.startProgress(connection, pending);
     }
   }
 
@@ -414,7 +469,7 @@ export class BridgeServer {
   private onWaitStopped(connection: Connection, params: unknown): void {
     const parsed = ApprovalWaitStoppedParamsSchema.safeParse(params);
     if (!parsed.success) return;
-    const tabId = connection.waits.get(parsed.data.requestId);
+    const tabId = connection.waits.get(parsed.data.requestId)?.tabId;
     if (tabId === undefined) return;
     connection.waits.delete(parsed.data.requestId);
     if (this.tabHasWait(connection, tabId)) return;

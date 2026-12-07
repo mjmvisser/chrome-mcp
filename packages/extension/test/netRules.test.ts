@@ -22,6 +22,7 @@ let groupTabs: { id: number }[];
 let installed: Rule[];
 let updateCalls: { removeRuleIds: number[]; addRules: Rule[] }[];
 let tabUpdate: ReturnType<typeof vi.fn>;
+let windowUpdate: ReturnType<typeof vi.fn>;
 const BLOCK_PAGE = "chrome-extension://abc/blocked.html";
 /** The approval prompt for the blocked URL of these tests. */
 const PROMPT = `${BLOCK_PAGE}?host=blocked.test&url=${encodeURIComponent("http://blocked.test:8080/x")}`;
@@ -33,6 +34,7 @@ beforeEach(() => {
   installed = [];
   updateCalls = [];
   tabUpdate = vi.fn(() => Promise.resolve());
+  windowUpdate = vi.fn(() => Promise.resolve());
   vi.stubGlobal("chrome", {
     runtime: { getURL: (path: string) => `chrome-extension://abc/${path}` },
     storage: {
@@ -50,9 +52,11 @@ beforeEach(() => {
       },
     },
     tabs: {
+      get: (tabId: number) => Promise.resolve({ id: tabId, windowId: 4 }),
       query: () => Promise.resolve(groupTabs),
       update: tabUpdate,
     },
+    windows: { update: windowUpdate },
     declarativeNetRequest: {
       getSessionRules: () => Promise.resolve(installed),
       updateSessionRules: (call: { removeRuleIds: number[]; addRules: Rule[] }) => {
@@ -218,6 +222,26 @@ describe("onCommitted fallback", () => {
     session.approvals = { sessionId: "S", allowOnce: [], denied: ["blocked.test"] };
     await handleCommitted(blocked);
     expect(tabUpdate).toHaveBeenCalledWith(11, { url: PROMPT });
+  });
+
+  it("AP-15: a prompt with no waiting call uses the focus setting (D-156); a denied host does not", async () => {
+    await handleCommitted(blocked);
+    expect(windowUpdate.mock.calls).toEqual([[4, { focused: true }]]);
+    expect(tabUpdate).toHaveBeenLastCalledWith(11, { active: true });
+
+    windowUpdate.mockClear();
+    tabUpdate.mockClear();
+    session.approvals = { sessionId: "S", allowOnce: [], denied: ["blocked.test"] };
+    await handleCommitted(blocked);
+    expect(tabUpdate.mock.calls).toEqual([[11, { url: PROMPT }]]);
+    expect(windowUpdate).not.toHaveBeenCalled();
+
+    session.approvals = { sessionId: "S", allowOnce: [], denied: [] };
+    settings = { ...settings, focusOnApproval: false };
+    tabUpdate.mockClear();
+    await handleCommitted(blocked);
+    expect(tabUpdate.mock.calls).toEqual([[11, { url: PROMPT }]]);
+    expect(windowUpdate).not.toHaveBeenCalled();
   });
 
   it("a tab outside the MCP set does not change", async () => {

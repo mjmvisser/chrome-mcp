@@ -3,7 +3,7 @@ import {
   compilePatternRegex,
   MAX_ALLOWLIST_PATTERNS,
 } from "@local-chrome-mcp/shared";
-import { checkHost, readApprovals } from "./approvals.js";
+import { checkHost, focusPrompt, readApprovals } from "./approvals.js";
 import { blockedPageUrl } from "./permissions.js";
 import { getSettings, type SettingsChange } from "./settings.js";
 
@@ -114,9 +114,12 @@ export async function redirectIfBlocked(tabId: number, url: string): Promise<voi
   if (url.startsWith(chrome.runtime.getURL(BLOCK_PAGE))) return;
   const { allowlistMode } = await getSettings();
   if (allowlistMode === "all") return;
-  if ((await checkHost(url)) === "pass") return;
+  const check = await checkHost(url);
+  if (check === "pass") return;
   if (!(await mcpTabIds()).includes(tabId)) return;
   await chrome.tabs.update(tabId, { url: blockedPageUrl(parsed.hostname, url) });
+  // A prompt with no waiting call also uses the focus setting (D-156). A denied host does not.
+  if (check === "wait") await focusPrompt(tabId);
 }
 
 /**

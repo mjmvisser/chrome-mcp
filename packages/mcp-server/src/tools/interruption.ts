@@ -1,5 +1,6 @@
 import { defaultHint, InterruptionSchema } from "@local-chrome-mcp/shared";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import type { ProgressSender } from "../bridge/BridgeServer.js";
 import type { BridgeLike } from "./context.js";
 import { textResult } from "./format.js";
 
@@ -25,16 +26,21 @@ export class Interrupted extends Error {
 
 /**
  * A bridge whose requests throw `Interrupted` when the extension returns an `Interruption`. Each
- * request carries `signal`, the cancel signal of the tool call (TSD-03 section 3.3).
+ * request carries `signal`, the cancel signal of the tool call, and `progress`, the sender of its
+ * progress messages (TSD-03 section 3.3).
  */
-export function watchBridge(bridge: BridgeLike, signal?: AbortSignal): BridgeLike {
+export function watchBridge(
+  bridge: BridgeLike,
+  signal?: AbortSignal,
+  progress?: ProgressSender,
+): BridgeLike {
   return {
     get ready() {
       return bridge.ready;
     },
     waitReady: (graceMs) => bridge.waitReady(graceMs),
     request: async (method, params, options) => {
-      const raw = await bridge.request(method, params, { ...options, signal });
+      const raw = await bridge.request(method, params, { ...options, signal, progress });
       const result = interruptionResult(raw);
       if (result) throw new Interrupted(result);
       return raw;

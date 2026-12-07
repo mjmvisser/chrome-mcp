@@ -2,11 +2,19 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { PROTOCOL_VERSION } from "@local-chrome-mcp/shared";
+import type { ServerContext } from "@modelcontextprotocol/server";
 import { WebSocket } from "ws";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BridgeError, BridgeServer, type BridgeServerOptions } from "../src/bridge/BridgeServer.js";
+import {
+  BridgeError,
+  BridgeServer,
+  PROGRESS_INTERVAL_MS,
+  progressMessage,
+  type BridgeServerOptions,
+} from "../src/bridge/BridgeServer.js";
 import { createLogger, type Logger } from "../src/log.js";
 import { dispatch } from "../src/tools/dispatch.js";
+import { progressSender } from "../src/tools/register.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCde";
 const EXT_PROTOCOL = "local-chrome-mcp.v1";
@@ -180,6 +188,32 @@ async function fakeExtension(port: number, headers = { Origin: ORIGIN }) {
   ws.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params: HELLO }));
   const reply = await messages.next();
   return { ws, messages, reply, nonce: offered.nonce };
+}
+
+/** Track a request, so a test can see whether it settled. */
+function track(promise: Promise<unknown>): { error: unknown; settled: boolean } {
+  const state: { error: unknown; settled: boolean } = { error: undefined, settled: false };
+  promise.then(
+    () => (state.settled = true),
+    (err: unknown) => {
+      state.settled = true;
+      state.error = err;
+    },
+  );
+  return state;
+}
+
+/** Send notifications, then wait for the pong of a ping: the server handled them. */
+async function notify(
+  ws: WebSocket,
+  messages: { next: () => Promise<Msg> },
+  notes: [string, object][],
+): Promise<void> {
+  for (const [method, params] of notes) {
+    ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }));
+  }
+  ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
+  expect(await messages.next()).toMatchObject({ method: "pong" });
 }
 
 describe("BridgeServer authentication", () => {
@@ -703,32 +737,6 @@ describe("BridgeServer requests", () => {
       vi.useRealTimers();
     });
 
-    /** Track a request, so a test can see whether it settled. */
-    function track(promise: Promise<unknown>): { error: unknown; settled: boolean } {
-      const state: { error: unknown; settled: boolean } = { error: undefined, settled: false };
-      promise.then(
-        () => (state.settled = true),
-        (err: unknown) => {
-          state.settled = true;
-          state.error = err;
-        },
-      );
-      return state;
-    }
-
-    /** Send notifications, then wait for the pong of a ping: the server handled them. */
-    async function notify(
-      ws: WebSocket,
-      messages: { next: () => Promise<Msg> },
-      notes: [string, object][],
-    ): Promise<void> {
-      for (const [method, params] of notes) {
-        ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }));
-      }
-      ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
-      expect(await messages.next()).toMatchObject({ method: "pong" });
-    }
-
     it("stops each pending request on the tab, also one sent during the wait, then continues", async () => {
       const { port, bridge } = await startBridge();
       const { ws, messages } = await fakeExtension(port);
@@ -789,6 +797,201 @@ describe("BridgeServer requests", () => {
       ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: "ok" }));
       await vi.waitFor(() => expect(created.settled).toBe(true));
       expect(created.error).toBeUndefined();
+    });
+  });
+
+  describe("BP-21: progress messages during an approval wait", () => {
+    const FAKE = ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] as const;
+    const MESSAGE = progressMessage("a.test");
+    // The fake extension sends no heartbeat while the fake clock runs for minutes.
+    const LONG_IDLE = { idleTimeoutMs: PROGRESS_INTERVAL_MS * 10 };
+    const CONFIG = {
+      token: { ok: true, token: TOKEN },
+      connectGraceMs: 1000,
+      dataDir: "/unused",
+      imageTier: "standard",
+    } as const;
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("the message names the host", () => {
+      expect(MESSAGE).toBe(
+        "Waiting for the user to answer the approval prompt for a.test in Chrome.",
+      );
+    });
+
+    it("sends the first message when the clock stops, then one each interval, until the wait stops", async () => {
+      const { port, bridge } = await startBridge(LONG_IDLE);
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: [...FAKE] });
+      const progress = vi.fn();
+      const request = track(
+        bridge.request("tabs.navigate", { tabId: 5 }, { timeoutMs: 1000, progress }),
+      );
+      const { id } = await messages.next();
+      expect(progress).not.toHaveBeenCalled();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+      ]);
+      expect(progress.mock.calls).toEqual([[1, MESSAGE]]);
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS - 1);
+      expect(progress).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS);
+      expect(progress.mock.calls).toEqual([
+        [1, MESSAGE],
+        [2, MESSAGE],
+        [3, MESSAGE],
+      ]);
+      await notify(ws, messages, [["approval.waitStopped", { requestId: id, tabId: 5 }]]);
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS * 3);
+      expect(progress).toHaveBeenCalledTimes(3);
+      expect(request.error).toMatchObject({ code: "TIMEOUT" });
+    });
+
+    it("a request without a progress sender gets no message and its clock still stops", async () => {
+      const { port, bridge } = await startBridge(LONG_IDLE);
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: [...FAKE] });
+      const request = track(bridge.request("tabs.navigate", { tabId: 5 }, { timeoutMs: 1000 }));
+      const { id } = await messages.next();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+      ]);
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS * 2);
+      expect(request.settled).toBe(false);
+    });
+
+    it("a queued request on the tab, also one sent during the wait, gets its own messages", async () => {
+      const { port, bridge } = await startBridge(LONG_IDLE);
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: [...FAKE] });
+      const waiting = vi.fn();
+      const queued = vi.fn();
+      const later = vi.fn();
+      const other = vi.fn();
+      track(bridge.request("tabs.navigate", { tabId: 5 }, { timeoutMs: 1000, progress: waiting }));
+      track(bridge.request("page.read", { tabId: 5 }, { timeoutMs: 1000, progress: queued }));
+      track(bridge.request("page.read", { tabId: 6 }, { timeoutMs: 60_000_000, progress: other }));
+      const { id } = await messages.next();
+      await messages.next();
+      await messages.next();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+      ]);
+      await vi.advanceTimersByTimeAsync(1000);
+      track(bridge.request("page.read", { tabId: 5 }, { timeoutMs: 1000, progress: later }));
+      await messages.next();
+      expect(later.mock.calls).toEqual([[1, MESSAGE]]);
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS);
+      expect(waiting.mock.calls).toEqual([
+        [1, MESSAGE],
+        [2, MESSAGE],
+      ]);
+      expect(queued.mock.calls).toEqual(waiting.mock.calls);
+      expect(later.mock.calls).toEqual([
+        [1, MESSAGE],
+        [2, MESSAGE],
+      ]);
+      expect(other).not.toHaveBeenCalled();
+    });
+
+    it("the messages stop on a response, a cancel, and a socket close", async () => {
+      const { port, bridge } = await startBridge(LONG_IDLE);
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: [...FAKE] });
+      const answered = vi.fn();
+      const cancelled = vi.fn();
+      const closed = vi.fn();
+      const controller = new AbortController();
+      const first = track(
+        bridge.request("tabs.navigate", { tabId: 5 }, { timeoutMs: 1000, progress: answered }),
+      );
+      const second = track(
+        bridge.request(
+          "page.read",
+          { tabId: 5 },
+          { timeoutMs: 1000, progress: cancelled, signal: controller.signal },
+        ),
+      );
+      const third = track(
+        bridge.request("page.read", { tabId: 5 }, { timeoutMs: 1000, progress: closed }),
+      );
+      const { id } = await messages.next();
+      await messages.next();
+      await messages.next();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+      ]);
+      // The extension answers a request although its wait has not stopped yet.
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: "ok" }));
+      controller.abort();
+      await vi.waitFor(() => expect(first.settled && second.settled).toBe(true));
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS);
+      expect(answered).toHaveBeenCalledTimes(1);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(closed).toHaveBeenCalledTimes(2);
+      ws.close();
+      await vi.waitFor(() => expect(third.settled).toBe(true));
+      await vi.advanceTimersByTimeAsync(PROGRESS_INTERVAL_MS * 2);
+      expect(closed).toHaveBeenCalledTimes(2);
+    });
+
+    it("progressSender sends notifications/progress with the progressToken, and none without one", async () => {
+      const log = createLogger({ level: "error", write: () => {} });
+      const notify = vi.fn(() => Promise.resolve());
+      const ctx = (meta?: object): ServerContext =>
+        ({ mcpReq: { _meta: meta, notify } }) as unknown as ServerContext;
+      expect(progressSender(ctx(), { config: CONFIG, log })).toBeUndefined();
+      expect(progressSender(ctx({}), { config: CONFIG, log })).toBeUndefined();
+      progressSender(ctx({ progressToken: "t1" }), { config: CONFIG, log })?.(2, MESSAGE);
+      expect(notify).toHaveBeenCalledWith({
+        method: "notifications/progress",
+        params: { progressToken: "t1", progress: 2, message: MESSAGE },
+      });
+    });
+
+    it("dispatch passes the progress sender of the tool call to each bridge request", async () => {
+      const progress = vi.fn();
+      const request = vi.fn(() => Promise.resolve({ tabs: [] }));
+      await dispatch(
+        "tabs_context_mcp",
+        {},
+        {
+          signal: new AbortController().signal,
+          progress,
+          env: {
+            config: CONFIG,
+            log: createLogger({ level: "error", write: () => {} }),
+            bridge: { waitReady: () => Promise.resolve(), request },
+          },
+        },
+      );
+      expect(request).toHaveBeenCalledWith(
+        "tabs.context",
+        expect.anything(),
+        expect.objectContaining({ progress }),
+      );
+    });
+
+    it("the numbers continue after a second wait on the tab", async () => {
+      const { port, bridge } = await startBridge(LONG_IDLE);
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: [...FAKE] });
+      const progress = vi.fn();
+      track(bridge.request("tabs.navigate", { tabId: 5 }, { timeoutMs: 1000, progress }));
+      const { id } = await messages.next();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+        ["approval.waitStopped", { requestId: id, tabId: 5 }],
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "b.test" }],
+      ]);
+      expect(progress.mock.calls).toEqual([
+        [1, MESSAGE],
+        [2, progressMessage("b.test")],
+      ]);
     });
   });
 

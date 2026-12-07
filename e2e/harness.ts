@@ -1,4 +1,4 @@
-import { Client } from "@modelcontextprotocol/client";
+import { Client, type ProgressCallback } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { expect, test as base, type BrowserContext, type Worker } from "@playwright/test";
 import type { ChildProcess } from "node:child_process";
@@ -49,9 +49,13 @@ export interface ToolResult {
   content: unknown[];
 }
 
-/** `signal` cancels the tool call: the client sends `notifications/cancelled`. */
+/**
+ * `signal` cancels the tool call: the client sends `notifications/cancelled`. `onprogress` makes
+ * the client send a `progressToken` and receive the progress messages of the call.
+ */
 export interface CallOptions {
   signal?: AbortSignal;
+  onprogress?: ProgressCallback;
 }
 
 export interface Harness {

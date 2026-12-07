@@ -156,7 +156,9 @@ export function modePatch(mode: "all" | "allowlist"): Pick<Settings, "allowlistM
   return { allowlistMode: mode };
 }
 
-export type PermissionPatch = Partial<Pick<Settings, "allowlistMode" | "allowlist">>;
+export type PermissionPatch = Partial<
+  Pick<Settings, "allowlistMode" | "allowlist" | "focusOnApproval">
+>;
 export type PermissionEdit = (current: Settings) => { patch: PermissionPatch } | { reason: string };
 export type PermissionWrite = { ok: true; settings: Settings } | { ok: false; reason: string };
 

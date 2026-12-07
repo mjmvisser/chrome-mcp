@@ -1,5 +1,6 @@
 import { matchesAllowlist } from "@local-chrome-mcp/shared";
 import { isMcpTab } from "./agentWindow.js";
+import { setPromptHost } from "./badge.js";
 import { updateNetRules } from "./netRules.js";
 import { blockedHost, blockedPageUrl, blockedTarget } from "./permissions.js";
 import { addPattern, DUPLICATE_PATTERN_TEXT } from "./popupModel.js";
@@ -62,6 +63,8 @@ const stopped = new Map<number, { totalMs: number; since: number | undefined }>(
 let notifier: WaitNotifier | null = null;
 /** Writes of the approval state run one after another, so no write loses a host. */
 let chain: Promise<unknown> = Promise.resolve();
+/** The number of the last badge refresh. Only the last refresh sets the badge. */
+let badgeRun = 0;
 
 /** The message of `DOMAIN_NOT_ALLOWED` for a denied host (TSD-04 section 6.4, step 2). */
 export function deniedMessage(host: string): string {
@@ -148,6 +151,42 @@ async function promptTabs(): Promise<{ tabId: number; host: string; url: string 
 }
 
 /**
+ * Set the badge from the open approval prompts: MCP tabs that show `blocked.html` for a host that
+ * is not denied (TSD-04 section 6.4, "Notice"). Call it when a tab URL, a tab group, or the
+ * approval state changes.
+ */
+export async function refreshPromptBadge(): Promise<void> {
+  const run = ++badgeRun;
+  try {
+    const { denied } = await readApprovals();
+    const open = (await promptTabs()).find(
+      (prompt) => prompt.host !== "" && !denied.includes(prompt.host),
+    );
+    // A later refresh read a newer state.
+    if (run !== badgeRun) return;
+    await setPromptHost(open?.host);
+  } catch (err) {
+    console.error("approvals: cannot update the badge", err);
+  }
+}
+
+/**
+ * The extension sent the tab `tabId` to the approval prompt. With `focusOnApproval` on, its
+ * window comes to the front, and the tab becomes the active tab of the window (D-154, D-155).
+ * The extension does not use `drawAttention` (D-147).
+ */
+export async function focusPrompt(tabId: number): Promise<void> {
+  try {
+    if (!(await getSettings()).focusOnApproval) return;
+    const tab = await chrome.tabs.get(tabId);
+    await chrome.windows.update(tab.windowId, { focused: true });
+    await chrome.tabs.update(tabId, { active: true });
+  } catch (err) {
+    console.error("approvals: cannot bring the approval prompt to the front", err);
+  }
+}
+
+/**
  * Send the tab to the approval prompt for `url`, if no MCP tab shows the prompt for its host
  * (TSD-04 section 6.4, step 1).
  */
@@ -155,6 +194,7 @@ async function showPrompt(tabId: number, url: string): Promise<void> {
   const host = hostOf(url);
   if ((await promptTabs()).some((prompt) => prompt.host === host)) return;
   await chrome.tabs.update(tabId, { url: blockedPageUrl(host, url) });
+  await focusPrompt(tabId);
 }
 
 function logPromptError(err: unknown): void {
@@ -248,9 +288,13 @@ export async function handleTabClosed(tabId: number): Promise<void> {
   for (const [host, wait] of next) {
     // The wait can stop during the tab query.
     if (shown.has(host) || ![...waits.values()].includes(wait)) continue;
-    await chrome.tabs
-      .update(wait.tabId, { url: blockedPageUrl(host, wait.url) })
-      .catch(logPromptError);
+    try {
+      await chrome.tabs.update(wait.tabId, { url: blockedPageUrl(host, wait.url) });
+    } catch (err) {
+      logPromptError(err);
+      continue;
+    }
+    await focusPrompt(wait.tabId);
   }
 }
 
@@ -336,4 +380,5 @@ export function resetApprovalsForTests(): void {
   stopped.clear();
   notifier = null;
   chain = Promise.resolve();
+  badgeRun = 0;
 }

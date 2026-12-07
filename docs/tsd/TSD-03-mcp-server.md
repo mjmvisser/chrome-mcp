@@ -90,7 +90,7 @@ dispatch(name, args, ctx)
 - Bridge errors map to `isError: true` results. Exceptions from code bugs map to `INTERNAL`, and the stack is logged.
 - A bridge result that matches `InterruptionSchema` replaces the tool output. `dispatch` gives each handler a bridge that checks every result. A `dialog` result is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`, and does not set `isError` (D-074). The message is a JSON string. A `fileChooser` result is formatted as its note, and does not set `isError`.
 - `ctx` carries `signal` (cancel on MCP request cancel). On a cancel, the bridge sends `request.cancel` for each pending request of the tool call (TSD-01 section 9.2, D-148).
-- `ctx` also carries the `progressToken` from `_meta` of the tool call, if the client sent one. The bridge uses it for the progress messages during an approval wait (TSD-01 section 9.1, D-152).
+- `ctx` also carries a `progress` function, if the tool call has a `progressToken` in `_meta`. The function sends `notifications/progress` with that token. The bridge calls it during an approval wait (TSD-01 section 9.1, D-152).
 
 ### 3.4 Output formatting
 
