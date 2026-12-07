@@ -515,14 +515,18 @@ describe("connection", () => {
     setSettings({});
     const ws = await connectFully();
     let finish!: (value: unknown) => void;
-    setRequestHandler(() => new Promise((resolve) => (finish = resolve)));
+    let callId: number | undefined;
+    setRequestHandler((_method, _params, id) => {
+      callId = id;
+      return new Promise((resolve) => (finish = resolve));
+    });
     const cancelled: number[] = [];
     setCancelHandler((id) => cancelled.push(id));
     ws.receive({ jsonrpc: "2.0", id: 8, method: "slow" });
     await flush();
     ws.receive({ jsonrpc: "2.0", method: "request.cancel", params: { requestId: 8 } });
     ws.receive({ jsonrpc: "2.0", method: "request.cancel", params: { requestId: 99 } });
-    expect(cancelled).toEqual([8]);
+    expect(cancelled).toEqual([callId]);
     const before = ws.sent.length;
     finish({ late: true });
     await flush();
@@ -533,12 +537,92 @@ describe("connection", () => {
     setSettings({});
     sendNotification("approval.waitStarted", { requestId: 1, tabId: 2, host: "a.test" });
     const ws = await connectFully();
+    let callId = 0;
+    setRequestHandler((_method, _params, id) => {
+      callId = id;
+      return new Promise(() => undefined);
+    });
+    ws.receive({ jsonrpc: "2.0", id: 5, method: "slow" });
+    await flush();
+    expect(callId).not.toBe(0);
     expect(ws.sent.some((m) => m.method === "approval.waitStarted")).toBe(false);
-    sendNotification("approval.waitStopped", { requestId: 1, tabId: 2 });
+    sendNotification("approval.waitStopped", { requestId: callId, tabId: 2 });
     expect(ws.sent.at(-1)).toEqual({
       jsonrpc: "2.0",
       method: "approval.waitStopped",
-      params: { requestId: 1, tabId: 2 },
+      params: { requestId: 5, tabId: 2 },
+    });
+  });
+
+  describe("B-145: request ids of an old socket after a reconnect or a takeover", () => {
+    /** Each call that the handler got: the id that it got, and the function that ends it. */
+    let calls: { id: number; finish: (value: unknown) => void }[];
+    let cancelled: number[];
+
+    beforeEach(() => {
+      calls = [];
+      cancelled = [];
+      setRequestHandler(
+        (_method, _params, id) => new Promise((resolve) => calls.push({ id, finish: resolve })),
+      );
+      setCancelHandler((id) => cancelled.push(id));
+    });
+
+    /** Socket 1 gets request 2, then a takeover replaces it with socket 2, which gets request 2. */
+    async function sameIdOnTwoSockets(): Promise<FakeWebSocket> {
+      setSettings({});
+      const ws1 = await connectFully();
+      ws1.receive({ jsonrpc: "2.0", id: 2, method: "old" });
+      await flush();
+      ws1.serverClose(4001);
+      await flush();
+      const ws2 = await connectFully("claude-code chrome-mcp#2");
+      ws2.receive({ jsonrpc: "2.0", id: 2, method: "new" });
+      await flush();
+      expect(calls).toHaveLength(2);
+      return ws2;
+    }
+
+    it("request.cancel of socket 2 cancels the call of socket 2, not the old call", async () => {
+      const ws2 = await sameIdOnTwoSockets();
+      const [old, current] = calls as [(typeof calls)[0], (typeof calls)[0]];
+      ws2.receive({ jsonrpc: "2.0", method: "request.cancel", params: { requestId: 2 } });
+      expect(cancelled).toEqual([current.id]);
+      expect(cancelled).not.toContain(old.id);
+      // The old call ends first. The cancelled call of socket 2 still gets no response.
+      old.finish("old result");
+      await flush();
+      current.finish("new result");
+      await flush();
+      expect(ws2.sent.filter((m) => m.id === 2)).toEqual([]);
+    });
+
+    it("request.cancel of socket 2 works after the old call with the same id ended", async () => {
+      const ws2 = await sameIdOnTwoSockets();
+      const [old, current] = calls as [(typeof calls)[0], (typeof calls)[0]];
+      old.finish("old result");
+      await flush();
+      ws2.receive({ jsonrpc: "2.0", method: "request.cancel", params: { requestId: 2 } });
+      expect(cancelled).toEqual([current.id]);
+      current.finish("new result");
+      await flush();
+      expect(ws2.sent.filter((m) => m.id === 2)).toEqual([]);
+    });
+
+    it("sends the approval wait notifications of a call only on the socket of that call", async () => {
+      const ws2 = await sameIdOnTwoSockets();
+      const [old, current] = calls as [(typeof calls)[0], (typeof calls)[0]];
+      const before = ws2.sent.length;
+      sendNotification("approval.waitStarted", { requestId: old.id, tabId: 7, host: "a.test" });
+      expect(ws2.sent.slice(before)).toEqual([]);
+      sendNotification("approval.waitStarted", { requestId: current.id, tabId: 8, host: "b.test" });
+      expect(ws2.sent.slice(before)).toEqual([
+        {
+          jsonrpc: "2.0",
+          method: "approval.waitStarted",
+          params: { requestId: 2, tabId: 8, host: "b.test" },
+        },
+      ]);
     });
   });
 

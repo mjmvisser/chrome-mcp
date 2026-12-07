@@ -147,9 +147,12 @@ function budgetOf(method: string, params: unknown): number | undefined {
   return methodTimeoutMs(method, params as { timeoutMs?: number });
 }
 
-/** The calls that have not ended, by request id, for `request.cancel` (TSD-01 section 9.2). */
+/**
+ * The calls that have not ended, by call id (`GateCall.requestId`), for `request.cancel` (TSD-01
+ * section 9.2).
+ */
 const calls = new Map<number, { cancelled: boolean }>();
-/** Request ids for calls without one (tests). They are negative, so they never match a server id. */
+/** Call ids for calls without one (tests). They are negative, so they never match a call id. */
 let nextLocalId = -1;
 
 /**

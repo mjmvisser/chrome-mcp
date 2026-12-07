@@ -220,7 +220,9 @@ Approval state (`approvals.ts`):
 - `chrome.storage.session` key `approvals: { sessionId, allowOnce: string[], denied: string[] }`. The lists hold hosts, lowercased and after IDNA conversion (section 6.2).
 - On each verified `hello` result, the extension compares `sessionId` (TSD-01 section 2.3). If the value is different, it stores the new value with two empty lists (D-149).
 - A reconnect of the same server process thus keeps the lists. A server restart or a takeover clears them.
-- The approval waits are in memory: request id, tab id, and host.
+- The approval waits are in memory: call id, tab id, and host.
+- `connection.ts` gives each server request a call id. The call id is unique in the service worker, also across sockets. The server starts its request ids at 1 on each socket (TSD-01 section 3).
+- `connection.ts` keeps the socket and the request id of each call. It sends `approval.waitStarted` and `approval.waitStopped` with the request id, and only on the socket of the call.
 
 Approval wait:
 

@@ -55,7 +55,12 @@ export interface ConnectionState {
   newOwner: string | undefined;
 }
 
-export type RequestHandler = (method: string, params: unknown, id: number) => Promise<unknown>;
+/**
+ * `callId` is the id of the call in the extension. It is unique in the service worker, also across
+ * sockets. The request ids of the server start at 1 on each socket (TSD-01 section 3), so a call of
+ * an old socket can have the same request id as a call of the current socket.
+ */
+export type RequestHandler = (method: string, params: unknown, callId: number) => Promise<unknown>;
 
 const HELLO_ID = 1;
 /** Session storage key that only `onHello` writes: the session label of the last accepted hello. */
@@ -85,11 +90,13 @@ let pongTimer: ReturnType<typeof setTimeout> | undefined;
 /** The D-107 deadline of the current socket. Runs from `new WebSocket` to the verified hello. */
 let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 let handler: RequestHandler | null = null;
-let cancelHandler: ((id: number) => void) | null = null;
-/** Ids of the server requests that have no response yet. */
-const activeIds = new Set<number>();
-/** Ids of active requests that `request.cancel` named. They get no response (TSD-01 section 9.2). */
-const cancelledIds = new Set<number>();
+let cancelHandler: ((callId: number) => void) | null = null;
+/**
+ * The server requests that have no response yet, by call id. `cancelled` is set when
+ * `request.cancel` named the request. It then gets no response (TSD-01 section 9.2).
+ */
+const activeCalls = new Map<number, { socketId: number; requestId: number; cancelled: boolean }>();
+let nextCallId = 1;
 let stateListener: ((state: ConnectionStateName) => void) | null = null;
 let lastSettings: Pick<Settings, "port" | "token"> = { port: 0, token: "" };
 
@@ -111,26 +118,40 @@ export function setRequestHandler(fn: RequestHandler | null): void {
   handler = fn;
 }
 
-/** Register the handler for `request.cancel` (TSD-01 section 9.2). Pass null to remove it. */
-export function setCancelHandler(fn: ((id: number) => void) | null): void {
+/**
+ * Register the handler for `request.cancel` (TSD-01 section 9.2). It gets the call id. Pass null
+ * to remove it.
+ */
+export function setCancelHandler(fn: ((callId: number) => void) | null): void {
   cancelHandler = fn;
 }
 
 /**
- * Send a notification to the server, if the socket completed a verified hello and is open
- * (`approval.waitStarted` and `approval.waitStopped`, TSD-01 section 9.1).
+ * Send a notification about a call to the server (`approval.waitStarted` and
+ * `approval.waitStopped`, TSD-01 section 9.1). `params.requestId` is the call id. The message
+ * contains the request id of the call instead. The message goes only to the socket of the call,
+ * if that socket completed a verified hello and is open.
  */
 export function sendNotification(method: string, params: Record<string, unknown>): void {
   if (!current || current.id !== helloSocketId || current.ws.readyState !== WebSocket.OPEN) return;
-  send(current.ws, { jsonrpc: "2.0", method, params });
+  const call = activeCalls.get(params["requestId"] as number);
+  if (call?.socketId !== current.id) return;
+  send(current.ws, { jsonrpc: "2.0", method, params: { ...params, requestId: call.requestId } });
 }
 
-/** `request.cancel`: an unknown or answered request id does nothing. */
-function onCancel(params: unknown): void {
+/**
+ * `request.cancel` on the socket `socketId`. It names a request of that socket. An unknown or
+ * answered request id does nothing.
+ */
+function onCancel(socketId: number, params: unknown): void {
   const parsed = RequestCancelParamsSchema.safeParse(params);
-  if (!parsed.success || !activeIds.has(parsed.data.requestId)) return;
-  cancelledIds.add(parsed.data.requestId);
-  cancelHandler?.(parsed.data.requestId);
+  if (!parsed.success) return;
+  for (const [callId, call] of activeCalls) {
+    if (call.socketId !== socketId || call.requestId !== parsed.data.requestId) continue;
+    call.cancelled = true;
+    cancelHandler?.(callId);
+    return;
+  }
 }
 
 /** Register a listener for state changes. `background.ts` calls this. Pass null to remove it. */
@@ -474,7 +495,7 @@ async function onMessage(ws: WebSocket, id: number, data: unknown): Promise<void
   if (!note.success || current?.id !== id) return;
   if (note.data.method === "pong") armPongTimer();
   else if (note.data.method === "request.cancel" && helloSocketId === id)
-    onCancel(note.data.params);
+    onCancel(id, note.data.params);
 }
 
 function failure(
@@ -496,12 +517,14 @@ async function onRequest(
   params: unknown,
 ): Promise<void> {
   let reply: unknown;
-  activeIds.add(id);
+  const callId = nextCallId++;
+  const call = { socketId, requestId: id, cancelled: false };
+  activeCalls.set(callId, call);
   if (!handler) {
     reply = failure(id, JSONRPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`);
   } else {
     try {
-      reply = { jsonrpc: "2.0", id, result: (await handler(method, params, id)) ?? null };
+      reply = { jsonrpc: "2.0", id, result: (await handler(method, params, callId)) ?? null };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const e = err as {
@@ -525,9 +548,8 @@ async function onRequest(
       }
     }
   }
-  activeIds.delete(id);
-  const cancelled = cancelledIds.delete(id);
-  if (current?.id === socketId && !cancelled) send(ws, reply);
+  activeCalls.delete(callId);
+  if (current?.id === socketId && !call.cancelled) send(ws, reply);
 }
 
 function onClose(code: number, reason: string | undefined, verified: boolean): void {
@@ -635,8 +657,8 @@ export function resetConnectionForTests(): void {
   attempt = 0;
   handler = null;
   cancelHandler = null;
-  activeIds.clear();
-  cancelledIds.clear();
+  activeCalls.clear();
+  nextCallId = 1;
   stateListener = null;
   lastSettings = { port: 0, token: "" };
   Object.assign(status, {

@@ -167,7 +167,10 @@ export async function checkUrl(url: string): Promise<UrlCheck> {
 
 /** What the gate needs to know about a call (TSD-04 section 6). */
 export interface GateCall {
-  /** The id of the server request. Approval waits and `request.cancel` use it. */
+  /**
+   * The call id from `connection.ts`, not the request id of the server. It is unique also across
+   * sockets. Approval waits and `request.cancel` use it.
+   */
   requestId: number;
   /** The time in ms that is left until the deadline of the call (D-051), or undefined. */
   remainingMs(): number | undefined;

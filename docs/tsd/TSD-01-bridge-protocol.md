@@ -264,7 +264,7 @@ Progress messages (D-152):
 - A request that waits in the tab queue (D-034) leaves the queue and does not run (D-155).
 - A request that waits for an approval stops the wait (TSD-04 section 6.4).
 - A request that runs continues to its end. The extension sends no response for it (D-155).
-- The extension ignores `request.cancel` for an unknown request id.
+- The extension ignores `request.cancel` for an unknown request id. It looks for the id only in the requests of the socket that sent the cancel. A request of an earlier socket can have the same id.
 - A response that arrives after the cancel is dropped and logged at debug level, as for a timeout (BP-5).
 - Claude Code sends `notifications/cancelled` at its total time limit for a tool call (D-146). The same rules then apply.
 
