@@ -254,6 +254,8 @@ Answers:
 - Allow Always adds the host to the allowlist as a pattern, with the validation of section 6.2 (D-150). If the validation rejects the host, the page shows the reason, and the page has no Allow Always button.
 - Deny adds the host to `denied`.
 - After Allow Once or Allow Always, each MCP tab with the approval prompt for that host loads its blocked URL. This also occurs when no call waits. The answer then applies to the next call.
+- A tab loads the blocked URL one time. While the gate, `tabs.navigate`, or `tabs.create` runs on a tab, only that call loads the tab. If the tab still shows the approval prompt when the last call ends, the answer loads the tab then.
+- Before a call loads a blocked URL whose host passes, the extension updates the network rules (section 6.3).
 - After Deny, the tab stays on `blocked.html`. The page shows the text "Denied" and no buttons (D-153). `navigate` can go to a different page (D-050).
 - An allowlist match comes before the denied hosts. If the user adds the host in the popup, the Deny has no effect.
 - A host that the user approves from `update_plan` (D-127) matches the allowlist, so it causes no approval prompt.

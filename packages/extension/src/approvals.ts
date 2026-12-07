@@ -60,6 +60,10 @@ const waits = new Map<number, Wait>();
  * The call deadlines subtract this time (TSD-04 section 2).
  */
 const stopped = new Map<number, { totalMs: number; since: number | undefined }>();
+/** The tabs with a running call that loads the blocked URL itself, with the number of such calls. */
+const callTabs = new Map<number, number>();
+/** The blocked URL of each tab that an answer did not load because a call ran on the tab. */
+const deferred = new Map<number, string>();
 let notifier: WaitNotifier | null = null;
 /** Writes of the approval state run one after another, so no write loses a host. */
 let chain: Promise<unknown> = Promise.resolve();
@@ -238,36 +242,65 @@ export function endWait(requestId: number, end: WaitEnd): void {
   wait.resolve(end);
 }
 
-/** Stop the matching waits. Returns the tabs of the stopped waits. */
-function stopWaits(match: (wait: Wait) => boolean, end: WaitEnd): Set<number> {
-  const tabs = new Set<number>();
-  for (const [requestId, wait] of [...waits]) {
-    if (!match(wait)) continue;
-    tabs.add(wait.tabId);
-    endWait(requestId, end);
-  }
-  return tabs;
+/** Stop the matching waits. */
+function stopWaits(match: (wait: Wait) => boolean, end: WaitEnd): void {
+  for (const [requestId, wait] of [...waits]) if (match(wait)) endWait(requestId, end);
 }
 
 /**
- * Each MCP tab with the approval prompt for an approved host loads its blocked URL (D-156). The
- * tabs in `skip` belong to calls that load the URL themselves.
+ * Mark the tab `tabId` while a call runs that loads the blocked URL of the tab itself: the gate,
+ * `tabs.navigate`, or `tabs.create`. An answer then does not load the tab (TSD-04 section 6.4).
+ * Set the mark before the call reads the tab. Returns the function that removes the mark.
+ * When the last call on the tab ends, the tab loads the blocked URL of a skipped answer, if it
+ * still shows that prompt (D-156).
+ */
+export function holdTab(tabId: number): () => void {
+  callTabs.set(tabId, (callTabs.get(tabId) ?? 0) + 1);
+  return () => {
+    const count = (callTabs.get(tabId) ?? 1) - 1;
+    if (count > 0) {
+      callTabs.set(tabId, count);
+      return;
+    }
+    callTabs.delete(tabId);
+    const url = deferred.get(tabId);
+    deferred.delete(tabId);
+    if (url !== undefined) void loadPrompt(tabId, url);
+  };
+}
+
+/**
+ * Load the blocked URL `url` in the tab `tabId` if the tab still shows its prompt. The network
+ * rules must allow the host already. A tab with a call loads when the last call ends.
+ */
+async function loadPrompt(tabId: number, url: string): Promise<void> {
+  try {
+    // A call can start or load the tab during an await. Read the tab again, and do the checks
+    // and the update with no await between them.
+    const tab = await chrome.tabs.get(tabId);
+    if (blockedTarget(tab.pendingUrl || tab.url || "") !== url) return;
+    if (callTabs.has(tabId)) {
+      deferred.set(tabId, url);
+      return;
+    }
+    await chrome.tabs.update(tabId, { url });
+  } catch (err) {
+    console.error("approvals: cannot load the blocked URL", err);
+  }
+}
+
+/**
+ * Each MCP tab with the approval prompt for an approved host loads its blocked URL (D-156). A
+ * tab with a call loads when the call ends, if the call does not load it.
  */
 async function loadPrompts(
   approved: (prompt: { host: string; url: string }) => boolean,
-  skip: Set<number>,
 ): Promise<void> {
-  const prompts = (await promptTabs()).filter(
-    (prompt) => prompt.url !== "" && approved(prompt) && !skip.has(prompt.tabId),
-  );
+  const prompts = (await promptTabs()).filter((prompt) => prompt.url !== "" && approved(prompt));
   if (prompts.length === 0) return;
   // The network rules must allow the host before the load (TSD-04 section 6.3).
   await updateNetRules();
-  for (const prompt of prompts) {
-    await chrome.tabs.update(prompt.tabId, { url: prompt.url }).catch((err: unknown) => {
-      console.error("approvals: cannot load the blocked URL", err);
-    });
-  }
+  for (const prompt of prompts) await loadPrompt(prompt.tabId, prompt.url);
 }
 
 /** `request.cancel` (TSD-01 section 9.2). An unknown request id does nothing. */
@@ -317,8 +350,8 @@ export async function handleApprovalSettingsChange(settings: {
     return;
   }
   const matches = (url: string): boolean => matchesAllowlist(settings.allowlist, url);
-  const loading = stopWaits((wait) => matches(wait.url), "allowlist");
-  await loadPrompts((prompt) => matches(prompt.url), loading);
+  stopWaits((wait) => matches(wait.url), "allowlist");
+  await loadPrompts((prompt) => matches(prompt.url));
 }
 
 /**
@@ -370,14 +403,16 @@ export async function handleApprovalMessage(
       state[list].includes(host) ? null : { ...state, [list]: [...state[list], host] },
     );
   }
-  const loading = stopWaits((wait) => wait.host === host, answer);
-  if (answer !== "deny") await loadPrompts((prompt) => prompt.host === host, loading);
+  stopWaits((wait) => wait.host === host, answer);
+  if (answer !== "deny") await loadPrompts((prompt) => prompt.host === host);
 }
 
 /** Forget the waits and the write chain. Tests call it between cases. */
 export function resetApprovalsForTests(): void {
   waits.clear();
   stopped.clear();
+  callTabs.clear();
+  deferred.clear();
   notifier = null;
   chain = Promise.resolve();
   badgeRun = 0;

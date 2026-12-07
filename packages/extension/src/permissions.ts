@@ -5,6 +5,7 @@ import {
   deniedMessage,
   endWait,
   focusPrompt,
+  holdTab,
   isAllowEnd,
   startWait,
 } from "./approvals.js";
@@ -297,7 +298,8 @@ async function getTab(tabId: number): Promise<chrome.tabs.Tab> {
  * `skipUrlChecks` skips steps 3 and 4 on the current URL. `tabs.navigate` sets it, so the
  * agent can leave a blocked or restricted page (D-047). It checks the target URL instead.
  * After an approval, or on a prompt whose host passes, the tab loads the blocked URL, and the
- * gate starts again at step 1 (TSD-04 section 6.4).
+ * gate starts again at step 1 (TSD-04 section 6.4). An answer does not load the tab during the
+ * gate, so the tab loads one time.
  * Returns the tab, so the router can see a discarded tab (D-091).
  */
 export async function gateTab(
@@ -305,16 +307,24 @@ export async function gateTab(
   options: { skipUrlChecks?: boolean },
   call: GateCall,
 ): Promise<chrome.tabs.Tab> {
-  for (;;) {
-    const tab = await getTab(tabId);
-    if (!(await isMcpTab(tabId))) {
-      throw new GateError("TAB_NOT_IN_GROUP", `Tab ${tabId} is not in the MCP group.`);
+  const release = holdTab(tabId);
+  try {
+    for (;;) {
+      const tab = await getTab(tabId);
+      if (!(await isMcpTab(tabId))) {
+        throw new GateError("TAB_NOT_IN_GROUP", `Tab ${tabId} is not in the MCP group.`);
+      }
+      if (options.skipUrlChecks) return tab;
+      const check = await checkUrl(tab.url || tab.pendingUrl || "");
+      if (check.kind === "pass") return tab;
+      // The network rules must allow the host before the load (TSD-04 section 6.3).
+      // `awaitApproval` updates them after the wait.
+      if (check.kind === "wait") await awaitApproval(tabId, check.url, call);
+      else await updateNetRules();
+      await loadBlockedUrl(tabId, check.url, call);
     }
-    if (options.skipUrlChecks) return tab;
-    const check = await checkUrl(tab.url || tab.pendingUrl || "");
-    if (check.kind === "pass") return tab;
-    if (check.kind === "wait") await awaitApproval(tabId, check.url, call);
-    await loadBlockedUrl(tabId, check.url, call);
+  } finally {
+    release();
   }
 }
 
@@ -341,13 +351,20 @@ export async function tabsCreateChecked(
   const target = await checkTargetUrl(params.url ?? "about:blank");
   if (!target.wait) return tabsCreate({ ...params, url: target.url });
   const host = new URL(target.url).hostname;
-  const created = await tabsCreate({ ...params, url: blockedPageUrl(host, target.url) });
+  const created = await tabsCreate({ ...params, url: "about:blank" });
   const tabId = created.tab.tabId;
-  await focusPrompt(tabId);
-  // The deadline of the call stops while its new tab has an approval wait (D-152).
-  call.useTab(tabId);
-  await awaitApproval(tabId, target.url, call);
-  await loadBlockedUrl(tabId, target.url, call);
-  const tab = await gateTab(tabId, {}, call);
-  return { ...created, tab: { ...created.tab, url: tab.url || tab.pendingUrl || target.url } };
+  // Mark the tab before it shows the prompt, so an answer does not load it (TSD-04 section 6.4).
+  const release = holdTab(tabId);
+  try {
+    await chrome.tabs.update(tabId, { url: blockedPageUrl(host, target.url) });
+    await focusPrompt(tabId);
+    // The deadline of the call stops while its new tab has an approval wait (D-152).
+    call.useTab(tabId);
+    await awaitApproval(tabId, target.url, call);
+    await loadBlockedUrl(tabId, target.url, call);
+    const tab = await gateTab(tabId, {}, call);
+    return { ...created, tab: { ...created.tab, url: tab.url || tab.pendingUrl || target.url } };
+  } finally {
+    release();
+  }
 }

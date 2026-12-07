@@ -10,6 +10,7 @@ import {
   handleSocketClosed,
   handleTabClosed,
   focusPrompt,
+  holdTab,
   readApprovals,
   refreshPromptBadge,
   resetApprovalsForTests,
@@ -69,6 +70,7 @@ beforeEach(() => {
           id: tabId,
           windowId: WINDOW_ID,
           groupId: tabId === OUTSIDE_TAB ? -1 : GROUP_ID,
+          ...openTabs.find((tab) => tab.id === tabId),
         }),
       ),
       query: vi.fn(() => Promise.resolve(openTabs)),
@@ -357,13 +359,42 @@ describe("approval prompt tabs (TSD-04 section 6.4, D-156)", () => {
       { id: 13, url: promptUrl("other.test", "https://other.test/") },
       { id: OUTSIDE_TAB, url: promptUrl("blocked.test", "https://blocked.test/c") },
     ];
+    // The call of the wait marks its tab, and loads the URL itself.
+    const release = holdTab(MCP_TAB);
     const wait = startWait(1, MCP_TAB, "https://blocked.test/a");
     await flush();
     await answer("allowOnce");
     expect(await wait).toBe("allowOnce");
-    // The tab of the wait loads the URL itself. The rules allow the host before the load.
+    release();
+    // The rules allow the host before the load.
     expect(tabUpdate.mock.calls).toEqual([[OTHER_TAB, { url: "https://blocked.test/b" }]]);
     expect(updateNetRules).toHaveBeenCalled();
+  });
+
+  it("an answer during a call on the tab loads the prompt one time after the call, if the call does not", async () => {
+    openTabs = [{ id: MCP_TAB, url: promptUrl("blocked.test", "https://blocked.test/a") }];
+    const release = holdTab(MCP_TAB);
+    const second = holdTab(MCP_TAB);
+    await answer("allowOnce");
+    expect(tabUpdate).not.toHaveBeenCalled();
+    // The calls end with no load, for example after a cancel.
+    second();
+    await flush();
+    expect(tabUpdate).not.toHaveBeenCalled();
+    release();
+    await flush();
+    expect(tabUpdate.mock.calls).toEqual([[MCP_TAB, { url: "https://blocked.test/a" }]]);
+  });
+
+  it("an answer during a call that loads the tab causes no second load after the call", async () => {
+    openTabs = [{ id: MCP_TAB, url: promptUrl("blocked.test", "https://blocked.test/a") }];
+    const release = holdTab(MCP_TAB);
+    await answer("allowOnce");
+    // The call loads the blocked URL.
+    openTabs = [{ id: MCP_TAB, url: "https://blocked.test/a" }];
+    release();
+    await flush();
+    expect(tabUpdate).not.toHaveBeenCalled();
   });
 
   it("after Deny, no prompt tab loads", async () => {

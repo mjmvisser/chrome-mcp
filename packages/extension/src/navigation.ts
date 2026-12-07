@@ -1,5 +1,6 @@
 import type { TabsNavigateParams, TabsNavigateResult } from "@local-chrome-mcp/shared";
 import { addMcpTab, isMcpTab } from "./agentWindow.js";
+import { holdTab } from "./approvals.js";
 import { isAttached, onDetached } from "./debugger.js";
 import { crashIfStuck } from "./js.js";
 import { whenNetworkIdle } from "./observe.js";
@@ -140,6 +141,7 @@ async function checkBlockedLoad(url: string, error: string): Promise<Outcome> {
  * needs an approval waits for it, and then the tab loads that URL with the wait condition of the
  * call. The wait for the page gets only the rest of `timeoutMs`: the time since the call arrived
  * counts, except the time of the approval waits on the tab (D-051, D-152).
+ * An answer does not load the tab during the call: the navigation of the call loads it.
  */
 export async function tabsNavigate(
   params: TabsNavigateParams,
@@ -148,26 +150,33 @@ export async function tabsNavigate(
   // Keywords ignore case and surrounding spaces, so `Back` is not read as the host `back`.
   const keyword = params.url.trim().toLowerCase();
   let tabId = params.tabId;
-  let target: string;
-  if (!KEYWORDS.has(keyword)) {
-    const checked = await checkTargetUrl(params.url);
-    if (checked.wait) await awaitApproval(tabId, checked.url, context);
-    target = checked.url;
-  } else if (keyword === "reload") {
-    const tab = await currentTab(tabId);
-    const check = await checkUrl(tab.url || tab.pendingUrl || "");
-    if (check.kind === "wait") await awaitApproval(tabId, check.url, context);
-    // After an approval, or on a prompt whose host passes, the tab loads the blocked URL.
-    target = check.kind === "pass" ? keyword : check.url;
-  } else {
-    target = keyword;
-  }
-  for (;;) {
-    const result = await navigateOnce(params, tabId, target, context);
-    if (!("approve" in result)) return result;
-    tabId = result.tabId;
-    await awaitApproval(tabId, result.approve, context);
-    target = result.approve;
+  const releases = [holdTab(tabId)];
+  try {
+    let target: string;
+    if (!KEYWORDS.has(keyword)) {
+      const checked = await checkTargetUrl(params.url);
+      if (checked.wait) await awaitApproval(tabId, checked.url, context);
+      target = checked.url;
+    } else if (keyword === "reload") {
+      const tab = await currentTab(tabId);
+      const check = await checkUrl(tab.url || tab.pendingUrl || "");
+      if (check.kind === "wait") await awaitApproval(tabId, check.url, context);
+      // After an approval, or on a prompt whose host passes, the tab loads the blocked URL.
+      target = check.kind === "pass" ? keyword : check.url;
+    } else {
+      target = keyword;
+    }
+    for (;;) {
+      const result = await navigateOnce(params, tabId, target, context);
+      if (!("approve" in result)) return result;
+      // A replaced tab has a new id: mark it too.
+      if (result.tabId !== tabId) releases.push(holdTab(result.tabId));
+      tabId = result.tabId;
+      await awaitApproval(tabId, result.approve, context);
+      target = result.approve;
+    }
+  } finally {
+    for (const release of releases) release();
   }
 }
 

@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { endWait, resetApprovalsForTests } from "../src/approvals.js";
+import {
+  endWait,
+  handleApprovalMessage,
+  handleApprovalSettingsChange,
+  resetApprovalsForTests,
+} from "../src/approvals.js";
 import { isAttached } from "../src/debugger.js";
 import { crashIfStuck } from "../src/js.js";
 import { NETWORK_IDLE_MS, tabsNavigate } from "../src/navigation.js";
+import { updateNetRules } from "../src/netRules.js";
 import {
   handleFrameNavigated,
   handleLoadingFinished,
@@ -100,7 +106,7 @@ function makeChrome() {
         }),
       },
     },
-    runtime: { getURL: vi.fn((path: string) => `${EXT}${path}`) },
+    runtime: { id: "abcdef", getURL: vi.fn((path: string) => `${EXT}${path}`) },
     extension: { isAllowedFileSchemeAccess: vi.fn(() => Promise.resolve(false)) },
     windows: { get: vi.fn(() => Promise.resolve({ id: 9, type: "normal" })) },
     tabs: {
@@ -951,5 +957,45 @@ describe("tabs.navigate networkidle (TSD-04 section 10, TSD-07 section 3.4)", ()
     };
     const result = await tabsNavigate(params({ waitUntil: "networkidle" }));
     expect(result.waited).toBe("load");
+  });
+});
+
+describe("B-144: an answer does not load the tab of a waiting navigate (TSD-04 section 6.4)", () => {
+  afterEach(() => {
+    vi.mocked(updateNetRules).mockImplementation(() => Promise.resolve());
+  });
+
+  it("Allow Always: the allowlist change and the answer leave the load to the navigation of the call", async () => {
+    const target = "https://example.com/x";
+    const prompt = `${EXT}blocked.html?host=example.com&url=${encodeURIComponent(target)}`;
+    onNavigate = (kind) => {
+      const url = lastUpdateUrl();
+      if (kind !== "update" || !url) return;
+      tabs[0]!.url = url;
+      if (url === target) load(1, target);
+    };
+    const pending = tabsNavigate(params({ url: target }));
+    await vi.waitFor(() => expect(tabs[0]?.url).toBe(prompt));
+    // Hold every `updateNetRules` call, so the call and the answers continue together.
+    let openRules!: () => void;
+    const opened = new Promise<void>((resolve) => (openRules = resolve));
+    vi.mocked(updateNetRules).mockImplementation(() => opened);
+    // Allow Always changes the allowlist. The change and the answer each stop the matching waits
+    // and load the prompt tabs.
+    local.settings = { allowlist: ["example.com"] };
+    const changed = handleApprovalSettingsChange({
+      allowlistMode: "allowlist",
+      allowlist: ["example.com"],
+    });
+    const answered = handleApprovalMessage(
+      { type: "approval.answer", answer: "allowAlways" },
+      { id: "abcdef", url: prompt, tab: { id: 1 } as chrome.tabs.Tab },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    openRules();
+    expect(await pending).toMatchObject({ url: target, waited: "load" });
+    await Promise.all([changed, answered]);
+    const calls = chromeMock.tabs.update.mock.calls as unknown as [number, { url?: string }][];
+    expect(calls.filter(([id, props]) => id === 1 && props.url === target)).toHaveLength(1);
   });
 });

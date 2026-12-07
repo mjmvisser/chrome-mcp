@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelWait,
   endWait,
+  handleApprovalMessage,
+  handleApprovalSettingsChange,
   handleTabClosed,
   resetApprovalsForTests,
   setWaitNotifier,
 } from "../src/approvals.js";
+import { updateNetRules } from "../src/netRules.js";
 import {
   CancelledError,
   checkTargetUrl,
@@ -80,7 +83,7 @@ function makeChrome() {
         }),
       },
     },
-    runtime: { getURL: vi.fn((path: string) => `${EXT}${path}`) },
+    runtime: { id: "abcdef", getURL: vi.fn((path: string) => `${EXT}${path}`) },
     extension: { isAllowedFileSchemeAccess: vi.fn(() => Promise.resolve(fileAccess)) },
     windows: {
       create: vi.fn(() => {
@@ -525,5 +528,105 @@ describe("gate step 4: approval wait (TSD-04 section 6.4)", () => {
     remaining = 0;
     chromeMock.tabs.update.mockImplementation(() => Promise.resolve());
     expect((await codeOf(gate(1))).code).toBe("TIMEOUT");
+  });
+});
+
+describe("B-144: an answer and a call load the blocked URL one time (TSD-04 section 6.4)", () => {
+  const URL_A = "https://example.com/";
+
+  afterEach(() => {
+    vi.mocked(updateNetRules).mockImplementation(() => Promise.resolve());
+  });
+
+  /** Hold every `updateNetRules` call. Returns the function that lets them continue. */
+  function holdRules(): () => void {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    vi.mocked(updateNetRules).mockImplementation(() => opened);
+    return open;
+  }
+
+  /** The answer of the user in the approval prompt of the tab `tabId`. */
+  function answer(value: string, tabId: number): Promise<void> {
+    return handleApprovalMessage(
+      { type: "approval.answer", answer: value },
+      { id: "abcdef", url: PROMPT, tab: { id: tabId } as chrome.tabs.Tab },
+    );
+  }
+
+  /** The number of `chrome.tabs.update` calls that load `url` in the tab `tabId`. */
+  function loads(tabId: number, url: string): number {
+    return chromeMock.tabs.update.mock.calls.filter(
+      ([id, props]) => id === tabId && props.url === url,
+    ).length;
+  }
+
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("Allow Always: the allowlist change and the answer do not both load the tab of a waiting call", async () => {
+    addTab(1, URL_A);
+    const gated = gate(1);
+    await vi.waitFor(() => expect(tabs[0]?.url).toBe(PROMPT));
+    const openRules = holdRules();
+    // Allow Always changes the allowlist. The change and the answer each stop the matching waits
+    // and load the prompt tabs.
+    settings({ allowlist: ["example.com"] });
+    const changed = handleApprovalSettingsChange({
+      allowlistMode: "allowlist",
+      allowlist: ["example.com"],
+    });
+    const answered = answer("allowAlways", 1);
+    await flush();
+    openRules();
+    await Promise.all([gated, changed, answered]);
+    expect(tabs[0]?.url).toBe(URL_A);
+    expect(loads(1, URL_A)).toBe(1);
+  });
+
+  it("a call on an idle prompt tab during an answer does not load the tab a second time", async () => {
+    addTab(1, PROMPT);
+    let openRules!: () => void;
+    // Hold only the first `updateNetRules` call: the answer reads the prompt tabs, then waits
+    // for the network rules. The rules update of the call does not wait.
+    vi.mocked(updateNetRules).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (openRules = resolve)),
+    );
+    const answered = answer("allowOnce", 1);
+    await flush();
+    await expect(gate(1)).resolves.toMatchObject({ url: URL_A });
+    openRules();
+    await answered;
+    expect(tabs[0]?.url).toBe(URL_A);
+    expect(loads(1, URL_A)).toBe(1);
+  });
+
+  it("a call on an idle prompt tab after Allow Once loads the blocked URL after the rules update", async () => {
+    addTab(1, PROMPT);
+    session.approvals = { sessionId: "S", allowOnce: ["example.com"], denied: [] };
+    const openRules = holdRules();
+    const gated = gate(1);
+    await flush();
+    // The network rules must allow the host before the load (TSD-04 section 6.3).
+    expect(loads(1, URL_A)).toBe(0);
+    openRules();
+    await expect(gated).resolves.toMatchObject({ url: URL_A });
+    expect(loads(1, URL_A)).toBe(1);
+  });
+
+  it("tabs.create: an answer while the new tab opens the prompt does not load the tab a second time", async () => {
+    const update = chromeMock.tabs.update.getMockImplementation();
+    let resume: (() => void) | undefined;
+    // Hold the first update: the new tab goes to the prompt there.
+    chromeMock.tabs.update.mockImplementationOnce((id, props) => {
+      const done = update?.(id, props);
+      return new Promise<void>((resolve) => (resume = () => resolve(done)));
+    });
+    const created = tabsCreateChecked({ url: "example.com" }, CALL);
+    await vi.waitFor(() => expect(resume).toBeDefined());
+    expect(tabs.find((t) => t.id === 901)?.url).toBe(PROMPT);
+    await answer("allowOnce", 901);
+    resume?.();
+    await expect(created).resolves.toMatchObject({ tab: { tabId: 901, url: URL_A } });
+    expect(loads(901, URL_A)).toBe(1);
   });
 });
