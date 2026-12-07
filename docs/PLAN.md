@@ -28,6 +28,7 @@ Sizes are **estimates** in focused working days, summed from the task sizes in B
 | M8 Shortcuts and plan | `shortcuts_list`, `shortcuts_save`, `shortcuts_execute`, `update_plan`, options page | M5 | 3.75 |
 | M9 Release readiness | README, soak test, privacy check, manual checklist, decision review | all | 3 |
 | **v1.0** | All P0 and P1 requirements | M0-M9 | 56.25 |
+| M10 Approval prompt | A call to a host that the allowlist does not match waits for Allow Once, Allow Always, or Deny in Chrome (D-148) | v1.0 | 5.25 |
 
 M2 and M3 both depend only on M1, so they can run in parallel. The critical path is M0, M1, M3, M4, M5, M6. M5 depends on M4 because clicks by ref, `scroll_to`, and hit tests use the content script and ref registry from M4.
 
@@ -220,6 +221,18 @@ Privacy result (B-094, same setup): `npm run privacy:netlog` on the net-log of t
 Soak prompt recheck (2026-11-28, same setup): the line reader of D-141 (one reader for the soak, a line counts only while a prompt waits) ran in a real 3-minute soak with a stop at 1 min. An Enter pressed before the prompt did not count, the prompt waited 10.9 s, and the 2 `NOT_CONNECTED` failures after the stop recovered: `RESULT: PASS`. After the cleanup change, a 1-minute real soak under a pseudo-terminal gave `RESULT: PASS` and exited after the summary while stdin was still open. Without a terminal on stdin, the real soak stops with exit code 1 before it writes a log file.
 
 Fresh-clone result (2026-11-28, same setup): a clone of `m9-release` at commit 820e04c in a new folder, with a new Dev Container and new Docker volumes, reached `ON` in less than 10 min. The user followed README.md only, after removing the old extension. Finding: the user ran `/login` in step 1, so Claude Code started before the build, and the server did not start. `/mcp` Reconnect started it, and the badge showed `ON` at once. README step 6 now names this case and the `/mcp` Reconnect step.
+
+### M10: Approval prompt
+
+Plan: `plans/approval-prompt.md`. Decisions: D-146 to D-154.
+
+Tasks: B-135 to B-143.
+
+Checks:
+
+- [ ] The E2E tests of `plans/approval-prompt.md` section 5 pass.
+- [ ] Manual check (B-143) on real Chrome on macOS with Claude Code in VS Code: each answer gives the result of D-148, D-153, and D-149, and Chrome comes to the front (D-154).
+- [ ] An approval wait of more than 30 minutes gives the result of the answer. The Claude Code idle limit does not stop it (D-152).
 
 ## 4. Risks to the plan
 

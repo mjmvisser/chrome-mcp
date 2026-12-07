@@ -2,7 +2,7 @@
 
 Inputs: [PRD](../docs/PRD.md) section 6.3, [TSD-01](../docs/tsd/TSD-01-bridge-protocol.md), [TSD-04](../docs/tsd/TSD-04-extension-runtime.md) sections 5 and 6, [DECISIONS](../docs/DECISIONS.md).
 
-This plan is a proposal. It adds no backlog entries and no decision entries. Step 3 adds them after the product owner approves the plan.
+Decisions: D-146 to D-154. Milestone: M10 in `docs/PLAN.md`. Tasks: B-135 to B-143.
 
 ## 1. Goal
 
@@ -51,7 +51,7 @@ Only these events stop a wait without an answer:
 | The user closes the tab. | The call fails with `TAB_NOT_FOUND`. |
 | The user cancels the tool call in the Claude session. | The server tells the extension, and the wait stops. The approval prompt stays open. |
 | The session stops or a takeover occurs. | The call fails with the bridge error for that event. The approval prompt stays open. |
-| Claude Code stops the tool call at its own time limit. | The same as a cancel. Step 1 finds this limit. |
+| Claude Code stops the tool call at its total time limit of about 28 hours (D-146). | The same as a cancel. |
 
 Other rules:
 
@@ -63,10 +63,10 @@ Other rules:
 
 ### 3.3 Notice to the user
 
-- When an approval prompt opens, the extension sends a message to the server. The server then sends an MCP progress message on the tool call that waits. Step 1 finds if Claude Code shows this message.
-- The extension calls `chrome.windows.update` with `drawAttention: true` on the agent window.
+- A new popup setting, "Bring Chrome to the front for an approval", calls `chrome.windows.update` with `focused: true`. The default is on (D-154).
 - The badge shows that an approval waits.
-- A new popup setting, "Bring Chrome to the front for an approval", calls `chrome.windows.update` with `focused: true`. Step 1 and step 2 set its default.
+- The extension does not use `drawAttention`. It has no effect on macOS (D-147).
+- When an approval prompt opens, the extension sends a message to the server. The server then sends an MCP progress message each 60 s on the tool call that waits (D-152). Claude Code does not show the text (D-146). The messages reset the Claude Code idle limit of 30 minutes.
 
 ### 3.4 Decisions of the product owner
 
@@ -74,10 +74,10 @@ Step 3 writes each row as a decision entry.
 
 | Question | Decision | Alternatives that were not selected |
 |---|---|---|
-| Scope of Allow Once | All MCP tabs, for the Claude session that owns the bridge. The session label of the `hello` result identifies the session, so a reconnect keeps the approval. The approval stops when the server process stops or a takeover occurs. | Until Chrome closes; only this tab |
+| Scope of Allow Once | All MCP tabs, for the server process that owns the bridge. A random session ID in the `hello` result identifies the process, so a reconnect keeps the approval. The approval stops when the server process stops or a takeover occurs. | Until Chrome closes; only this tab; the session label as the key |
 | Pattern that Allow Always adds | The host that the prompt shows, with the pattern rules of TSD-04 section 6.2 | The host without `www.`; the registrable domain and all subdomains |
 | Wait limit | None. The agent does not continue until the user answers. | 120 s; 300 s; 600 s |
-| Effect of Deny | Later calls to that host fail immediately, for the same Claude session. An allowlist match in the popup removes the effect. | A new approval prompt for each call; until Chrome closes |
+| Effect of Deny | Later calls to that host fail immediately, for the same session ID. An allowlist match in the popup removes the effect. | A new approval prompt for each call; until Chrome closes |
 | Position of the approval prompt | In the tab that needs the site | A small extension window in front of all windows |
 | Tab after Deny | The tab stays on `blocked.html` with the text "Denied". `navigate` can go to a different page (D-050). | The tab goes back to the page before |
 
@@ -97,12 +97,12 @@ Sizes are **estimates** (S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days).
 |---|---|---|---|
 | 1 | Spike: write a temporary MCP server with one tool that waits 30 s and sends a progress message each 5 s. Call the tool from Claude Code in VS Code. Then find the time limit of Claude Code for one MCP tool call, and how to change it. | A decision entry records if the session shows the progress message. It also records the time limit. | S |
 | 2 | Spike (manual, user): on real Chrome on macOS, put VS Code in front. In the DevTools console of the service worker, call `chrome.windows.update` on the agent window with `focused: true`, then with `drawAttention: true`. | A decision entry records the result of each call. | S |
-| 3 | Write the decision entries for section 3 and section 3.4. Mark the replaced parts of D-032 and D-050 as superseded. Change D-051. Make sure that the session label is different for each server process. Add the backlog entries and a milestone in `docs/PLAN.md`. | The product owner accepts each entry. | S |
+| 3 | Write the decision entries for section 3 and section 3.4. Mark the replaced parts of D-032 and D-050 as superseded. Change D-051. Add a random session ID to the `hello` result, because the session label is not unique. Add the backlog entries and a milestone in `docs/PLAN.md`. | The product owner accepts each entry. | S |
 | 4 | Change the documents: PRD FR-P2, FR-P3, and FR-U4; the SDD error table; TSD-01 (the message for an approval that waits, the cancel message, and the timeouts); TSD-04 sections 5.2 and 6; the `DOMAIN_NOT_ALLOWED` hint in TSD-02. | The documents agree with the decision entries. `npm run lint` passes. | M |
-| 5 | Approval state in the extension: approvals that wait, hosts with Allow Once, denied hosts. | Unit tests pass for each answer, for each event that stops a wait, for a new session label, and for two calls on one host. | M |
+| 5 | Approval state in the extension: approvals that wait, hosts with Allow Once, denied hosts. | Unit tests pass for each answer, for each event that stops a wait, for a new session ID, and for two calls on one host. | M |
 | 6 | Approval prompt page: three buttons, the full URL, the pattern scope, no default focus. | Unit tests pass. The page is operable with only the keyboard. | S |
 | 7 | Gate and queue: step 4 waits with no time limit, a cancel stops the wait, the tab loads the blocked URL after approval, and the D-051 deadline excludes the wait. | The E2E tests of section 5 pass. | M |
-| 8 | Notice: the message from the extension to the server, the progress message, `drawAttention`, the badge, and the popup setting. | E2E: the server sends a progress message while a call waits. Unit tests pass for the badge and the setting. | M |
+| 8 | Notice: the message from the extension to the server, the progress message, the badge, and the popup setting. | E2E: the server sends a progress message while a call waits. Unit tests pass for the badge and the setting. | M |
 | 9 | Manual check (user) on real Chrome on macOS with Claude Code in VS Code. | Each answer gives the result of section 3.2. The notice of section 3.3 is visible. | S |
 
 Step 1 and step 2 are independent. Step 3 needs the results of the two spikes. If a spike shows that no notice reaches the user, stop and tell the product owner before step 3. Also stop if Claude Code has a time limit for a tool call that the project cannot change. The wait has no time limit, so these two results change the design.
@@ -118,7 +118,7 @@ Step 1 and step 2 are independent. Step 3 needs the results of the two spikes. I
 | The MCP client cancels a call that waits | The wait stops. The approval prompt stays open. After Allow Once, a new `navigate` call returns the page with no new prompt. |
 | The tab closes while a call waits | The call fails with `TAB_NOT_FOUND`. |
 | Deny, then a second `navigate` to the same host | The second call fails immediately with `DOMAIN_NOT_ALLOWED`. No new prompt opens. |
-| Allow Once, then a connection with a different session label | `navigate` to the host shows a new approval prompt. |
+| Allow Once, then a connection with a different session ID | `navigate` to the host shows a new approval prompt. |
 | Link click to a blocked host, then `read_page` | `read_page` waits. After Allow Once it returns the page of that host. |
 | Two parallel `navigate` calls to one blocked host in two tabs | One answer completes the two calls. |
 | `computer` click on a button of the approval prompt | The click does not run, and no host is approved. |

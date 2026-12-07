@@ -168,11 +168,23 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [ ] B-133 In `connection.ts`, put the state of one socket in one object that `openSocket` creates. The state is `current`, `opened`, `helloSocketId`, `helloCheck`, and the deadline, ping, and pong timers. Replace the three copies of the teardown in `detach`, `failAuth`, and `onClose` with one function. The behavior does not change. Check: the connection unit tests and the takeover E2E tests pass without changes to their assertions. Found in the extension architecture review. (M)
 - [x] B-134 Remove the "Allow any tab" setting (D-143): the popup checkbox, the `allowAnyTab` key and its checks in the gate and in `resize_window`, its tests, and its text in the documents and in `plans/`. `withDefaults` drops a stored `allowAnyTab` key. Plan: `plans/remove-allow-any-tab.md`. (S) Done on 2026-12-07: build, lint, 1070 unit tests, and 139 E2E tests pass. Manual check on Chrome on macOS: the popup has no "Allow any tab" checkbox, and `get_page_text` on a tab outside the MCP group returns `TAB_NOT_IN_GROUP`.
 
+## M10: Approval prompt
+
+- [x] B-135 Spike: Claude Code time limits and progress messages for an MCP tool call (`plans/approval-prompt.md` step 1). (S) Result: D-146.
+- [x] B-136 Spike, manual: `chrome.windows.update` with `focused` and `drawAttention` on macOS (step 2). (S) Result: D-147.
+- [x] B-137 Decision entries D-148 to D-154, the changes to D-032, D-050, D-051, and D-052, and this milestone (step 3). (S) The product owner accepted D-146 to D-154 on 2026-12-07.
+- [ ] B-138 Documents: PRD FR-P2, FR-P3, and FR-U4; the SDD error table; TSD-01 (session ID in `hello`, approval wait messages, cancel message, timeouts); TSD-04 sections 5.2 and 6; the `DOMAIN_NOT_ALLOWED` hint in TSD-02 (step 4). Check: the documents agree with D-148 to D-154, and `npm run lint` passes. (M)
+- [ ] B-139 Approval state in the extension: approvals that wait, Allow Once hosts and denied hosts with the session ID in `chrome.storage.session` (step 5). Check: unit tests for each answer, each event that stops a wait, a new session ID, and two calls for one host. (M)
+- [ ] B-140 Approval prompt page `blocked.html`: three buttons, the full URL, the pattern scope, no default focus (step 6). Check: unit tests pass, and the page is operable with only the keyboard. (S)
+- [ ] B-141 Gate and queue: gate step 4 waits, a cancel stops the wait, the tab loads the blocked URL after approval, and the clocks stop during the wait (D-152) (step 7). Check: the E2E tests of `plans/approval-prompt.md` section 5. (M)
+- [ ] B-142 Notice: the approval wait messages to the server, the progress messages each 60 s, the badge, and the popup setting "Bring Chrome to the front for an approval" (default on) (step 8). Check: E2E, the server sends a progress message while a call waits; unit tests for the badge and the setting. (M)
+- [ ] B-143 Manual check by the user on real Chrome on macOS with Claude Code in VS Code (step 9). (S)
+
 ## Later (not planned for v1)
 
 - [ ] B-901 Iframe support in DOM tools: same-origin first, then cross-origin through `allFrames` injection and frame-relative coordinates.
 - [ ] B-902 Relay mode for simultaneous sessions (hub with leader election). Replaces or extends D-008.
-- [ ] B-903 Interactive domain approval (notification with buttons) instead of popup-only approval.
+- [ ] B-903 Interactive domain approval (notification with buttons) instead of popup-only approval. M10 covers it with the approval prompt (D-148).
 - [x] B-904 Dedicated agent window: covered by B-031 (D-024).
 - [ ] B-905 Per-key typing mode for `type` (`keyDown`/`keyUp` per character) for sites that listen to key events.
 - [ ] B-906 Pause switch in the popup that rejects all tool calls (`AGENT_PAUSED`). Not in v1 scope because nobody requested it.

@@ -38,7 +38,7 @@ Rules:
 | D-029 | 2026-11-20 | Node 22 as the minimum | Accepted |
 | D-030 | 2026-11-20 | Tabs opened by MCP tabs count as MCP tabs | Accepted |
 | D-031 | 2026-11-20 | Default allowlist mode is `allowlist`, seeded with localhost | Accepted |
-| D-032 | 2026-11-20 | Allowlist: page loads only, popup fallback, validated patterns | Accepted |
+| D-032 | 2026-11-20 | Allowlist: page loads only, popup fallback, validated patterns | Accepted, partly superseded by D-148 |
 | D-033 | 2026-11-20 | All 18 tool schemas defined in M1 | Accepted |
 | D-034 | 2026-11-20 | Gated calls on one tab run one at a time | Accepted |
 | D-035 | 2026-11-20 | Branch `main`, one branch per milestone | Superseded by D-145 |
@@ -56,9 +56,9 @@ Rules:
 | D-047 | 2026-11-21 | `navigate` checks only the target URL | Superseded by D-050 |
 | D-048 | 2026-11-21 | `back` and `forward` fall back to the page history | Accepted |
 | D-049 | 2026-11-21 | A failed page load is a successful `navigate` call | Accepted |
-| D-050 | 2026-11-21 | `navigate` checks the target URL, or the committed URL for history keywords | Accepted |
-| D-051 | 2026-11-21 | Queued gated calls have a deadline | Accepted |
-| D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted |
+| D-050 | 2026-11-21 | `navigate` checks the target URL, or the committed URL for history keywords | Accepted, partly superseded by D-148 |
+| D-051 | 2026-11-21 | Queued gated calls have a deadline | Accepted, changed by D-152 |
+| D-052 | 2026-11-21 | A blocked main-frame load in an MCP tab ends on `blocked.html` | Accepted, partly superseded by D-148 |
 | D-053 | 2026-11-21 | Screenshots keep `captureVisibleTab` for a covered agent window | Superseded by D-093 |
 | D-054 | 2026-11-21 | Project name `local-chrome-mcp`, extension name "Agent Bridge" | Accepted |
 | D-055 | 2026-11-21 | `navigate` keywords ignore case and surrounding spaces | Accepted |
@@ -152,6 +152,15 @@ Rules:
 | D-143 | 2026-12-07 | Remove the "Allow any tab" setting | Accepted |
 | D-144 | 2026-12-06 | Take the claude-template rule changes after D-071 | Accepted |
 | D-145 | 2026-12-07 | One branch per plan, commits directly on `main` | Accepted |
+| D-146 | 2026-12-07 | Spike: Claude Code time limits and progress messages for an MCP tool call | Accepted |
+| D-147 | 2026-12-07 | Spike: `chrome.windows.update` notices on macOS | Accepted |
+| D-148 | 2026-12-07 | Approval prompt: a gated call waits for the user | Accepted |
+| D-149 | 2026-12-07 | Allow Once lasts for one server process, identified by a random session ID | Accepted |
+| D-150 | 2026-12-07 | Allow Always adds the host that the approval prompt shows | Accepted |
+| D-151 | 2026-12-07 | An approval wait has no time limit | Accepted |
+| D-152 | 2026-12-07 | Clocks stop during an approval wait; the server sends progress messages | Accepted |
+| D-153 | 2026-12-07 | Deny blocks the host for one server process | Accepted |
+| D-154 | 2026-12-07 | Approval notice: Chrome comes to the front, and the badge shows the wait | Accepted |
 
 ---
 
@@ -365,6 +374,8 @@ Rules:
 
 ## D-032: Allowlist: page loads only, popup fallback, validated patterns
 
+**Partly superseded by D-148.** In the `onCommitted` fallback, the agent no longer gets `DOMAIN_NOT_ALLOWED` at once. The next gated call on the tab waits for the approval prompt. The other parts stay.
+
 - **Decision:** In `allowlist` mode:
   - `declarativeNetRequest` session rules for the MCP tabs block `main_frame` requests to hosts that are not allowed. One block rule, plus one higher-priority allow rule per pattern. Iframes (`sub_frame`) and subresources are not blocked. While the MCP tab set is empty, no rules are installed (Chrome rejects an empty `tabIds` list).
   - A new MCP tab (opener rule, D-030) can start loading before its id is in the rules. On `webNavigation.onCommitted` in such a tab, if the host is not allowed, the extension navigates it to the extension page `blocked.html?host=<host>`. The agent gets `DOMAIN_NOT_ALLOWED`.
@@ -509,6 +520,8 @@ Rules:
 
 ## D-050: `navigate` checks the target URL, or the committed URL for history keywords
 
+**Partly superseded by D-148.** A target URL or a committed URL that the allowlist does not match no longer fails at once. The call waits for the approval prompt. A gated call on a tab that shows `blocked.html` also waits, but the agent still cannot act on the page. `RESTRICTED_URL` and the other parts stay.
+
 - **Decision:**
   - For `tabs.navigate`, the gate skips steps 3 and 4 on the tab's current URL. Steps 1 and 2 still apply.
   - A URL target is checked with steps 3 and 4 before the navigation (step 5).
@@ -520,11 +533,15 @@ Rules:
 
 ## D-051: Queued gated calls have a deadline
 
+**Changed by D-152.** The deadline does not include the time that a gated call waits for an approval on its tab.
+
 - **Decision:** The default timeout of each bridge method (TSD-01 section 5.2) is a constant in `packages/shared`, and both the server and the extension use it. The extension records the arrival time of each request. A gated call that waited in the per-tab queue (D-034) and starts after its deadline fails with `TIMEOUT` and does not run. `navigate` waits only for the time that remains of `timeoutMs`.
 - **Alternatives:** The server sends a deadline with each gated request (a protocol change); accept that a call can run after the server reported `TIMEOUT`, and document it.
 - **Reason:** The server starts its timer when it sends a request. A call queued behind a slow call on the same tab got `TIMEOUT` and then ran later, so the agent could retry an action that still happened. Requests are not retried because input actions are not idempotent (TSD-01 section 9), and a late run breaks the same rule. Both sides use the same constants, so no protocol change is needed. The clocks are in the same process on each side, so clock skew does not matter.
 
 ## D-052: A blocked main-frame load in an MCP tab ends on `blocked.html`
+
+**Partly superseded by D-148.** `blocked.html` is the approval prompt. The next gated call on the tab waits for the answer and does not fail with `DOMAIN_NOT_ALLOWED` at once.
 
 - **Decision:** In `allowlist` mode, a main-frame `webNavigation.onErrorOccurred` with `net::ERR_BLOCKED_BY_CLIENT` in an MCP tab sends the tab to `blocked.html?host=<host>`, the same page as the `onCommitted` fallback (D-032).
 - **Alternatives:** Keep Chrome's error page when the network rule blocks the load.
@@ -1199,3 +1216,106 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The user tells when to merge into `main`.
 - **Alternatives:** Keep one branch per milestone (D-035); a branch for each change; a fixed branch name format.
 - **Reason:** The product owner chose it on 2026-12-07. The milestones in PLAN.md are complete, so D-035 had no milestone to name a branch for. A small change, for example a fix of one sentence, does not need a branch or a merge commit.
+
+## D-146: Spike: Claude Code time limits and progress messages for an MCP tool call
+
+- **Decision:** These results of the spike (`plans/approval-prompt.md` step 1, Claude Code 2.1.337) are the basis for D-151 and D-152:
+  - Claude Code has a total time limit for each MCP tool call. The default is about 28 hours.
+  - The `MCP_TOOL_TIMEOUT` variable changes the total limit, also in the `env` of a settings file. A `timeout` field on the server entry in `.mcp.json` also changes it. Each of the three stopped a 30 s call at 10 s.
+  - At the total limit, the server gets `notifications/cancelled` with the reason "Request timed out".
+  - Claude Code also has an idle limit. It stops a call that sends no progress message and no result for 30 minutes (stdio default). `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` changes it, and `0` turns it off.
+  - Claude Code checks the idle limit each 30 s. At the idle limit, the server gets no `notifications/cancelled`.
+  - A progress message resets the idle limit. It does not reset the total limit.
+  - Claude Code sends a `progressToken` in `_meta` on each tool call.
+  - Claude Code in VS Code does not show the text of a progress message. The `claude -p` stream and the debug log also do not show it.
+  - In VS Code, a call of 150 s stayed in the foreground until it returned. It did not move to a background task.
+- **Alternatives:** None. This entry records test results. The product owner accepted it on 2026-12-07.
+- **Reason:** The plan stops before step 3 if no notice reaches the user. It also stops if the project cannot change the time limit. Sources:
+  - The Claude Code MCP documentation, section "Time limits on MCP tool calls" (<https://code.claude.com/docs/en/mcp>).
+  - Test runs in the container.
+  - A check by the user in VS Code on 2026-12-07.
+
+## D-147: Spike: `chrome.windows.update` notices on macOS
+
+- **Decision:** On real Chrome on macOS with VS Code in front, `chrome.windows.update` on the agent window gave these results:
+  - `focused: true` brings Chrome and the agent window to the front.
+  - `drawAttention: true` has no visible effect.
+- **Alternatives:** None. This entry records test results. The product owner accepted it on 2026-12-07.
+- **Reason:** The user did the check (`plans/approval-prompt.md` step 2) from the service worker console on 2026-12-07. D-154 uses the result.
+
+## D-148: Approval prompt: a gated call waits for the user
+
+- **Decision:** In `allowlist` mode, a gated call to a host that the allowlist does not match waits for an answer of the user:
+  - The approval prompt is the extension page `blocked.html` in the tab that needs the host. It is not a popover in the web page.
+  - The page shows the host, the full blocked URL, and the scope of the pattern that Allow Always adds. It has the buttons Allow Once, Allow Always, and Deny. No button has the default focus.
+  - Gate step 4 (TSD-04 section 6) sends the tab to the approval prompt. If the tab shows it already, the tab stays. Then the call waits.
+  - On Allow Once or Allow Always, the extension loads the blocked URL in the tab, and the call continues.
+  - On Deny, the call fails with `DOMAIN_NOT_ALLOWED`, and the error text says that the user denied the host. The tab stays on `blocked.html` with the text "Denied".
+  - If the user closes the tab, the call fails with `TAB_NOT_FOUND`.
+  - A cancel of the tool call stops the wait. The approval prompt stays open. The server tells the extension about the cancel.
+  - A stop of the session or a takeover stops the wait with the bridge error for that event. The approval prompt stays open.
+  - A link click, a redirect, or a script can start a load of a blocked host. The tab then shows the approval prompt, and the next gated call on the tab waits.
+  - Calls for the same host use one approval prompt and get the same answer.
+  - Calls on one tab stay in the queue of D-034.
+  - The user can answer an approval prompt that has no call. The answer applies to the next call.
+  - The agent cannot use the buttons. Gated calls do not act on a tab that shows `blocked.html` (D-050).
+  - A host that the user approves from `update_plan` (D-127) causes no approval prompt.
+- **Alternatives:** A popover in the web page; a small extension window in front of all windows; keep the immediate `DOMAIN_NOT_ALLOWED` of D-009 and D-032.
+- **Reason:** The product owner chose it on 2026-12-07 (`plans/approval-prompt.md`). With the immediate error, the agent must ask the user, wait, and call again. Scripts of a web page can click or copy a popover, but they cannot reach an extension page. The approval prompt in the tab shows the user which page needs the host.
+
+## D-149: Allow Once lasts for one server process, identified by a random session ID
+
+- **Decision:**
+  - Allow Once approves the host for all MCP tabs, for the server process that owns the bridge.
+  - The server makes a random session ID at start. It sends the ID in the `hello` result (TSD-01).
+  - The extension keeps the Allow Once hosts with the session ID in `chrome.storage.session`. A reconnect of the same server process keeps them.
+  - A different session ID, for example after a server restart or a takeover, removes them.
+  - The session label (TSD-03 section 8) does not change. The popup shows it, and it is not a key.
+- **Alternatives:** Until Chrome closes; only this tab; the session label as the key; the session label with `#<pid>` always added.
+- **Reason:** The product owner chose it on 2026-12-07. Chrome on macOS can stay open for weeks, so "until Chrome closes" is almost the same as Allow Always. The session label is not unique. `LOCAL_CHROME_MCP_SESSION_LABEL` sets a fixed text, and a container restart can use a pid again.
+
+## D-150: Allow Always adds the host that the approval prompt shows
+
+- **Decision:** Allow Always adds the host that the approval prompt shows to the allowlist. The pattern rules and the validation of TSD-04 section 6.2 apply. The approval prompt shows the scope of the pattern before the user selects Allow Always.
+- **Alternatives:** The host without `www.`; the registrable domain and all subdomains.
+- **Reason:** The product owner chose it on 2026-12-07. The registrable domain needs the full public suffix list. D-032 uses a short built-in list to avoid that data file.
+
+## D-151: An approval wait has no time limit
+
+- **Decision:** A gated call waits for an approval until the user answers. Only the events of D-148 stop the wait without an answer. The extension and the server set no time limit on the wait.
+- **Alternatives:** 120 s; 300 s; 600 s.
+- **Reason:** The product owner chose it on 2026-12-07. The product owner is normally at the computer when the agent uses the browser. The Claude Code total limit of about 28 hours (D-146) is the only limit. At that limit, Claude Code sends a cancel, and the cancel rule of D-148 applies.
+
+## D-152: Clocks stop during an approval wait; the server sends progress messages
+
+- **Decision:**
+  - When a tab gets an approval that waits, the extension tells the server. When the wait stops, the extension tells the server again.
+  - While a tab has an approval that waits, the clocks of all gated calls on that tab stop. This applies to the server timeout (TSD-01 section 5.2) and to the deadline of D-051.
+  - After the wait, each clock continues with the time that remained.
+  - While a call waits for an approval, the server sends an MCP progress message on that tool call each 60 s. The interval is an estimate.
+  - The progress message text names the host and says that the user must answer in Chrome.
+  - The server sends a progress message only if the request has a `progressToken`.
+  - TSD-01 gives the message names and fields.
+- **Alternatives:** A large `timeout` on the server entry in `.mcp.json`; `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0` in `.claude/settings.json`; no progress messages.
+- **Reason:** Without progress messages, the Claude Code idle limit stops a wait after 30 minutes. The server then gets no cancel, so the extension continues to wait for a call that has no result (D-146). A progress message each 60 s resets the idle limit, and it needs no change in the user settings. Calls behind a waiting call on the same tab cannot run before the wait stops, so their clocks also stop. Without this, they fail with `TIMEOUT` while the user reads the approval prompt. The product owner accepted it on 2026-12-07.
+
+## D-153: Deny blocks the host for one server process
+
+- **Decision:**
+  - After Deny, later calls to that host fail at once with `DOMAIN_NOT_ALLOWED`, for the same session ID (D-149). No new approval prompt opens.
+  - The extension keeps the denied hosts with the session ID in `chrome.storage.session`.
+  - An allowlist match comes before the denied hosts. If the user adds the host in the popup, the Deny has no effect.
+  - After Deny, the tab stays on `blocked.html` with the text "Denied". `navigate` can go to a different page (D-050).
+- **Alternatives:** A new approval prompt for each call; Deny until Chrome closes; the tab goes back to the page before.
+- **Reason:** The product owner chose it on 2026-12-07. A page with a prompt injection can make the agent try a denied host many times. A new approval prompt for each call interrupts the user each time. `chrome.tabs.goBack` is not reliable for history entries that `navigate` made.
+
+## D-154: Approval notice: Chrome comes to the front, and the badge shows the wait
+
+- **Decision:**
+  - The popup has a new setting, "Bring Chrome to the front for an approval". The default is on.
+  - With the setting on, the extension calls `chrome.windows.update` with `focused: true` on the window of the tab when an approval prompt opens.
+  - The badge shows that an approval waits, with the setting on or off.
+  - The extension does not use `drawAttention`.
+  - The progress messages of D-152 are not a notice to the user.
+- **Alternatives:** Default off; always on, with no setting; `drawAttention: true`.
+- **Reason:** The product owner chose the default on 2026-12-07. Only `focused: true` reached the user on macOS (D-147). Claude Code does not show the text of progress messages (D-146). With the setting off, only the badge shows the wait, and the user can miss it.
