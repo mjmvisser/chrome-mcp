@@ -164,6 +164,7 @@ Rules:
 | D-155 | 2026-12-07 | Approval prompt for `tabs.create` and redirects, cancel of queued calls, active prompt tab | Accepted |
 | D-156 | 2026-12-07 | Approval prompt details: progress for queued calls, prompt tabs, Allow Always validation | Accepted |
 | D-157 | 2026-12-07 | A change to `all` mode stops each approval wait | Accepted |
+| D-158 | 2026-12-07 | Network allow rules for Allow Once hosts; a block by another extension is a load error | Accepted |
 
 ---
 
@@ -1353,3 +1354,11 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
 - **Decision:** If the popup mode changes from `allowlist` to `all`, each approval wait stops in the same way as Allow Once. The tab loads the blocked URL, and the call continues. The Allow Once hosts and the denied hosts do not change.
 - **Alternatives:** The call continues to wait until the user answers the approval prompt.
 - **Reason:** The product owner chose it on 2026-12-07, after the B-139 work. In `all` mode each host passes the gate. D-156 already loads the blocked URL for a gated call on a prompt tab in `all` mode.
+
+## D-158: Network allow rules for Allow Once hosts; a block by another extension is a load error
+
+- **Decision:**
+  - Each Allow Once host gets one network allow rule for that host only (TSD-04 section 6.3). Subdomains do not match.
+  - A `tabs.navigate` load can end with `net::ERR_BLOCKED_BY_CLIENT` on a host that passes the host check. The call then returns the error with `waited: error` (D-049). No approval prompt opens.
+- **Alternatives:** No allow rule, so the network rules block the load after Allow Once; an approval prompt for each `net::ERR_BLOCKED_BY_CLIENT`.
+- **Reason:** The product owner accepted it on 2026-12-07, after the B-141 work. Without an allow rule, the load after Allow Once fails again. A host that passes the host check is not blocked by the rules of this extension. Another extension, for example an ad blocker, blocked the load, and an approval cannot change that.

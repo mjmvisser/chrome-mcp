@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { endWait, resetApprovalsForTests } from "../src/approvals.js";
 import { isAttached } from "../src/debugger.js";
 import { crashIfStuck } from "../src/js.js";
 import { NETWORK_IDLE_MS, tabsNavigate } from "../src/navigation.js";
@@ -112,6 +113,7 @@ function makeChrome() {
         return Promise.resolve(opts.groupId);
       }),
       onRemoved: tabRemoved,
+      query: vi.fn(() => Promise.resolve(tabs)),
       update: nav("update"),
       reload: nav("reload"),
       goBack: nav("back"),
@@ -121,6 +123,16 @@ function makeChrome() {
     webNavigation: events,
   };
 }
+
+/** The URL of the last `chrome.tabs.update` call. */
+function lastUpdateUrl(): string {
+  const calls = chromeMock.tabs.update.mock.calls as unknown as [number, { url: string }][];
+  return calls.at(-1)?.[1].url ?? "";
+}
+
+/** A blocked redirect target and its approval prompt. */
+const REDIRECT = "https://example.com/r";
+const REDIRECT_PROMPT = `${EXT}blocked.html?host=example.com&url=${encodeURIComponent(REDIRECT)}`;
 
 const params = (over: Partial<Parameters<typeof tabsNavigate>[0]> = {}) => ({
   tabId: 1,
@@ -172,6 +184,7 @@ beforeEach(() => {
   chromeMock = makeChrome();
   vi.stubGlobal("chrome", chromeMock);
   resetObserveForTests();
+  resetApprovalsForTests();
   vi.mocked(isAttached).mockReturnValue(false);
 });
 
@@ -350,7 +363,7 @@ describe("tabs.navigate", () => {
     expect((await tabsNavigate(params())).waited).toBe("load");
   });
 
-  it("ERR_BLOCKED_BY_CLIENT fails with DOMAIN_NOT_ALLOWED and the host", async () => {
+  it("ERR_BLOCKED_BY_CLIENT on an allowed host (another extension) returns the error", async () => {
     onNavigate = () => {
       events.onErrorOccurred.fire({
         tabId: 1,
@@ -359,11 +372,75 @@ describe("tabs.navigate", () => {
         error: "net::ERR_BLOCKED_BY_CLIENT",
       });
     };
-    await expect(tabsNavigate(params())).rejects.toMatchObject({
-      code: "DOMAIN_NOT_ALLOWED",
-      message: expect.stringContaining("localhost") as string,
+    expect(await tabsNavigate(params())).toMatchObject({
+      waited: "error",
+      error: "net::ERR_BLOCKED_BY_CLIENT",
     });
     expect(listenerCount()).toBe(0);
+  });
+
+  it("D-155: a redirect to a host that needs an approval waits; after Allow Once the tab loads that URL", async () => {
+    onNavigate = (kind) => {
+      if (kind !== "update") return;
+      const url = lastUpdateUrl();
+      if (url.startsWith(EXT)) return;
+      if (url === "http://localhost:3000/a") {
+        events.onBeforeNavigate.fire({ tabId: 1, frameId: 0, url });
+        events.onErrorOccurred.fire({
+          tabId: 1,
+          frameId: 0,
+          url: REDIRECT,
+          error: "net::ERR_BLOCKED_BY_CLIENT",
+        });
+        return;
+      }
+      tabs[0]!.url = url;
+      load(1, url);
+    };
+    const pending = tabsNavigate(params());
+    await vi.waitFor(() =>
+      expect(chromeMock.tabs.update).toHaveBeenLastCalledWith(1, { url: REDIRECT_PROMPT }),
+    );
+    session.approvals = { sessionId: "S", allowOnce: ["example.com"], denied: [] };
+    endWait(0, "allowOnce");
+    expect(await pending).toMatchObject({ url: REDIRECT, waited: "load" });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("D-155: a redirect to a host that needs an approval, then Deny: DOMAIN_NOT_ALLOWED", async () => {
+    onNavigate = () => {
+      events.onBeforeNavigate.fire({ tabId: 1, frameId: 0, url: "http://localhost:3000/a" });
+      events.onErrorOccurred.fire({
+        tabId: 1,
+        frameId: 0,
+        url: REDIRECT,
+        error: "net::ERR_BLOCKED_BY_CLIENT",
+      });
+    };
+    const pending = tabsNavigate(params()).catch((err: unknown) => err);
+    await vi.waitFor(() =>
+      expect(chromeMock.tabs.update).toHaveBeenLastCalledWith(1, { url: REDIRECT_PROMPT }),
+    );
+    endWait(0, "deny");
+    expect(await pending).toMatchObject({
+      code: "DOMAIN_NOT_ALLOWED",
+      message: "The user denied example.com in the approval prompt.",
+    });
+  });
+
+  it("a target that needs an approval sends the tab to the prompt, waits, then navigates", async () => {
+    const target = "https://example.com/x";
+    onNavigate = () => {
+      const url = lastUpdateUrl();
+      if (url === target) load(1, target);
+    };
+    const pending = tabsNavigate(params({ url: target }));
+    const prompt = `${EXT}blocked.html?host=example.com&url=${encodeURIComponent(target)}`;
+    await vi.waitFor(() => expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: prompt }));
+    session.approvals = { sessionId: "S", allowOnce: ["example.com"], denied: [] };
+    endWait(0, "allowOnce");
+    expect(await pending).toMatchObject({ waited: "load" });
+    expect(chromeMock.tabs.update).toHaveBeenLastCalledWith(1, { url: target });
   });
 
   it("a hash change completes on onReferenceFragmentUpdated, without an onCommitted", async () => {
@@ -492,7 +569,8 @@ describe("tabs.navigate", () => {
     expect(listenerCount()).toBe(0);
   });
 
-  it("checks only the target URL: a disallowed target fails before any Chrome call", async () => {
+  it("checks only the target URL: a denied target fails before any Chrome call", async () => {
+    session.approvals = { sessionId: "S", allowOnce: [], denied: ["example.com"] };
     await expect(tabsNavigate(params({ url: "https://example.com/" }))).rejects.toMatchObject({
       code: "DOMAIN_NOT_ALLOWED",
     });
@@ -533,9 +611,12 @@ describe("tabs.navigate", () => {
   it("D-051: the wait gets timeoutMs minus the time in the queue", async () => {
     vi.useFakeTimers();
     onNavigate = () => undefined;
+    const arrivedAt = Date.now() - 600;
     const pending = tabsNavigate(params({ timeoutMs: 1000 }), {
-      waitedMs: 600,
-      arrivedAt: Date.now(),
+      requestId: 1,
+      elapsedMs: () => Date.now() - arrivedAt,
+      remainingMs: () => undefined,
+      useTab: () => undefined,
     });
     let settled = false;
     void pending.then(() => (settled = true));
@@ -625,7 +706,13 @@ describe("D-050: history keywords check the URL", () => {
     };
   }
 
-  it("back to a committed URL that is not allowed: DOMAIN_NOT_ALLOWED, no title, block page", async () => {
+  const PROMPT = `${EXT}blocked.html?host=example.com&url=${encodeURIComponent(EXAMPLE)}`;
+  const deny = (): void => {
+    session.approvals = { sessionId: "S", allowOnce: [], denied: ["example.com"] };
+  };
+
+  it("back to a committed URL whose host is denied: DOMAIN_NOT_ALLOWED, no title, prompt", async () => {
+    deny();
     tabs[0]!.title = "Secret title";
     onHistory("back", () => {
       const d = { tabId: 1, frameId: 0, url: EXAMPLE };
@@ -638,9 +725,27 @@ describe("D-050: history keywords check the URL", () => {
     expect(err.message).toContain("example.com");
     expect(err.message).not.toContain("private");
     expect(err.message).not.toContain("Secret");
-    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, {
-      url: `${EXT}blocked.html?host=example.com`,
-    });
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: PROMPT });
+    expect(listenerCount()).toBe(0);
+  });
+
+  it("back to a committed URL that needs an approval waits; after Allow Once the tab loads it", async () => {
+    onNavigate = (kind) => {
+      if (kind === "back") {
+        commit({ tabId: 1, frameId: 0, url: EXAMPLE });
+        return;
+      }
+      const url = lastUpdateUrl();
+      if (url === EXAMPLE) {
+        tabs[0]!.url = EXAMPLE;
+        load(1, EXAMPLE);
+      }
+    };
+    const pending = tabsNavigate(params({ url: "back" }));
+    await vi.waitFor(() => expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: PROMPT }));
+    session.approvals = { sessionId: "S", allowOnce: ["example.com"], denied: [] };
+    endWait(0, "allowOnce");
+    expect(await pending).toMatchObject({ url: EXAMPLE, waited: "load" });
     expect(listenerCount()).toBe(0);
   });
 
@@ -654,16 +759,15 @@ describe("D-050: history keywords check the URL", () => {
     expect(chromeMock.tabs.update).not.toHaveBeenCalled();
   });
 
-  it("back to a same-document entry that is not allowed fails the same way", async () => {
+  it("back to a same-document entry whose host is denied fails the same way", async () => {
+    deny();
     onHistory("back", () => {
       events.onHistoryStateUpdated.fire({ tabId: 1, frameId: 0, url: EXAMPLE });
     });
     await expect(tabsNavigate(params({ url: "back" }))).rejects.toMatchObject({
       code: "DOMAIN_NOT_ALLOWED",
     });
-    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, {
-      url: `${EXT}blocked.html?host=example.com`,
-    });
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: PROMPT });
   });
 
   it("back to an allowed committed URL passes", async () => {
@@ -682,13 +786,41 @@ describe("D-050: history keywords check the URL", () => {
     expect(await tabsNavigate(params({ url: "back" }))).toMatchObject({ waited: "load" });
   });
 
-  it("reload on a page that is not allowed: DOMAIN_NOT_ALLOWED before any reload", async () => {
+  it("reload on a page whose host is denied: DOMAIN_NOT_ALLOWED before any reload", async () => {
+    deny();
     tabs[0]!.url = EXAMPLE;
     await expect(tabsNavigate(params({ url: "reload" }))).rejects.toMatchObject({
       code: "DOMAIN_NOT_ALLOWED",
     });
     expect(chromeMock.tabs.reload).not.toHaveBeenCalled();
     expect(listenerCount()).toBe(0);
+  });
+
+  it("reload on a page that needs an approval waits, then loads the URL with the wait condition", async () => {
+    tabs[0]!.url = EXAMPLE;
+    onNavigate = (kind) => {
+      const url = lastUpdateUrl();
+      if (kind === "update" && url === EXAMPLE) load(1, EXAMPLE);
+    };
+    const pending = tabsNavigate(params({ url: "reload" }));
+    await vi.waitFor(() => expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: PROMPT }));
+    tabs[0]!.url = PROMPT;
+    session.approvals = { sessionId: "S", allowOnce: ["example.com"], denied: [] };
+    endWait(0, "allowOnce");
+    expect(await pending).toMatchObject({ waited: "load" });
+    expect(chromeMock.tabs.update).toHaveBeenLastCalledWith(1, { url: EXAMPLE });
+    expect(chromeMock.tabs.reload).not.toHaveBeenCalled();
+  });
+
+  it("reload on the approval prompt of a host that passes loads the blocked URL (D-156)", async () => {
+    tabs[0]!.url = PROMPT;
+    local.settings = { allowlistMode: "all" };
+    onNavigate = (kind) => {
+      if (kind === "update") load(1, EXAMPLE);
+    };
+    expect(await tabsNavigate(params({ url: "reload" }))).toMatchObject({ waited: "load" });
+    expect(chromeMock.tabs.update).toHaveBeenCalledWith(1, { url: EXAMPLE });
+    expect(chromeMock.tabs.reload).not.toHaveBeenCalled();
   });
 
   it("reload on a restricted page: RESTRICTED_URL", async () => {

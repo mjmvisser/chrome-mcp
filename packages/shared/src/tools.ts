@@ -63,7 +63,8 @@ export const toolDefinitions = {
   tabs_create_mcp: {
     description:
       "Open a new tab in the MCP group, in the agent window. Creates the window and group if they do not exist. " +
-      "The url must pass the domain allowlist (DOMAIN_NOT_ALLOWED: use update_plan to list the domain and ask the user to approve it). " +
+      "If the domain allowlist does not match the url, the call waits until the user answers the approval prompt in Chrome. " +
+      "DOMAIN_NOT_ALLOWED: the user denied the host; do not try the host again. " +
       "Returns the new tabId.",
     needsBridge: "always",
     inputSchema: z.object({
@@ -222,7 +223,7 @@ export const toolDefinitions = {
       "Allowed schemes: http, https, about:blank, and file if the extension has file access. Other schemes fail with INVALID_ARGUMENT. " +
       "back or forward with no history entry fails with INVALID_ARGUMENT. " +
       "On timeout the tool still succeeds and reports waited: timeout with the current URL. " +
-      `${DIALOG} Errors: DOMAIN_NOT_ALLOWED (use update_plan to list the domain and ask the user to approve it), RESTRICTED_URL, INVALID_ARGUMENT, ${TAB_ERRORS}.`,
+      `${DIALOG} If the domain allowlist does not match the url, the call waits until the user answers the approval prompt in Chrome. Errors: DOMAIN_NOT_ALLOWED (the user denied the host; do not try the host again), RESTRICTED_URL, INVALID_ARGUMENT, ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({
       tabId,

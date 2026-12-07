@@ -36,7 +36,8 @@ export const defaultHint: Record<ErrorCode, string> = {
   CONFIG_INVALID_TOKEN: "Ask the user to run `npm run token` and check the message.",
   TAB_NOT_FOUND: "Call `tabs_context_mcp`.",
   TAB_NOT_IN_GROUP: "Use `tabs_create_mcp` or a tab from `tabs_context_mcp`.",
-  DOMAIN_NOT_ALLOWED: "Use `update_plan` to list the domain, and ask the user to approve it.",
+  DOMAIN_NOT_ALLOWED:
+    "The user denied this host. Do not try the host again. Ask the user how to continue.",
   RESTRICTED_URL: "Navigate to a normal page.",
   DIALOG_OPEN: "Use `computer` `handle_dialog`.",
   WINDOW_MINIMIZED: "Ask the user to restore the agent window.",

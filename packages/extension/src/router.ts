@@ -5,9 +5,10 @@ import {
   type ErrorCode,
 } from "@local-chrome-mcp/shared";
 import type { ZodType } from "zod";
+import { cancelWait, stoppedMs } from "./approvals.js";
 import { attach, attachIfPossible, reportDetached } from "./debugger.js";
 import { assertNoDialog, watchInterruptions, type InterruptionWatch } from "./dialogs.js";
-import { gateTab } from "./permissions.js";
+import { CancelledError, gateTab, loadAndWait, type GateCall } from "./permissions.js";
 
 /** An error with an explicit JSON-RPC number. `connection.ts` maps it to a Failure. */
 export class RouterError extends Error {
@@ -24,11 +25,39 @@ export class RouterError extends Error {
 }
 
 /** What the router tells a handler about the call. */
-export interface CallContext {
-  /** Time in ms that the call waited in the per-tab queue (D-051). */
-  waitedMs: number;
-  /** The time (ms since epoch) at which the call arrived at the extension (D-096). */
-  arrivedAt: number;
+export interface CallContext extends GateCall {
+  /**
+   * The time in ms since the call arrived at the extension (D-096), without the time while its
+   * tab had an approval wait (D-152).
+   */
+  elapsedMs(): number;
+  /** `tabs.create`: the clock of the call stops during the approval waits of its new tab. */
+  useTab(tabId: number): void;
+}
+
+/**
+ * The clock of a call (D-051, D-152). It runs from the arrival of the call and stops while the
+ * tab of the call has an approval wait.
+ */
+export function callClock(
+  requestId: number,
+  tabId: number | undefined,
+  budgetMs: number | undefined,
+  arrivedAt = Date.now(),
+): CallContext {
+  let tab = tabId;
+  let base = tab === undefined ? 0 : stoppedMs(tab);
+  const elapsedMs = (): number =>
+    Date.now() - arrivedAt - (tab === undefined ? 0 : stoppedMs(tab) - base);
+  return {
+    requestId,
+    elapsedMs,
+    remainingMs: () => (budgetMs === undefined ? undefined : budgetMs - elapsedMs()),
+    useTab: (id) => {
+      tab = id;
+      base = stoppedMs(id);
+    },
+  };
 }
 
 /**
@@ -75,66 +104,28 @@ function tabIdOf(params: unknown): number | undefined {
   return typeof id === "number" ? id : undefined;
 }
 
-const ABORTED = "net::ERR_ABORTED";
-
 /**
- * Reload a discarded tab and wait for the main-frame load or load error, until `deadline` (ms
- * since epoch). A discarded tab answers no CDP command until it loads (D-091). Chrome reports
- * ERR_ABORTED for a load that a newer navigation replaces, so it does not end the wait.
+ * Reload a discarded tab and wait for the main-frame load or load error, until the deadline. A
+ * discarded tab answers no CDP command until it loads (D-091).
  */
-async function reloadDiscarded(tabId: number, deadline: number | undefined): Promise<void> {
-  const done: (() => void)[] = [];
-  const loaded = new Promise<void>((resolve) => {
-    const onLoad = (d: { tabId: number; frameId: number }): void => {
-      if (d.tabId === tabId && d.frameId === 0) resolve();
-    };
-    const onError = (d: { tabId: number; frameId: number; error: string }): void => {
-      if (d.error !== ABORTED) onLoad(d);
-    };
-    chrome.webNavigation.onCompleted.addListener(onLoad);
-    chrome.webNavigation.onErrorOccurred.addListener(onError);
-    done.push(() => {
-      chrome.webNavigation.onCompleted.removeListener(onLoad);
-      chrome.webNavigation.onErrorOccurred.removeListener(onError);
-    });
-  });
-  const expired = new Promise<never>((_, reject) => {
-    if (deadline === undefined) return;
-    const timer = setTimeout(
-      () => {
-        reject(
-          new RouterError(
-            JSONRPC_ERRORS.APPLICATION,
-            `Tab ${tabId} was discarded, and its reload did not finish before the deadline.`,
-            "TIMEOUT",
-          ),
-        );
-      },
-      Math.max(0, deadline - Date.now()),
-    );
-    done.push(() => clearTimeout(timer));
-  });
-  try {
-    await chrome.tabs.reload(tabId);
-    await Promise.race([loaded, expired]);
-  } finally {
-    for (const fn of done) fn();
-  }
+function reloadDiscarded(tabId: number, context: CallContext): Promise<void> {
+  return loadAndWait(
+    tabId,
+    () => chrome.tabs.reload(tabId),
+    context.remainingMs(),
+    `Tab ${tabId} was discarded, and its reload did not finish before the deadline.`,
+  );
 }
 
 async function run(
   method: string,
   def: MethodDef,
   params: unknown,
-  deadline: number | undefined,
-  arrivedAt: number,
-  waitedMs = 0,
+  context: CallContext,
 ): Promise<unknown> {
   const tabId = tabIdOf(params);
   if (def.gated && tabId !== undefined) {
-    const tab = await (def.checksTargetUrl
-      ? gateTab(tabId, { skipUrlChecks: true })
-      : gateTab(tabId));
+    const tab = await gateTab(tabId, { skipUrlChecks: def.checksTargetUrl === true }, context);
     if (!UNQUEUED.has(method)) await assertNoDialog(tabId);
     // The debugger attaches on the first gated call, so dialogs from any call reach the
     // extension (D-026). Some methods must work on pages that refuse a debugger (D-082, D-094),
@@ -143,17 +134,34 @@ async function run(
     // reload it first.
     const use = def.debugger ?? "attach";
     if (use !== "none" && !(def.checksTargetUrl && tab.discarded)) {
-      if (tab.discarded) await reloadDiscarded(tabId, deadline);
+      if (tab.discarded) await reloadDiscarded(tabId, context);
       await (use === "ifPossible" ? attachIfPossible(tabId) : attach(tabId));
     }
   }
-  return def.handler(params, { waitedMs, arrivedAt });
+  return def.handler(params, context);
 }
 
-/** The time (ms since epoch) at which the server gives up on the call (D-051). */
-function deadlineOf(method: string, params: unknown, arrivedAt: number): number | undefined {
+/** The time in ms after which the server gives up on the call (D-051). */
+function budgetOf(method: string, params: unknown): number | undefined {
   if (!isTimedMethod(method)) return undefined;
-  return arrivedAt + methodTimeoutMs(method, params as { timeoutMs?: number });
+  return methodTimeoutMs(method, params as { timeoutMs?: number });
+}
+
+/** The calls that have not ended, by request id, for `request.cancel` (TSD-01 section 9.2). */
+const calls = new Map<number, { cancelled: boolean }>();
+/** Request ids for calls without one (tests). They are negative, so they never match a server id. */
+let nextLocalId = -1;
+
+/**
+ * `request.cancel` (TSD-01 section 9.2, D-155). A call in the tab queue does not run. A call
+ * that waits for an approval stops the wait. A call that runs continues. An unknown id does
+ * nothing. `connection.ts` sends no response for the request.
+ */
+export function cancelRequest(requestId: number): void {
+  const call = calls.get(requestId);
+  if (!call) return;
+  call.cancelled = true;
+  cancelWait(requestId);
 }
 
 function enqueue(tabId: number, task: () => Promise<unknown>): Promise<unknown> {
@@ -178,11 +186,12 @@ function enqueue(tabId: number, task: () => Promise<unknown>): Promise<unknown> 
  */
 function runAndReport(
   call: () => Promise<unknown>,
-  deadline: number | undefined,
+  context: CallContext,
   watch?: InterruptionWatch,
 ): Promise<unknown> {
   return call().catch((err: unknown) => {
-    const waited = !watch?.fired && (deadline === undefined || Date.now() < deadline);
+    const remaining = context.remainingMs();
+    const waited = !watch?.fired && (remaining === undefined || remaining > 0);
     if (waited) reportDetached(err);
     throw err;
   });
@@ -193,7 +202,11 @@ function formatIssue(issue: { path: PropertyKey[]; message: string }): string {
   return path ? `${path}: ${issue.message}` : issue.message;
 }
 
-export function route(method: string, params: unknown): Promise<unknown> {
+export function route(
+  method: string,
+  params: unknown,
+  requestId = nextLocalId--,
+): Promise<unknown> {
   const def = methods.get(method);
   if (!def) {
     return Promise.reject(
@@ -210,41 +223,60 @@ export function route(method: string, params: unknown): Promise<unknown> {
     );
   }
   const tabId = tabIdOf(parsed.data);
-  const arrivedAt = Date.now();
-  const deadline = deadlineOf(method, parsed.data, arrivedAt);
+  const budget = budgetOf(method, parsed.data);
+  const context = callClock(requestId, def.gated ? tabId : undefined, budget);
+  const call = { cancelled: false };
+  calls.set(requestId, call);
+  const result = routeParsed(method, def, parsed.data, tabId, budget, context, call);
+  void result.then(
+    () => calls.delete(requestId),
+    () => calls.delete(requestId),
+  );
+  return result;
+}
+
+function routeParsed(
+  method: string,
+  def: MethodDef,
+  params: unknown,
+  tabId: number | undefined,
+  budget: number | undefined,
+  context: CallContext,
+  call: { cancelled: boolean },
+): Promise<unknown> {
   if (def.gated && tabId !== undefined && !UNQUEUED.has(method)) {
     // A dialog or file chooser resolves the call at once, also while it waits in the queue.
     // The abandoned work goes on and its late result is dropped (TSD-04 section 8, D-083).
     const watch = watchInterruptions(tabId);
     const queued = enqueue(tabId, () => {
+      // A cancelled call leaves the queue and does not run (D-155).
+      if (call.cancelled) throw new CancelledError(context.requestId);
       // An interrupted call that has not started does not run (D-083).
       if (watch.fired) return watch.promise;
       // The server gave up on this call when its timer ran out. Running it now would repeat
-      // an action that the agent has already seen fail (D-051).
-      const waitedMs = Date.now() - arrivedAt;
-      if (deadline !== undefined && Date.now() >= deadline) {
+      // an action that the agent has already seen fail (D-051). The time while the tab had an
+      // approval wait does not count (D-152).
+      const waitedMs = context.elapsedMs();
+      if (budget !== undefined && waitedMs >= budget) {
         throw new RouterError(
           JSONRPC_ERRORS.APPLICATION,
-          `${method} waited ${waitedMs} ms in the tab queue and passed its ${deadline - arrivedAt} ms deadline.`,
+          `${method} waited ${waitedMs} ms in the tab queue and passed its ${budget} ms deadline.`,
           "TIMEOUT",
         );
       }
       return Promise.race([
-        runAndReport(
-          () => run(method, def, parsed.data, deadline, arrivedAt, waitedMs),
-          deadline,
-          watch,
-        ),
+        runAndReport(() => run(method, def, params, context), context, watch),
         watch.promise,
       ]);
     });
     return Promise.race([queued, watch.promise]).finally(watch.cancel);
   }
-  return runAndReport(() => run(method, def, parsed.data, deadline, arrivedAt), deadline);
+  return runAndReport(() => run(method, def, params, context), context);
 }
 
 /** Forget all methods and queues. Tests call it between cases. */
 export function resetRouterForTests(): void {
   methods.clear();
   queues.clear();
+  calls.clear();
 }

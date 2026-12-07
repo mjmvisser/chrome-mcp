@@ -110,7 +110,10 @@ describe("MCP tab set with the real network rules", () => {
     expect(tabUpdates).toEqual([]);
     await handleTabCreated(popup as unknown as chrome.tabs.Tab);
     expect(tabUpdates).toEqual([
-      { id: 31, url: "chrome-extension://abc/blocked.html?host=blocked.test" },
+      {
+        id: 31,
+        url: `chrome-extension://abc/blocked.html?host=blocked.test&url=${encodeURIComponent("http://blocked.test/")}`,
+      },
     ]);
   });
 

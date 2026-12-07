@@ -49,6 +49,11 @@ export interface ToolResult {
   content: unknown[];
 }
 
+/** `signal` cancels the tool call: the client sends `notifications/cancelled`. */
+export interface CallOptions {
+  signal?: AbortSignal;
+}
+
 export interface Harness {
   context: BrowserContext;
   worker: Worker;
@@ -59,7 +64,11 @@ export interface Harness {
   fixturePort: number;
   /** URL on the fixture server. `host` may be a `*.test` name, for example `blocked.test`. */
   fixtureUrl(path: string, host?: string): string;
-  callTool(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
+  callTool(
+    name: string,
+    args?: Record<string, unknown>,
+    options?: CallOptions,
+  ): Promise<ToolResult>;
   /** Close the MCP client. The server sees the end of stdin and exits. */
   stopServer(): Promise<void>;
 }
@@ -180,7 +189,11 @@ class TappedTransport extends StdioClientTransport {
 }
 
 export interface McpServer {
-  callTool(name: string, args?: Record<string, unknown>): Promise<ToolResult>;
+  callTool(
+    name: string,
+    args?: Record<string, unknown>,
+    options?: CallOptions,
+  ): Promise<ToolResult>;
   /** Close the MCP client. The server sees the end of stdin and exits. */
   close(): Promise<void>;
 }
@@ -212,8 +225,8 @@ export async function startServer(
     throw err;
   }
   return {
-    callTool: async (name, args = {}) => {
-      const result = await client.callTool({ name, arguments: args });
+    callTool: async (name, args = {}, options = {}) => {
+      const result = await client.callTool({ name, arguments: args }, options);
       const content = result.content as { text?: string }[];
       return { isError: result.isError === true, text: content[0]?.text ?? "", content };
     },

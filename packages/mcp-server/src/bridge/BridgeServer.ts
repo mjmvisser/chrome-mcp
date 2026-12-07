@@ -4,6 +4,8 @@ import {
   AUTH_REPLAY_SECONDS,
   AUTH_SUBPROTOCOL_PREFIX,
   AUTH_WINDOW_SECONDS,
+  ApprovalWaitStartedParamsSchema,
+  ApprovalWaitStoppedParamsSchema,
   BridgeReleaseParamsSchema,
   CLOSE_CODES,
   computeClientMac,
@@ -58,6 +60,11 @@ export interface BridgeServerOptions {
 
 export interface RequestOptions {
   timeoutMs: number;
+  /**
+   * The cancel signal of the MCP tool call. On abort, the request rejects, and the server sends
+   * `request.cancel` to the extension (TSD-01 section 9.2).
+   */
+  signal?: AbortSignal | undefined;
 }
 
 export interface StartOptions {
@@ -70,15 +77,28 @@ export type StartResult = "listening" | "in-use" | { failed: string };
 interface Pending {
   method: string;
   startedAt: number;
-  timer: NodeJS.Timeout;
+  /** The tab of the request: `params.tabId`, or the tab of its approval wait (`tabs.create`). */
+  tabId: number | undefined;
+  /** Undefined while the clock is stopped (TSD-01 section 9.1). */
+  timer: NodeJS.Timeout | undefined;
+  /** The timeout of the request in ms, without the stopped time. */
+  timeoutMs: number;
+  /** The time in ms that is left on the clock when it stops or starts again. */
+  remainingMs: number;
+  /** The time (ms since epoch) at which the clock started last. */
+  runningSince: number;
   resolve: (value: unknown) => void;
   reject: (error: BridgeError) => void;
+  /** Removes the abort listener of the cancel signal. */
+  cleanup: () => void;
 }
 
 interface Connection {
   ws: WebSocket;
   nextId: number;
   pending: Map<number, Pending>;
+  /** The approval waits of the extension: request id to tab id (TSD-01 section 9.1). */
+  waits: Map<number, number>;
   ready: boolean;
   /** Nonce of the auth subprotocol of this connection. The `serverProof` covers it. */
   nonce: string;
@@ -142,6 +162,11 @@ export function takeoverReason(label: string): string {
     kept += char;
   }
   return JSON.stringify({ newOwner: kept });
+}
+
+function tabIdOf(params: unknown): number | undefined {
+  const id = (params as { tabId?: unknown } | null | undefined)?.tabId;
+  return typeof id === "number" ? id : undefined;
 }
 
 function rawToString(data: RawData): string {
@@ -284,30 +309,118 @@ export class BridgeServer {
     });
   }
 
-  /** Sends a request to the extension. Rejects with a BridgeError. */
+  /**
+   * Sends a request to the extension. Rejects with a BridgeError. The timeout clock stops while
+   * the tab of the request has an approval wait (TSD-01 section 9.1, D-152).
+   */
   request(method: string, params: unknown, options: RequestOptions): Promise<unknown> {
     if (this.released) return Promise.reject(this.takenOverError());
     const connection = this.extension;
     if (!connection?.ready || connection.ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new BridgeError("NOT_CONNECTED", "the extension is not connected"));
     }
+    const { signal } = options;
+    if (signal?.aborted) return Promise.reject(this.cancelledError(method));
     const id = connection.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        connection.pending.delete(id);
-        this.log.warn(`request timed out: ${method} id=${id} timeout=${options.timeoutMs} ms`);
-        reject(new BridgeError("TIMEOUT", `${method} timed out after ${options.timeoutMs} ms`));
-      }, options.timeoutMs);
-      connection.pending.set(id, { method, startedAt: Date.now(), timer, resolve, reject });
+      const onAbort = (): void => this.cancel(connection, id);
+      const pending: Pending = {
+        method,
+        startedAt: Date.now(),
+        tabId: tabIdOf(params),
+        timer: undefined,
+        timeoutMs: options.timeoutMs,
+        remainingMs: options.timeoutMs,
+        runningSince: Date.now(),
+        resolve,
+        reject,
+        cleanup: () => signal?.removeEventListener("abort", onAbort),
+      };
+      connection.pending.set(id, pending);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (!this.tabHasWait(connection, pending.tabId)) this.startClock(connection, id, pending);
       const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params });
       this.log.debug(`request ${method} id=${id} size=${payload.length}`);
       connection.ws.send(payload, (error) => {
         if (!error) return;
-        clearTimeout(timer);
-        connection.pending.delete(id);
+        this.removePending(connection, id);
         reject(new BridgeError("NOT_CONNECTED", `send failed: ${error.message}`));
       });
     });
+  }
+
+  private cancelledError(method: string): BridgeError {
+    return new BridgeError("INTERNAL", `the MCP client cancelled the tool call during ${method}`);
+  }
+
+  /** Removes a pending request, its timer, and its abort listener. */
+  private removePending(connection: Connection, id: number): Pending | undefined {
+    const pending = connection.pending.get(id);
+    if (!pending) return undefined;
+    connection.pending.delete(id);
+    clearTimeout(pending.timer);
+    pending.cleanup();
+    return pending;
+  }
+
+  /** The MCP client cancelled the tool call: send `request.cancel` (TSD-01 section 9.2). */
+  private cancel(connection: Connection, id: number): void {
+    const pending = this.removePending(connection, id);
+    if (!pending) return;
+    this.log.debug(`request cancelled: ${pending.method} id=${id}`);
+    this.send(connection, { jsonrpc: "2.0", method: "request.cancel", params: { requestId: id } });
+    pending.reject(this.cancelledError(pending.method));
+  }
+
+  private tabHasWait(connection: Connection, tabId: number | undefined): boolean {
+    if (tabId === undefined) return false;
+    for (const waitTab of connection.waits.values()) if (waitTab === tabId) return true;
+    return false;
+  }
+
+  private startClock(connection: Connection, id: number, pending: Pending): void {
+    if (pending.timer !== undefined) return;
+    pending.runningSince = Date.now();
+    pending.timer = setTimeout(() => {
+      this.removePending(connection, id);
+      const { method, timeoutMs } = pending;
+      this.log.warn(`request timed out: ${method} id=${id} timeout=${timeoutMs} ms`);
+      pending.reject(new BridgeError("TIMEOUT", `${method} timed out after ${timeoutMs} ms`));
+    }, pending.remainingMs);
+  }
+
+  private stopClock(pending: Pending): void {
+    if (pending.timer === undefined) return;
+    clearTimeout(pending.timer);
+    pending.timer = undefined;
+    pending.remainingMs = Math.max(0, pending.remainingMs - (Date.now() - pending.runningSince));
+  }
+
+  /** `approval.waitStarted`: stop the clock of each pending request on the tab (TSD-01 section 9.1). */
+  private onWaitStarted(connection: Connection, params: unknown): void {
+    const parsed = ApprovalWaitStartedParamsSchema.safeParse(params);
+    if (!parsed.success) return;
+    const { requestId, tabId } = parsed.data;
+    connection.waits.set(requestId, tabId);
+    // A `tabs.create` request has no `tabId`: its tab is the new tab of its wait.
+    const own = connection.pending.get(requestId);
+    if (own && own.tabId === undefined) own.tabId = tabId;
+    for (const pending of connection.pending.values()) {
+      if (pending.tabId === tabId) this.stopClock(pending);
+    }
+  }
+
+  /** `approval.waitStopped`: after the last wait on the tab, the clocks continue. */
+  private onWaitStopped(connection: Connection, params: unknown): void {
+    const parsed = ApprovalWaitStoppedParamsSchema.safeParse(params);
+    if (!parsed.success) return;
+    const tabId = connection.waits.get(parsed.data.requestId);
+    if (tabId === undefined) return;
+    connection.waits.delete(parsed.data.requestId);
+    if (this.tabHasWait(connection, tabId)) return;
+    for (const [id, pending] of connection.pending) {
+      if (pending.tabId === tabId) this.startClock(connection, id, pending);
+    }
   }
 
   private mismatchError(): BridgeError {
@@ -409,6 +522,7 @@ export class BridgeServer {
       ws,
       nextId: 1,
       pending: new Map(),
+      waits: new Map(),
       ready: false,
       nonce,
       idleTimer: undefined,
@@ -525,12 +639,12 @@ export class BridgeServer {
   }
 
   private rejectPending(connection: Connection, error?: BridgeError): void {
-    for (const [id, pending] of connection.pending) {
-      clearTimeout(pending.timer);
-      pending.reject(
+    connection.waits.clear();
+    for (const id of [...connection.pending.keys()]) {
+      const pending = this.removePending(connection, id);
+      pending?.reject(
         error ?? new BridgeError("NOT_CONNECTED", `connection closed during ${pending.method}`),
       );
-      connection.pending.delete(id);
     }
   }
 
@@ -582,6 +696,10 @@ export class BridgeServer {
     this.log.debug(`received ${method}${id === undefined ? "" : ` id=${id}`} size=${size}`);
     if (method === "ping" && id === undefined) {
       this.send(connection, { jsonrpc: "2.0", method: "pong" });
+    } else if (method === "approval.waitStarted" && id === undefined) {
+      this.onWaitStarted(connection, params);
+    } else if (method === "approval.waitStopped" && id === undefined) {
+      this.onWaitStopped(connection, params);
     } else if (method === "hello" && id !== undefined) {
       void this.onHello(connection, id, params);
     } else if (id !== undefined) {
@@ -633,13 +751,11 @@ export class BridgeServer {
   }
 
   private onResponse(connection: Connection, id: number, json: unknown, size: number): void {
-    const pending = connection.pending.get(id);
+    const pending = this.removePending(connection, id);
     if (!pending) {
       this.log.debug(`dropped late response id=${id} size=${size}`);
       return;
     }
-    connection.pending.delete(id);
-    clearTimeout(pending.timer);
     this.log.debug(
       `response ${pending.method} id=${id} ms=${Date.now() - pending.startedAt} size=${size}`,
     );

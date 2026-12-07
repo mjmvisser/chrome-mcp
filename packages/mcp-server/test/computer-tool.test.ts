@@ -69,7 +69,7 @@ describe("computer mouse actions", () => {
     expect(request).toHaveBeenCalledWith(
       "input.mouse",
       { tabId: 3, action: "left_click", ref: "ref_6", modifiers: ["shift"] },
-      { timeoutMs: 10_000 },
+      { timeoutMs: 10_000, signal: ctx.signal },
     );
     expect(result.isError).toBeUndefined();
     expect(text(result)).toBe('left_click at (612,431) hit button "Continue" [ref_6]');
@@ -126,7 +126,7 @@ describe("computer keyboard, scroll, and drag", () => {
     expect(request).toHaveBeenCalledWith(
       "input.key",
       { tabId: 3, keys: "cmd+a Backspace", repeat: 1 },
-      { timeoutMs: 10_000 },
+      { timeoutMs: 10_000, signal: ctx.signal },
     );
     expect(text(result)).toBe("key cmd+a x1, Backspace x1");
   });
@@ -154,7 +154,7 @@ describe("computer keyboard, scroll, and drag", () => {
     expect(request).toHaveBeenCalledWith(
       "input.type",
       { tabId: 3, text: "a\nbcdef" },
-      { timeoutMs: 15_000 },
+      { timeoutMs: 15_000, signal: ctx.signal },
     );
     expect(text(result)).toBe("type: inserted 7 characters");
   });
@@ -176,7 +176,7 @@ describe("computer keyboard, scroll, and drag", () => {
     expect(request).toHaveBeenCalledWith(
       "input.scroll",
       { tabId: 3, direction: "down", amount: 3 },
-      { timeoutMs: 5000 },
+      { timeoutMs: 5000, signal: ctx.signal },
     );
     expect(text(result)).toBe("scroll down 3 at (640,400): scrollX=0 scrollY=300 (CSS px)");
   });
@@ -197,7 +197,7 @@ describe("computer keyboard, scroll, and drag", () => {
     expect(request).toHaveBeenCalledWith(
       "input.drag",
       { tabId: 3, from: [1, 2], to: [30, 40], modifiers: [] },
-      { timeoutMs: 10_000 },
+      { timeoutMs: 10_000, signal: ctx.signal },
     );
     expect(text(result)).toBe("left_click_drag from (1,2) to (30,40) mode: dnd");
   });
@@ -223,7 +223,7 @@ describe("computer screenshot and zoom", () => {
     expect(request).toHaveBeenCalledWith(
       "capture.screenshot",
       { tabId: 3, format: "jpeg", quality: 80, tier: "standard" },
-      { timeoutMs: 10_000 },
+      { timeoutMs: 10_000, signal: ctx.signal },
     );
     const [img, meta] = result.content as [
       { type: string; data: string; mimeType: string },
@@ -245,7 +245,7 @@ describe("computer screenshot and zoom", () => {
     expect(request).toHaveBeenCalledWith(
       "capture.zoom",
       { tabId: 3, region: [100, 50, 200, 100], format: "png", quality: 50 },
-      { timeoutMs: 10_000 },
+      { timeoutMs: 10_000, signal: ctx.signal },
     );
     expect((result.content as { text?: string }[])[1]?.text).toMatch(
       /^imageId=img_\d+ size=200x100$/,
@@ -271,7 +271,7 @@ describe("computer screenshot and zoom", () => {
     expect(request).toHaveBeenCalledWith(
       "input.mouse",
       { tabId: 3, action: "left_click", coordinate: [1, 2], modifiers: [] },
-      { timeoutMs: 10_000 },
+      { timeoutMs: 10_000, signal: ctx.signal },
     );
   });
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { answer, track } from "./approval.js";
 import { test as harnessTest } from "./harness.js";
 import { builtExtensionDir, launchExtension } from "./launch.js";
 
@@ -143,10 +144,15 @@ harnessTest(
       const result = await harness.callTool("navigate", { tabId, url });
       expect(result.isError, `${host}: ${result.text}`).toBe(false);
     }
-    const blocked = await harness.callTool("navigate", {
-      tabId,
-      url: harness.fixtureUrl("index.html", "blocked.test"),
-    });
+    // A host outside the defaults waits for an approval (D-148).
+    const call = track(
+      harness.callTool("navigate", {
+        tabId,
+        url: harness.fixtureUrl("index.html", "blocked.test"),
+      }),
+    );
+    await answer(harness, "blocked.test", "Deny");
+    const blocked = await call.result;
     expect(blocked.isError).toBe(true);
     expect(blocked.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
   },

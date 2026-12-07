@@ -234,7 +234,7 @@ function timeoutError(timeoutMs: number, message?: string, hint?: string): Route
 
 /**
  * `js.evaluate` (TSD-06 section 6). The timer runs for `timeoutMs` minus the time since the
- * call arrived at the extension (D-096). If no time is left, the code does not run. When the
+ * call arrived at the extension (D-096), without the time of approval waits on the tab (D-152). If no time is left, the code does not run. When the
  * timer fires, the call fails with `TIMEOUT`, and a late result is dropped. The CDP `timeout`
  * stops synchronous code; Chrome then answers with an error, which also maps to `TIMEOUT`. Code
  * that runs after an `await` keeps running: Chrome refuses `Runtime.terminateExecution` from an
@@ -246,9 +246,9 @@ export async function jsEvaluate(
   context: CallContext,
 ): Promise<JsEvaluateResult> {
   const { tabId, code, timeoutMs } = params;
-  const remainingMs = timeoutMs - (Date.now() - context.arrivedAt);
+  const waitedMs = context.elapsedMs();
+  const remainingMs = timeoutMs - waitedMs;
   if (remainingMs <= 0) {
-    const waitedMs = Date.now() - context.arrivedAt;
     throw timeoutError(
       timeoutMs,
       `The code did not run: the call waited ${waitedMs} ms before it could start, and its timeoutMs is ${timeoutMs} ms.`,

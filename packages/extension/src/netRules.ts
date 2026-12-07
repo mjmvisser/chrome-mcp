@@ -1,12 +1,15 @@
 import {
+  compileHostRegex,
   compilePatternRegex,
-  matchesAllowlist,
   MAX_ALLOWLIST_PATTERNS,
 } from "@local-chrome-mcp/shared";
+import { checkHost, readApprovals } from "./approvals.js";
+import { blockedPageUrl } from "./permissions.js";
 import { getSettings, type SettingsChange } from "./settings.js";
 
 const BLOCK_RULE_ID = 1;
 const BLOCK_PAGE = "blocked.html";
+const ALLOW_PRIORITY = 2;
 
 /** The tabs in the MCP group plus the ids in `popupTabIds` (TSD-04 section 5.2). */
 async function mcpTabIds(): Promise<number[]> {
@@ -36,17 +39,21 @@ async function computeRules(): Promise<chrome.declarativeNetRequest.Rule[]> {
       condition: { tabIds, resourceTypes },
     },
   ];
-  for (const pattern of allowlist) {
-    if (rules.length > MAX_ALLOWLIST_PATTERNS) break;
-    const regexFilter = compilePatternRegex(pattern);
-    if (regexFilter === null) continue;
+  const allow = (regexFilter: string): void => {
     rules.push({
       id: BLOCK_RULE_ID + rules.length,
-      priority: 2,
+      priority: ALLOW_PRIORITY,
       action: { type: "allow" as chrome.declarativeNetRequest.RuleActionType },
       condition: { tabIds, resourceTypes, regexFilter, isUrlFilterCaseSensitive: false },
     });
+  };
+  for (const pattern of allowlist) {
+    if (rules.length > MAX_ALLOWLIST_PATTERNS) break;
+    const regexFilter = compilePatternRegex(pattern);
+    if (regexFilter !== null) allow(regexFilter);
   }
+  // Allow Once approves the host in all MCP tabs for the server process (D-149).
+  for (const host of (await readApprovals()).allowOnce) allow(compileHostRegex(host));
   return rules;
 }
 
@@ -92,8 +99,9 @@ export function handleTabGroupChanged(changeInfo: { groupId?: number }): void {
 }
 
 /**
- * Send an MCP tab that shows a blocked http(s) URL to the block page (TSD-04 section 5.2).
- * Does nothing in `all` mode, for an allowed URL, or for a tab outside the MCP set.
+ * Send an MCP tab that shows a blocked http(s) URL to the approval prompt (TSD-04 section 5.2).
+ * Does nothing in `all` mode, for a URL that passes the host check, or for a tab outside the
+ * MCP set. A denied host also goes there: the prompt shows "Denied".
  */
 export async function redirectIfBlocked(tabId: number, url: string): Promise<void> {
   let parsed: URL;
@@ -104,16 +112,11 @@ export async function redirectIfBlocked(tabId: number, url: string): Promise<voi
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
   if (url.startsWith(chrome.runtime.getURL(BLOCK_PAGE))) return;
-  const { allowlistMode, allowlist } = await getSettings();
+  const { allowlistMode } = await getSettings();
   if (allowlistMode === "all") return;
-  if (matchesAllowlist(allowlist, url)) return;
+  if ((await checkHost(url)) === "pass") return;
   if (!(await mcpTabIds()).includes(tabId)) return;
-  await sendToBlockPage(tabId, parsed.hostname);
-}
-
-async function sendToBlockPage(tabId: number, host: string): Promise<void> {
-  const page = chrome.runtime.getURL(BLOCK_PAGE);
-  await chrome.tabs.update(tabId, { url: `${page}?host=${encodeURIComponent(host)}` });
+  await chrome.tabs.update(tabId, { url: blockedPageUrl(parsed.hostname, url) });
 }
 
 /**

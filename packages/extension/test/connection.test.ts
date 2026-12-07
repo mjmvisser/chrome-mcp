@@ -19,13 +19,17 @@ import {
   handleSettingsChange,
   KEEPALIVE_ALARM,
   resetConnectionForTests,
+  sendNotification,
+  setCancelHandler,
   setRequestHandler,
 } from "../src/connection.js";
 import { RouterError } from "../src/router.js";
 import { DEFAULT_SETTINGS, handleStorageChanged } from "../src/settings.js";
 
 class FakeWebSocket {
+  static readonly OPEN = 1;
   static instances: FakeWebSocket[] = [];
+  readyState = FakeWebSocket.OPEN;
   readonly sent: Record<string, unknown>[] = [];
   closed = false;
   closeCode: number | undefined;
@@ -504,6 +508,37 @@ describe("connection", () => {
       jsonrpc: "2.0",
       id: 9,
       error: { code: -32000, message: "gone", data: { code: "TAB_NOT_FOUND" } },
+    });
+  });
+
+  it("BP-22: request.cancel calls the cancel handler, and the request gets no response", async () => {
+    setSettings({});
+    const ws = await connectFully();
+    let finish!: (value: unknown) => void;
+    setRequestHandler(() => new Promise((resolve) => (finish = resolve)));
+    const cancelled: number[] = [];
+    setCancelHandler((id) => cancelled.push(id));
+    ws.receive({ jsonrpc: "2.0", id: 8, method: "slow" });
+    await flush();
+    ws.receive({ jsonrpc: "2.0", method: "request.cancel", params: { requestId: 8 } });
+    ws.receive({ jsonrpc: "2.0", method: "request.cancel", params: { requestId: 99 } });
+    expect(cancelled).toEqual([8]);
+    const before = ws.sent.length;
+    finish({ late: true });
+    await flush();
+    expect(ws.sent.slice(before)).toEqual([]);
+  });
+
+  it("sends approval wait notifications only on a socket with a verified hello", async () => {
+    setSettings({});
+    sendNotification("approval.waitStarted", { requestId: 1, tabId: 2, host: "a.test" });
+    const ws = await connectFully();
+    expect(ws.sent.some((m) => m.method === "approval.waitStarted")).toBe(false);
+    sendNotification("approval.waitStopped", { requestId: 1, tabId: 2 });
+    expect(ws.sent.at(-1)).toEqual({
+      jsonrpc: "2.0",
+      method: "approval.waitStopped",
+      params: { requestId: 1, tabId: 2 },
     });
   });
 

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { promptPages } from "./approval.js";
 import {
   envWithoutServerSettings,
   expect,
@@ -23,13 +24,11 @@ async function newTab(harness: Harness): Promise<number> {
   return Number(match?.[1]);
 }
 
-test("PL-1: a blocked plan domain is listed, and after Approve navigate to it succeeds", async ({
+test("PL-1, AP-12: a blocked plan domain is listed; after Approve, navigate to it shows no approval prompt", async ({
   harness,
 }) => {
   const tabId = await newTab(harness);
   const target = harness.fixtureUrl("index.html", "blocked.test");
-  const before = await harness.callTool("navigate", { tabId, url: target });
-  expect(before.text).toMatch(/^DOMAIN_NOT_ALLOWED:/);
 
   const plan = await harness.callTool("update_plan", {
     title: "Visit the blocked site",
@@ -57,6 +56,7 @@ test("PL-1: a blocked plan domain is listed, and after Approve navigate to it su
   const after = await harness.callTool("navigate", { tabId, url: target });
   expect(after.isError, after.text).toBe(false);
   expect(after.text).toContain(`Navigated to ${target}`);
+  expect(promptPages(harness, "blocked.test")).toHaveLength(0);
 });
 
 test.describe("EX-13", () => {

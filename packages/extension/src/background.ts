@@ -30,10 +30,12 @@ import {
   tabsContext,
 } from "./agentWindow.js";
 import {
-  handleAllowlistChange,
+  APPROVALS_KEY,
   handleApprovalMessage,
+  handleApprovalSettingsChange,
   handleSocketClosed,
   handleTabClosed,
+  setWaitNotifier,
 } from "./approvals.js";
 import { captureScreenshot, captureZoom } from "./capture.js";
 import {
@@ -43,6 +45,8 @@ import {
   handleAlarm,
   handleSettingsChange,
   reconnectNow,
+  sendNotification,
+  setCancelHandler,
   setRequestHandler,
   setStateListener,
 } from "./connection.js";
@@ -69,7 +73,7 @@ import { pageFind, pageRead } from "./pageRead.js";
 import { planSet } from "./plan.js";
 import { tabsCreateChecked } from "./permissions.js";
 import { parsePopupMessage } from "./popupModel.js";
-import { registerMethod, route } from "./router.js";
+import { cancelRequest, registerMethod, route } from "./router.js";
 import { handleStorageChanged } from "./settings.js";
 import { pageUpload, uploadPath } from "./upload.js";
 import { windowResize } from "./window.js";
@@ -87,8 +91,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   handleStorageChanged(changes, area, (change) => {
     void handleSettingsChange(change.oldValue, change.newValue);
     handleRulesSettingsChange(change);
-    handleAllowlistChange(change.newValue.allowlist);
+    void handleApprovalSettingsChange(change.newValue);
   });
+  // The Allow Once hosts have allow rules (TSD-04 section 6.3, D-149).
+  if (area === "session" && APPROVALS_KEY in changes) refreshNetRules();
 });
 
 chrome.tabs.onCreated.addListener((tab) => {
@@ -96,7 +102,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   void handleTabRemoved(tabId);
-  handleTabClosed(tabId);
+  void handleTabClosed(tabId);
 });
 
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -131,7 +137,7 @@ registerMethod("tabs.context", {
 registerMethod("tabs.create", {
   gated: false,
   params: TabsCreateParamsSchema,
-  handler: (p) => tabsCreateChecked(p),
+  handler: (p, context) => tabsCreateChecked(p, context),
 });
 // `tabs.navigate` checks the target URL itself, so the gate skips the current URL (D-047).
 // It must work on a page that refuses a debugger (D-082).
@@ -237,6 +243,8 @@ registerMethod("dialog.handle", {
 });
 
 setRequestHandler(route);
+setCancelHandler(cancelRequest);
+setWaitNotifier(sendNotification);
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender) => {
   void handleApprovalMessage(raw, sender);

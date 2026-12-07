@@ -4,17 +4,24 @@ import {
   cancelWait,
   checkHost,
   deniedMessage,
-  handleAllowlistChange,
+  endWait,
   handleApprovalMessage,
+  handleApprovalSettingsChange,
   handleSocketClosed,
   handleTabClosed,
   readApprovals,
   resetApprovalsForTests,
   setSessionId,
+  setWaitNotifier,
   startWait,
+  stoppedMs,
   type WaitEnd,
 } from "../src/approvals.js";
+import { updateNetRules } from "../src/netRules.js";
 import { DEFAULT_SETTINGS } from "../src/settings.js";
+
+// The network rules have their own tests (netRules.test.ts).
+vi.mock("../src/netRules.js", () => ({ updateNetRules: vi.fn(() => Promise.resolve()) }));
 
 const EXT_ID = "abcdefghijklmnopabcdefghijklmnop";
 const PAGE = `chrome-extension://${EXT_ID}/blocked.html`;
@@ -37,8 +44,13 @@ function area(): { data: Record<string, unknown> } & Record<string, unknown> {
 
 let local: ReturnType<typeof area>;
 let session: ReturnType<typeof area>;
+/** The tabs that `chrome.tabs.query` returns. */
+let openTabs: { id: number; url?: string; pendingUrl?: string }[];
+let tabUpdate: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  openTabs = [];
+  tabUpdate = vi.fn(() => Promise.resolve());
   local = area();
   session = area();
   session.data["groupId"] = GROUP_ID;
@@ -49,6 +61,8 @@ beforeEach(() => {
       get: vi.fn((tabId: number) =>
         Promise.resolve({ id: tabId, groupId: tabId === OUTSIDE_TAB ? -1 : GROUP_ID }),
       ),
+      query: vi.fn(() => Promise.resolve(openTabs)),
+      update: tabUpdate,
     },
   });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -254,7 +268,7 @@ describe("AP-13: events that stop a wait", () => {
   it("the tab closes: the waits on that tab stop with tabClosed", async () => {
     const wait = startWait(1, MCP_TAB, "https://blocked.test/");
     const other = track(startWait(2, OTHER_TAB, "https://blocked.test/"));
-    handleTabClosed(MCP_TAB);
+    await handleTabClosed(MCP_TAB);
     expect(await wait).toBe("tabClosed");
     await flush();
     expect(other.end).toBeUndefined();
@@ -285,10 +299,139 @@ describe("AP-13: events that stop a wait", () => {
     const wait = startWait(1, MCP_TAB, "https://www.blocked.test/");
     const port = startWait(2, MCP_TAB, "http://localhost:3000/");
     const other = track(startWait(3, OTHER_TAB, "https://other.test/"));
-    handleAllowlistChange(["blocked.test", "localhost:3000"]);
+    await handleApprovalSettingsChange({
+      allowlistMode: "allowlist",
+      allowlist: ["blocked.test", "localhost:3000"],
+    });
     expect(await wait).toBe("allowlist");
     expect(await port).toBe("allowlist");
     await flush();
     expect(other.end).toBeUndefined();
+  });
+});
+
+/** The approval prompt page for `host` and the blocked URL `url`. */
+function promptUrl(host: string, url: string): string {
+  return `${PAGE}?host=${host}&url=${encodeURIComponent(url)}`;
+}
+
+describe("approval prompt tabs (TSD-04 section 6.4, D-156)", () => {
+  it("the first wait for a host sends its tab to the prompt; a second wait for the host does not", async () => {
+    void startWait(1, MCP_TAB, "https://blocked.test/a");
+    void startWait(2, OTHER_TAB, "https://blocked.test/b");
+    await flush();
+    expect(tabUpdate).toHaveBeenCalledTimes(1);
+    expect(tabUpdate).toHaveBeenCalledWith(MCP_TAB, {
+      url: promptUrl("blocked.test", "https://blocked.test/a"),
+    });
+  });
+
+  it("a tab that shows the prompt for the host already keeps it", async () => {
+    openTabs = [{ id: OTHER_TAB, url: promptUrl("blocked.test", "https://blocked.test/x") }];
+    void startWait(1, MCP_TAB, "https://blocked.test/a");
+    await flush();
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("after Allow Once, each prompt tab for the host without a wait loads its blocked URL", async () => {
+    openTabs = [
+      { id: MCP_TAB, url: promptUrl("blocked.test", "https://blocked.test/a") },
+      { id: OTHER_TAB, url: promptUrl("blocked.test", "https://blocked.test/b") },
+      { id: 13, url: promptUrl("other.test", "https://other.test/") },
+      { id: OUTSIDE_TAB, url: promptUrl("blocked.test", "https://blocked.test/c") },
+    ];
+    const wait = startWait(1, MCP_TAB, "https://blocked.test/a");
+    await flush();
+    await answer("allowOnce");
+    expect(await wait).toBe("allowOnce");
+    // The tab of the wait loads the URL itself. The rules allow the host before the load.
+    expect(tabUpdate.mock.calls).toEqual([[OTHER_TAB, { url: "https://blocked.test/b" }]]);
+    expect(updateNetRules).toHaveBeenCalled();
+  });
+
+  it("after Deny, no prompt tab loads", async () => {
+    openTabs = [{ id: OTHER_TAB, url: promptUrl("blocked.test", "https://blocked.test/b") }];
+    await answer("deny");
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("a prompt with a blocked URL of another host does not load", async () => {
+    openTabs = [{ id: OTHER_TAB, url: promptUrl("blocked.test", "https://evil.test/") }];
+    await answer("allowOnce");
+    expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("the prompt tab closes: the tab of the next waiting call gets the prompt", async () => {
+    openTabs = [{ id: MCP_TAB, url: promptUrl("blocked.test", "https://blocked.test/a") }];
+    const first = startWait(1, MCP_TAB, "https://blocked.test/a");
+    const second = track(startWait(2, OTHER_TAB, "https://blocked.test/b"));
+    openTabs = [];
+    await handleTabClosed(MCP_TAB);
+    expect(await first).toBe("tabClosed");
+    expect(second.end).toBeUndefined();
+    expect(tabUpdate).toHaveBeenCalledWith(OTHER_TAB, {
+      url: promptUrl("blocked.test", "https://blocked.test/b"),
+    });
+  });
+
+  it("an allowlist change loads the prompt tabs of the matching hosts", async () => {
+    openTabs = [
+      { id: OTHER_TAB, url: promptUrl("blocked.test", "https://blocked.test/b") },
+      { id: 13, url: promptUrl("other.test", "https://other.test/") },
+    ];
+    await handleApprovalSettingsChange({ allowlistMode: "allowlist", allowlist: ["blocked.test"] });
+    expect(tabUpdate.mock.calls).toEqual([[OTHER_TAB, { url: "https://blocked.test/b" }]]);
+  });
+});
+
+describe("D-157: a change to all mode", () => {
+  it("stops each wait like Allow Once; the lists do not change", async () => {
+    session.data[APPROVALS_KEY] = { sessionId: "S", allowOnce: ["a.test"], denied: ["no.test"] };
+    const first = startWait(1, MCP_TAB, "https://blocked.test/");
+    const second = startWait(2, OTHER_TAB, "https://other.test/");
+    await handleApprovalSettingsChange({ allowlistMode: "all", allowlist: [] });
+    expect(await first).toBe("allMode");
+    expect(await second).toBe("allMode");
+    expect(await readApprovals()).toEqual({
+      sessionId: "S",
+      allowOnce: ["a.test"],
+      denied: ["no.test"],
+    });
+  });
+});
+
+describe("D-152: wait notifications and the stopped time of a tab", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("sends approval.waitStarted and approval.waitStopped for each wait", async () => {
+    const notes: [string, Record<string, unknown>][] = [];
+    setWaitNotifier((method, params) => notes.push([method, params]));
+    const wait = startWait(5, MCP_TAB, "https://blocked.test/");
+    cancelWait(5);
+    await wait;
+    expect(notes).toEqual([
+      ["approval.waitStarted", { requestId: 5, tabId: MCP_TAB, host: "blocked.test" }],
+      ["approval.waitStopped", { requestId: 5, tabId: MCP_TAB }],
+    ]);
+  });
+
+  it("counts the time while the tab has at least one wait", () => {
+    expect(stoppedMs(MCP_TAB)).toBe(0);
+    void startWait(1, MCP_TAB, "https://blocked.test/");
+    vi.advanceTimersByTime(1000);
+    void startWait(2, MCP_TAB, "https://other.test/");
+    vi.advanceTimersByTime(500);
+    endWait(1, "allowOnce");
+    vi.advanceTimersByTime(500);
+    expect(stoppedMs(MCP_TAB)).toBe(2000);
+    expect(stoppedMs(OTHER_TAB)).toBe(0);
+    endWait(2, "allowOnce");
+    vi.advanceTimersByTime(3000);
+    expect(stoppedMs(MCP_TAB)).toBe(2000);
   });
 });

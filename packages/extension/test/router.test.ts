@@ -8,11 +8,18 @@ import {
   handleFileChooserOpened,
   resetDialogsForTests,
 } from "../src/dialogs.js";
-import { gateTab } from "../src/permissions.js";
-import { registerMethod, resetRouterForTests, route, RouterError } from "../src/router.js";
+import { endWait, resetApprovalsForTests, startWait } from "../src/approvals.js";
+import { CancelledError, gateTab, type GateCall } from "../src/permissions.js";
+import {
+  cancelRequest,
+  registerMethod,
+  resetRouterForTests,
+  route,
+  RouterError,
+} from "../src/router.js";
 
 vi.mock("../src/permissions.js", async (importOriginal) => ({
-  GateError: (await importOriginal<typeof import("../src/permissions.js")>()).GateError,
+  ...(await importOriginal<typeof import("../src/permissions.js")>()),
   gateTab: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock("../src/debugger.js", () => ({
@@ -29,10 +36,14 @@ beforeEach(() => {
   resetDialogsForTests();
   vi.mocked(attach).mockClear();
   vi.mocked(attachIfPossible).mockClear();
+  resetApprovalsForTests();
   vi.stubGlobal("chrome", {
     storage: {
       session: { get: vi.fn(() => Promise.resolve({})), set: vi.fn(() => Promise.resolve()) },
     },
+    // `startWait` looks for a tab that shows the approval prompt.
+    tabs: { query: vi.fn(() => Promise.resolve([])), update: vi.fn(() => Promise.resolve()) },
+    runtime: { getURL: (path: string) => `chrome-extension://abc/${path}` },
   });
 });
 afterEach(() => {
@@ -174,7 +185,11 @@ describe("router", () => {
     vi.mocked(gateTab).mockRejectedValueOnce(new Error("blocked"));
     register("g", true);
     await expect(route("g", { tabId: 5, label: "a" })).rejects.toThrow("blocked");
-    expect(gateTab).toHaveBeenCalledWith(5);
+    expect(gateTab).toHaveBeenCalledWith(
+      5,
+      { skipUrlChecks: false },
+      expect.objectContaining({ requestId: expect.any(Number) as unknown }),
+    );
     expect(log).toEqual([]);
   });
 
@@ -185,8 +200,12 @@ describe("router", () => {
       params: callParams,
       handler: () => Promise.resolve("ok"),
     });
-    await route("n", { tabId: 5, label: "a" });
-    expect(gateTab).toHaveBeenCalledWith(5, { skipUrlChecks: true });
+    await route("n", { tabId: 5, label: "a" }, 42);
+    expect(gateTab).toHaveBeenCalledWith(
+      5,
+      { skipUrlChecks: true },
+      expect.objectContaining({ requestId: 42 }),
+    );
   });
 
   it("skips the gate for an ungated method", async () => {
@@ -372,7 +391,7 @@ describe("TSD-04 section 8: interruptions", () => {
 
 describe("D-051: queue deadline", () => {
   const slowParams = z.object({ tabId: z.number(), label: z.string(), timeoutMs: z.number() });
-  let handled: { label: string; waitedMs: number; arrivedAt: number }[];
+  let handled: { label: string; waitedMs: number }[];
   let release: (() => void)[];
 
   beforeEach(() => {
@@ -386,7 +405,7 @@ describe("D-051: queue deadline", () => {
         gated: true,
         params: slowParams,
         handler: (p, context) => {
-          handled.push({ label: p.label, ...context });
+          handled.push({ label: p.label, waitedMs: context.elapsedMs() });
           return new Promise<unknown>((resolve) => release.push(() => resolve("done")));
         },
       });
@@ -409,8 +428,7 @@ describe("D-051: queue deadline", () => {
     expect(gateTab).toHaveBeenCalledTimes(1);
   });
 
-  it("a navigate that starts in time gets the time it waited and its arrival time (D-096)", async () => {
-    const arrivedAt = Date.now();
+  it("a navigate that starts in time gets the time since its arrival (D-096)", async () => {
     const first = route("tabs.navigate", { tabId: 1, label: "a", timeoutMs: 1000 });
     const second = route("tabs.navigate", { tabId: 1, label: "b", timeoutMs: 1000 });
     await tick();
@@ -419,8 +437,8 @@ describe("D-051: queue deadline", () => {
     await first;
     await tick();
     expect(handled).toEqual([
-      { label: "a", waitedMs: 0, arrivedAt },
-      { label: "b", waitedMs: 2999, arrivedAt },
+      { label: "a", waitedMs: 0 },
+      { label: "b", waitedMs: 2999 },
     ]);
     release[1]?.();
     await second;
@@ -488,7 +506,7 @@ describe("EX-25: discarded tab (D-091)", () => {
       storage: {
         session: { get: vi.fn(() => Promise.resolve({})), set: vi.fn(() => Promise.resolve()) },
       },
-      tabs: { reload },
+      tabs: { reload, onRemoved: event(new Set()) },
       webNavigation: { onCompleted: event(completed), onErrorOccurred: event(errored) },
     });
     registerMethod("g", {
@@ -539,7 +557,7 @@ describe("EX-25: discarded tab (D-091)", () => {
       handler: () => Promise.resolve("ok"),
     });
     const call = route("input.scroll", { tabId: 5 });
-    const failed = expect(call).rejects.toMatchObject({ errorCode: "TIMEOUT" });
+    const failed = expect(call).rejects.toMatchObject({ code: "TIMEOUT" });
     await vi.advanceTimersByTimeAsync(4999);
     expect(order).toEqual(["reload"]);
     await vi.advanceTimersByTimeAsync(1);
@@ -598,5 +616,127 @@ describe("EX-25: discarded tab (D-091)", () => {
     vi.mocked(gateTab).mockResolvedValue({ discarded: false } as chrome.tabs.Tab);
     expect(await route("g", { tabId: 5 })).toBe("ok");
     expect(order).toEqual(["attach", "handler"]);
+  });
+});
+
+describe("request.cancel (TSD-01 section 9.2, D-155)", () => {
+  let started: string[];
+  let release: Map<string, () => void>;
+
+  beforeEach(() => {
+    vi.mocked(gateTab).mockReset();
+    vi.mocked(gateTab).mockResolvedValue({} as chrome.tabs.Tab);
+    resetRouterForTests();
+    started = [];
+    release = new Map();
+    registerMethod("g", {
+      gated: true,
+      params: callParams,
+      handler: (p) => {
+        started.push(p.label);
+        return new Promise<unknown>((resolve) => release.set(p.label, () => resolve(p.label)));
+      },
+    });
+  });
+
+  it("a queued call leaves the queue and does not run", async () => {
+    const a = route("g", { tabId: 1, label: "a" }, 1);
+    const b = route("g", { tabId: 1, label: "b" }, 2).catch((err: unknown) => err);
+    const c = route("g", { tabId: 1, label: "c" }, 3);
+    await tick();
+    cancelRequest(2);
+    release.get("a")?.();
+    expect(await a).toBe("a");
+    expect(await b).toBeInstanceOf(CancelledError);
+    await tick();
+    expect(started).toEqual(["a", "c"]);
+    release.get("c")?.();
+    expect(await c).toBe("c");
+  });
+
+  it("a running call continues to its end; an unknown id does nothing", async () => {
+    const a = route("g", { tabId: 1, label: "a" }, 1);
+    await tick();
+    cancelRequest(1);
+    cancelRequest(99);
+    release.get("a")?.();
+    expect(await a).toBe("a");
+  });
+
+  it("a call that waits for an approval stops the wait", async () => {
+    vi.mocked(gateTab).mockImplementationOnce(async (tabId: number, _o, call: GateCall) => {
+      const end = await startWait(call.requestId, tabId, "https://blocked.test/");
+      if (end === "cancelled") throw new CancelledError(call.requestId);
+      return {} as chrome.tabs.Tab;
+    });
+    const a = route("g", { tabId: 1, label: "a" }, 7).catch((err: unknown) => err);
+    await tick();
+    cancelRequest(7);
+    expect(await a).toBeInstanceOf(CancelledError);
+    expect(started).toEqual([]);
+  });
+});
+
+describe("D-152: the deadline stops while the tab has an approval wait", () => {
+  const slowParams = z.object({ tabId: z.number(), label: z.string(), timeoutMs: z.number() });
+  let handled: { label: string; waitedMs: number }[];
+  let release: (() => void)[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.mocked(gateTab).mockReset();
+    vi.mocked(gateTab).mockResolvedValue({} as chrome.tabs.Tab);
+    resetRouterForTests();
+    handled = [];
+    release = [];
+    registerMethod("tabs.navigate", {
+      gated: true,
+      params: slowParams,
+      handler: (p, context) => {
+        handled.push({ label: p.label, waitedMs: context.elapsedMs() });
+        return new Promise<unknown>((resolve) => release.push(() => resolve("done")));
+      },
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a queued call runs after a long wait and gets the time without the wait", async () => {
+    // timeoutMs 1000 gives a deadline of 3000 ms.
+    const first = route("tabs.navigate", { tabId: 1, label: "a", timeoutMs: 1000 });
+    const second = route("tabs.navigate", { tabId: 1, label: "b", timeoutMs: 1000 });
+    await tick();
+    vi.advanceTimersByTime(1000);
+    void startWait(99, 1, "https://blocked.test/");
+    vi.advanceTimersByTime(60_000);
+    // A wait on another tab does not stop this clock.
+    void startWait(98, 2, "https://blocked.test/");
+    endWait(99, "allowOnce");
+    vi.advanceTimersByTime(1500);
+    release[0]?.();
+    await first;
+    await tick();
+    expect(handled).toEqual([
+      { label: "a", waitedMs: 0 },
+      { label: "b", waitedMs: 2500 },
+    ]);
+    release[1]?.();
+    await second;
+  });
+
+  it("after the wait, a queued call fails with TIMEOUT when its remaining time ends", async () => {
+    const first = route("tabs.navigate", { tabId: 1, label: "a", timeoutMs: 1000 });
+    const second = route("tabs.navigate", { tabId: 1, label: "b", timeoutMs: 1000 });
+    const failure = second.catch((e: unknown) => e);
+    await tick();
+    void startWait(99, 1, "https://blocked.test/");
+    vi.advanceTimersByTime(60_000);
+    endWait(99, "allowOnce");
+    vi.advanceTimersByTime(3000);
+    release[0]?.();
+    await first;
+    expect(await failure).toMatchObject({ errorCode: "TIMEOUT" });
+    expect(handled.map((h) => h.label)).toEqual(["a"]);
   });
 });

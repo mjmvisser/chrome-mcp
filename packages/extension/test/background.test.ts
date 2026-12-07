@@ -12,6 +12,7 @@ vi.mock("../src/router.js", () => ({
     registrations.set(name, def);
   },
   route: vi.fn(),
+  cancelRequest: vi.fn(),
 }));
 
 /** A chrome stub where each property is an object and each call returns a promise. */

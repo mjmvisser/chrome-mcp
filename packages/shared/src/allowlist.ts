@@ -163,6 +163,15 @@ export function compilePatternRegex(patternText: string): string | null {
   return `^${explicit("https?")}`;
 }
 
+/**
+ * An RE2 `regexFilter` for one host only, any port, http and https. The network rules use it for
+ * the Allow Once hosts (TSD-04 section 6.3, D-149). Match it case-insensitively.
+ */
+export function compileHostRegex(host: string): string {
+  const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return `^https?://${USERINFO}${escaped}(?::[0-9]*)?${URL_END}`;
+}
+
 /** True when any pattern in `allowlist` matches `url`. */
 export function matchesAllowlist(allowlist: readonly string[], url: string): boolean {
   return allowlist.some((pattern) => matchesPattern(pattern, url));

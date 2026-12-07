@@ -1,6 +1,7 @@
 import { matchesAllowlist } from "@local-chrome-mcp/shared";
 import { isMcpTab } from "./agentWindow.js";
-import { blockedHost } from "./permissions.js";
+import { updateNetRules } from "./netRules.js";
+import { blockedHost, blockedPageUrl, blockedTarget } from "./permissions.js";
 import { addPattern, DUPLICATE_PATTERN_TEXT } from "./popupModel.js";
 import { getSettings, updateSettings } from "./settings.js";
 
@@ -21,10 +22,26 @@ export type HostCheck = "pass" | "denied" | "wait";
 
 /**
  * Why a wait stopped. `allowlist` is a popup change of the allowlist that matches the host.
- * `cancelled` is `request.cancel`. `socketClosed` is a session stop or a takeover.
+ * `allMode` is a popup change of the mode to `all` (D-157). `cancelled` is `request.cancel`.
+ * `socketClosed` is a session stop or a takeover.
  */
 export type WaitEnd =
-  "allowOnce" | "allowAlways" | "allowlist" | "deny" | "tabClosed" | "cancelled" | "socketClosed";
+  | "allowOnce"
+  | "allowAlways"
+  | "allowlist"
+  | "allMode"
+  | "deny"
+  | "tabClosed"
+  | "cancelled"
+  | "socketClosed";
+
+/** The ends that let the call continue: the tab then loads the blocked URL. */
+export function isAllowEnd(end: WaitEnd): boolean {
+  return end === "allowOnce" || end === "allowAlways" || end === "allowlist" || end === "allMode";
+}
+
+/** Sends a bridge notification if the socket is open. `background.ts` sets it. */
+export type WaitNotifier = (method: string, params: Record<string, unknown>) => void;
 
 interface Wait {
   tabId: number;
@@ -37,6 +54,12 @@ const EMPTY: ApprovalState = { sessionId: "", allowOnce: [], denied: [] };
 
 /** The approval waits, by request id. They are in memory only (TSD-04 section 6.4). */
 const waits = new Map<number, Wait>();
+/**
+ * The time that each tab had an approval wait (D-152). `since` is set while the tab has a wait.
+ * The call deadlines subtract this time (TSD-04 section 2).
+ */
+const stopped = new Map<number, { totalMs: number; since: number | undefined }>();
+let notifier: WaitNotifier | null = null;
 /** Writes of the approval state run one after another, so no write loses a host. */
 let chain: Promise<unknown> = Promise.resolve();
 
@@ -92,35 +115,143 @@ export async function checkHost(url: string): Promise<HostCheck> {
   return "wait";
 }
 
-/**
- * Start an approval wait for the request `requestId` on the tab `tabId`. `url` is the blocked
- * URL. The promise resolves when the wait stops, and never rejects.
- */
-export function startWait(requestId: number, tabId: number, url: string): Promise<WaitEnd> {
-  return new Promise((resolve) => {
-    waits.set(requestId, { tabId, host: hostOf(url), url, resolve });
-  });
+/** Register the sender of `approval.waitStarted` and `approval.waitStopped`. Pass null to remove it. */
+export function setWaitNotifier(fn: WaitNotifier | null): void {
+  notifier = fn;
 }
 
-function stopWaits(match: (wait: Wait) => boolean, end: WaitEnd): void {
-  for (const [requestId, wait] of waits) {
+/**
+ * The time in ms that the tab `tabId` had an approval wait, up to now (D-152). The value does not
+ * change while the tab has no wait, so a clock that subtracts it stops during a wait.
+ */
+export function stoppedMs(tabId: number): number {
+  const entry = stopped.get(tabId);
+  if (!entry) return 0;
+  return entry.totalMs + (entry.since === undefined ? 0 : Date.now() - entry.since);
+}
+
+function hasWait(tabId: number): boolean {
+  for (const wait of waits.values()) if (wait.tabId === tabId) return true;
+  return false;
+}
+
+/** The MCP tabs that show `blocked.html`, with the host and the blocked URL of the prompt. */
+async function promptTabs(): Promise<{ tabId: number; host: string; url: string }[]> {
+  const found: { tabId: number; host: string; url: string }[] = [];
+  for (const tab of await chrome.tabs.query({})) {
+    const shown = tab.pendingUrl || tab.url || "";
+    const host = blockedHost(shown);
+    if (host === undefined || tab.id === undefined || !(await isMcpTab(tab.id))) continue;
+    found.push({ tabId: tab.id, host, url: blockedTarget(shown) });
+  }
+  return found;
+}
+
+/**
+ * Send the tab to the approval prompt for `url`, if no MCP tab shows the prompt for its host
+ * (TSD-04 section 6.4, step 1).
+ */
+async function showPrompt(tabId: number, url: string): Promise<void> {
+  const host = hostOf(url);
+  if ((await promptTabs()).some((prompt) => prompt.host === host)) return;
+  await chrome.tabs.update(tabId, { url: blockedPageUrl(host, url) });
+}
+
+function logPromptError(err: unknown): void {
+  console.error("approvals: cannot show the approval prompt", err);
+}
+
+/**
+ * Start an approval wait for the request `requestId` on the tab `tabId`. `url` is the blocked
+ * URL. The first wait for a host sends its tab to the approval prompt. Later waits for the host
+ * use that prompt. The promise resolves when the wait stops, and never rejects.
+ */
+export function startWait(requestId: number, tabId: number, url: string): Promise<WaitEnd> {
+  const host = hostOf(url);
+  const first = ![...waits.values()].some((wait) => wait.host === host);
+  const promise = new Promise<WaitEnd>((resolve) => {
+    if (!hasWait(tabId)) {
+      const entry = stopped.get(tabId) ?? { totalMs: 0, since: undefined };
+      entry.since = Date.now();
+      stopped.set(tabId, entry);
+    }
+    waits.set(requestId, { tabId, host, url, resolve });
+  });
+  notifier?.("approval.waitStarted", { requestId, tabId, host });
+  if (first) showPrompt(tabId, url).catch(logPromptError);
+  return promise;
+}
+
+/** Stop one wait. An unknown request id does nothing. */
+export function endWait(requestId: number, end: WaitEnd): void {
+  const wait = waits.get(requestId);
+  if (!wait) return;
+  waits.delete(requestId);
+  if (!hasWait(wait.tabId)) {
+    const entry = stopped.get(wait.tabId);
+    if (entry?.since !== undefined) {
+      entry.totalMs += Date.now() - entry.since;
+      entry.since = undefined;
+    }
+  }
+  notifier?.("approval.waitStopped", { requestId, tabId: wait.tabId });
+  wait.resolve(end);
+}
+
+/** Stop the matching waits. Returns the tabs of the stopped waits. */
+function stopWaits(match: (wait: Wait) => boolean, end: WaitEnd): Set<number> {
+  const tabs = new Set<number>();
+  for (const [requestId, wait] of [...waits]) {
     if (!match(wait)) continue;
-    waits.delete(requestId);
-    wait.resolve(end);
+    tabs.add(wait.tabId);
+    endWait(requestId, end);
+  }
+  return tabs;
+}
+
+/**
+ * Each MCP tab with the approval prompt for an approved host loads its blocked URL (D-156). The
+ * tabs in `skip` belong to calls that load the URL themselves.
+ */
+async function loadPrompts(
+  approved: (prompt: { host: string; url: string }) => boolean,
+  skip: Set<number>,
+): Promise<void> {
+  const prompts = (await promptTabs()).filter(
+    (prompt) => prompt.url !== "" && approved(prompt) && !skip.has(prompt.tabId),
+  );
+  if (prompts.length === 0) return;
+  // The network rules must allow the host before the load (TSD-04 section 6.3).
+  await updateNetRules();
+  for (const prompt of prompts) {
+    await chrome.tabs.update(prompt.tabId, { url: prompt.url }).catch((err: unknown) => {
+      console.error("approvals: cannot load the blocked URL", err);
+    });
   }
 }
 
 /** `request.cancel` (TSD-01 section 9.2). An unknown request id does nothing. */
 export function cancelWait(requestId: number): void {
-  const wait = waits.get(requestId);
-  if (!wait) return;
-  waits.delete(requestId);
-  wait.resolve("cancelled");
+  endWait(requestId, "cancelled");
 }
 
-/** `chrome.tabs.onRemoved`: the waits on the tab stop with `tabClosed`. */
-export function handleTabClosed(tabId: number): void {
+/**
+ * `chrome.tabs.onRemoved`: the waits on the tab stop with `tabClosed`. If other calls wait for a
+ * host and no tab shows its approval prompt now, the tab of the next waiting call gets it.
+ */
+export async function handleTabClosed(tabId: number): Promise<void> {
   stopWaits((wait) => wait.tabId === tabId, "tabClosed");
+  const next = new Map<string, Wait>();
+  for (const wait of waits.values()) if (!next.has(wait.host)) next.set(wait.host, wait);
+  if (next.size === 0) return;
+  const shown = new Set((await promptTabs()).map((prompt) => prompt.host));
+  for (const [host, wait] of next) {
+    // The wait can stop during the tab query.
+    if (shown.has(host) || ![...waits.values()].includes(wait)) continue;
+    await chrome.tabs
+      .update(wait.tabId, { url: blockedPageUrl(host, wait.url) })
+      .catch(logPromptError);
+  }
 }
 
 /** The socket closed: all waits stop. The server fails the calls with the bridge error. */
@@ -128,9 +259,22 @@ export function handleSocketClosed(): void {
   stopWaits(() => true, "socketClosed");
 }
 
-/** A change of the allowlist stops each wait whose URL the new allowlist matches (D-156). */
-export function handleAllowlistChange(allowlist: readonly string[]): void {
-  stopWaits((wait) => matchesAllowlist(allowlist, wait.url), "allowlist");
+/**
+ * A change of the settings. A change to `all` mode stops each wait (D-157). In `allowlist` mode,
+ * a change of the allowlist stops each wait whose URL the new allowlist matches, and the prompt
+ * tabs of the matching hosts load their blocked URLs, as for Allow Always (D-156).
+ */
+export async function handleApprovalSettingsChange(settings: {
+  allowlistMode: string;
+  allowlist: readonly string[];
+}): Promise<void> {
+  if (settings.allowlistMode === "all") {
+    stopWaits(() => true, "allMode");
+    return;
+  }
+  const matches = (url: string): boolean => matchesAllowlist(settings.allowlist, url);
+  const loading = stopWaits((wait) => matches(wait.url), "allowlist");
+  await loadPrompts((prompt) => matches(prompt.url), loading);
 }
 
 /**
@@ -182,11 +326,14 @@ export async function handleApprovalMessage(
       state[list].includes(host) ? null : { ...state, [list]: [...state[list], host] },
     );
   }
-  stopWaits((wait) => wait.host === host, answer);
+  const loading = stopWaits((wait) => wait.host === host, answer);
+  if (answer !== "deny") await loadPrompts((prompt) => prompt.host === host, loading);
 }
 
 /** Forget the waits and the write chain. Tests call it between cases. */
 export function resetApprovalsForTests(): void {
   waits.clear();
+  stopped.clear();
+  notifier = null;
   chain = Promise.resolve();
 }

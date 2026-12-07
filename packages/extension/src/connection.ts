@@ -11,6 +11,7 @@ import {
   NotificationSchema,
   PING_INTERVAL_MS,
   PROTOCOL_VERSION,
+  RequestCancelParamsSchema,
   RequestSchema,
   SUBPROTOCOL_EXTENSION,
   SuccessSchema,
@@ -54,7 +55,7 @@ export interface ConnectionState {
   newOwner: string | undefined;
 }
 
-export type RequestHandler = (method: string, params: unknown) => Promise<unknown>;
+export type RequestHandler = (method: string, params: unknown, id: number) => Promise<unknown>;
 
 const HELLO_ID = 1;
 /** Session storage key that only `onHello` writes: the session label of the last accepted hello. */
@@ -84,6 +85,11 @@ let pongTimer: ReturnType<typeof setTimeout> | undefined;
 /** The D-107 deadline of the current socket. Runs from `new WebSocket` to the verified hello. */
 let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 let handler: RequestHandler | null = null;
+let cancelHandler: ((id: number) => void) | null = null;
+/** Ids of the server requests that have no response yet. */
+const activeIds = new Set<number>();
+/** Ids of active requests that `request.cancel` named. They get no response (TSD-01 section 9.2). */
+const cancelledIds = new Set<number>();
 let stateListener: ((state: ConnectionStateName) => void) | null = null;
 let lastSettings: Pick<Settings, "port" | "token"> = { port: 0, token: "" };
 
@@ -103,6 +109,28 @@ export function getConnectionState(): Readonly<ConnectionState> {
 /** Register the handler for server requests. The router (B-019) calls this. Pass null to remove it. */
 export function setRequestHandler(fn: RequestHandler | null): void {
   handler = fn;
+}
+
+/** Register the handler for `request.cancel` (TSD-01 section 9.2). Pass null to remove it. */
+export function setCancelHandler(fn: ((id: number) => void) | null): void {
+  cancelHandler = fn;
+}
+
+/**
+ * Send a notification to the server, if the socket completed a verified hello and is open
+ * (`approval.waitStarted` and `approval.waitStopped`, TSD-01 section 9.1).
+ */
+export function sendNotification(method: string, params: Record<string, unknown>): void {
+  if (!current || current.id !== helloSocketId || current.ws.readyState !== WebSocket.OPEN) return;
+  send(current.ws, { jsonrpc: "2.0", method, params });
+}
+
+/** `request.cancel`: an unknown or answered request id does nothing. */
+function onCancel(params: unknown): void {
+  const parsed = RequestCancelParamsSchema.safeParse(params);
+  if (!parsed.success || !activeIds.has(parsed.data.requestId)) return;
+  cancelledIds.add(parsed.data.requestId);
+  cancelHandler?.(parsed.data.requestId);
 }
 
 /** Register a listener for state changes. `background.ts` calls this. Pass null to remove it. */
@@ -443,7 +471,10 @@ async function onMessage(ws: WebSocket, id: number, data: unknown): Promise<void
     return;
   }
   const note = NotificationSchema.safeParse(msg);
-  if (note.success && note.data.method === "pong" && current?.id === id) armPongTimer();
+  if (!note.success || current?.id !== id) return;
+  if (note.data.method === "pong") armPongTimer();
+  else if (note.data.method === "request.cancel" && helloSocketId === id)
+    onCancel(note.data.params);
 }
 
 function failure(
@@ -465,11 +496,12 @@ async function onRequest(
   params: unknown,
 ): Promise<void> {
   let reply: unknown;
+  activeIds.add(id);
   if (!handler) {
     reply = failure(id, JSONRPC_ERRORS.METHOD_NOT_FOUND, `Method not found: ${method}`);
   } else {
     try {
-      reply = { jsonrpc: "2.0", id, result: (await handler(method, params)) ?? null };
+      reply = { jsonrpc: "2.0", id, result: (await handler(method, params, id)) ?? null };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const e = err as {
@@ -493,7 +525,9 @@ async function onRequest(
       }
     }
   }
-  if (current?.id === socketId) send(ws, reply);
+  activeIds.delete(id);
+  const cancelled = cancelledIds.delete(id);
+  if (current?.id === socketId && !cancelled) send(ws, reply);
 }
 
 function onClose(code: number, reason: string | undefined, verified: boolean): void {
@@ -600,6 +634,9 @@ export function resetConnectionForTests(): void {
   failures = 0;
   attempt = 0;
   handler = null;
+  cancelHandler = null;
+  activeIds.clear();
+  cancelledIds.clear();
   stateListener = null;
   lastSettings = { port: 0, token: "" };
   Object.assign(status, {

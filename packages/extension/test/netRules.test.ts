@@ -23,6 +23,8 @@ let installed: Rule[];
 let updateCalls: { removeRuleIds: number[]; addRules: Rule[] }[];
 let tabUpdate: ReturnType<typeof vi.fn>;
 const BLOCK_PAGE = "chrome-extension://abc/blocked.html";
+/** The approval prompt for the blocked URL of these tests. */
+const PROMPT = `${BLOCK_PAGE}?host=blocked.test&url=${encodeURIComponent("http://blocked.test:8080/x")}`;
 
 beforeEach(() => {
   settings = { ...DEFAULT_SETTINGS, allowlist: ["allowed.test", "*.sub.test"] };
@@ -36,9 +38,14 @@ beforeEach(() => {
     storage: {
       local: { get: () => Promise.resolve({ settings }) },
       session: {
-        get: (keys: string[]) =>
+        get: (keys: string | string[]) =>
           Promise.resolve(
-            Object.fromEntries(keys.filter((k) => k in session).map((k) => [k, session[k]])),
+            Object.fromEntries(
+              [keys]
+                .flat()
+                .filter((k) => k in session)
+                .map((k) => [k, session[k]]),
+            ),
           ),
       },
     },
@@ -96,6 +103,20 @@ describe("network rules", () => {
       new RegExp((allows[0] as Rule).condition.regexFilter, "i").test("http://allowed.test/x"),
     ).toBe(true);
     expect(new Set(installed.map((r) => r.id)).size).toBe(3);
+  });
+
+  it("D-149: each Allow Once host gets an allow rule for that host only", async () => {
+    session.groupId = 5;
+    groupTabs = [{ id: 11 }];
+    session.approvals = { sessionId: "S", allowOnce: ["once.test"], denied: [] };
+    await updateNetRules();
+    expect(installed).toHaveLength(4);
+    const once = new RegExp((installed[3] as Rule).condition.regexFilter, "i");
+    expect(once.test("https://once.test:8443/a")).toBe(true);
+    expect(once.test("http://ONCE.test/")).toBe(true);
+    expect(once.test("https://sub.once.test/")).toBe(false);
+    expect(once.test("https://once.test.evil/")).toBe(false);
+    expect(installed[3]).toMatchObject({ priority: 2, action: { type: "allow" } });
   });
 
   it("EX-17: all mode installs no rules and removes old ones", async () => {
@@ -182,12 +203,21 @@ describe("onCommitted fallback", () => {
 
   it("EX-11: a blocked host in an MCP tab goes to the block page", async () => {
     await handleCommitted(blocked);
-    expect(tabUpdate).toHaveBeenCalledWith(11, { url: `${BLOCK_PAGE}?host=blocked.test` });
+    expect(tabUpdate).toHaveBeenCalledWith(11, { url: PROMPT });
   });
 
   it("an allowed host does not change the tab", async () => {
     await handleCommitted({ ...blocked, url: "http://allowed.test/" });
     expect(tabUpdate).not.toHaveBeenCalled();
+  });
+
+  it("an Allow Once host does not change the tab; a denied host goes to the prompt", async () => {
+    session.approvals = { sessionId: "S", allowOnce: ["blocked.test"], denied: [] };
+    await handleCommitted(blocked);
+    expect(tabUpdate).not.toHaveBeenCalled();
+    session.approvals = { sessionId: "S", allowOnce: [], denied: ["blocked.test"] };
+    await handleCommitted(blocked);
+    expect(tabUpdate).toHaveBeenCalledWith(11, { url: PROMPT });
   });
 
   it("a tab outside the MCP set does not change", async () => {
@@ -228,7 +258,7 @@ describe("onErrorOccurred (D-052)", () => {
 
   it("a blocked main-frame load in an MCP tab goes to the block page", async () => {
     await handleNavigationError(error);
-    expect(tabUpdate).toHaveBeenCalledWith(11, { url: `${BLOCK_PAGE}?host=blocked.test` });
+    expect(tabUpdate).toHaveBeenCalledWith(11, { url: PROMPT });
   });
 
   it("a tab outside the MCP set does not change", async () => {

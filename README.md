@@ -30,7 +30,7 @@ These functions also work:
 
 - The bridge, with mutual HMAC authentication.
 - Session takeover between Claude Code sessions.
-- The domain allowlist, with approval in the popup and the Approve buttons for the domains of `update_plan`.
+- The domain allowlist, with an approval prompt in the tab for a blocked host, and the Approve buttons in the popup for the domains of `update_plan`.
 - GIF recording of the agent's actions.
 
 Development is in milestone M9 (release readiness). All M9 checks pass. See [docs/PLAN.md](docs/PLAN.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
@@ -120,7 +120,7 @@ If you close the agent window, the MCP group closes too. The next `tabs_context_
 
 ### Allowlist
 
-A new install uses the mode **Allowlist** with the patterns `localhost` and `127.0.0.1` (D-031). The `localhost` pattern also matches `*.localhost`. In MCP tabs, Chrome blocks page loads of other hosts at the network layer. A blocked tab shows the page "Host not allowed". Tools then fail with `DOMAIN_NOT_ALLOWED`.
+A new install uses the mode **Allowlist** with the patterns `localhost` and `127.0.0.1` (D-031). The `localhost` pattern also matches `*.localhost`. In MCP tabs, Chrome blocks page loads of other hosts at the network layer. A blocked tab shows the approval prompt, and the tool call waits for your answer (D-148).
 
 | Pattern | Matches |
 |---|---|
@@ -131,7 +131,17 @@ A new install uses the mode **Allowlist** with the patterns `localhost` and `127
 
 The popup rejects a public suffix such as `com` or `github.io`, and a single-label host other than `localhost`. Iframes and subresources are not blocked (D-032).
 
-To approve a domain:
+The approval prompt shows the host, the full blocked URL, and the pattern that **Allow Always** adds. Click one of the buttons in the tab:
+
+| Button | Result |
+|---|---|
+| **Allow Once** | The tab loads the blocked URL, and the call continues. The host is permitted in all MCP tabs until the server process stops or a takeover occurs (D-149). The allowlist does not change. |
+| **Allow Always** | The extension adds the host to the allowlist. The tab loads the blocked URL, and the call continues (D-150). |
+| **Deny** | The call fails with `DOMAIN_NOT_ALLOWED`. The tab shows "Denied". Later calls to the host fail at once, until the server process stops (D-153). |
+
+The wait has no time limit (D-151). Claude Code can cancel the call. Then the prompt stays open, and your answer applies to the next call. One answer applies to all the calls that wait for the host. The agent cannot click the buttons: gated tool calls do not act on the prompt page.
+
+To add a domain before a task:
 
 1. Open the popup.
 2. Under **Permissions**, type the pattern in **Add a domain**.
@@ -143,7 +153,7 @@ To approve the domains of a plan:
 2. Open the popup. The **Plan** section shows the steps and the **Blocked domains**.
 3. Click **Approve** next to each domain that you permit.
 
-`update_plan` grants nothing. Only you can add a domain, in the popup. A domain that fails validation shows under **Rejected domains**, with no Approve button.
+`update_plan` grants nothing. Only you can add a domain, in the popup or in the approval prompt. A domain that fails validation shows under **Rejected domains**, with no Approve button.
 
 If you select **All sites**, the extension does not block hosts. Do this only if you accept the risk in [Security and privacy](#security-and-privacy).
 
@@ -184,7 +194,8 @@ Without this setting, the tool fails with `FILE_ACCESS_REQUIRED`. The other sour
 | Tool fails with `BRIDGE_TAKEN_OVER` | A second Claude Code session took over the bridge during the call (D-008). | No action is necessary. The next tool call of this session takes the bridge back. |
 | Tool fails with `PROTOCOL_MISMATCH` | The extension and the server come from different builds. | Run `npm run build` and reload the extension. |
 | Tool fails with `CONFIG_INVALID_TOKEN` | The token file is missing, unreadable, or malformed, or `LOCAL_CHROME_MCP_TOKEN` is not valid. | Run `npm run token` and read its message. |
-| Tool fails with `DOMAIN_NOT_ALLOWED`, or the tab shows "Host not allowed" | The allowlist blocks the host. | Approve the domain in the popup (see [Allowlist](#allowlist)). |
+| Tool call does not return, and an MCP tab shows the approval prompt | The allowlist blocks the host, and the call waits for your answer. | Click **Allow Once**, **Allow Always**, or **Deny** in the tab (see [Allowlist](#allowlist)). |
+| Tool fails with `DOMAIN_NOT_ALLOWED` | You selected **Deny** for the host in the approval prompt. | Add the domain in the popup (see [Allowlist](#allowlist)). An allowlist match comes before a Deny. |
 | Tool fails with `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP` | You closed the agent window or the tab, or the tab is not in the MCP group. | Ask Claude to call `tabs_context_mcp` with `createIfEmpty: true`. It opens a new agent window. |
 | Infobar "started debugging this browser" | The extension attached the debugger. | No action is necessary (see [Debugging infobar](#debugging-infobar)). |
 | Tool fails with `DEBUGGER_DETACHED` | You clicked **Cancel** in the infobar, or opened DevTools on the tab. Or the session ended while an action ran: then the action can have run. | Tell Claude to continue. The next call that needs the debugger attaches again. |

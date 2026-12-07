@@ -665,6 +665,133 @@ describe("BridgeServer requests", () => {
     await waitForLine(/ debug dropped late response/);
   });
 
+  it("BP-22: a cancel sends request.cancel with the request id and drops a late response", async () => {
+    const { port, bridge, waitForLine } = await startBridge();
+    const { ws, messages } = await fakeExtension(port);
+    const controller = new AbortController();
+    const pending = bridge.request(
+      "tabs.navigate",
+      { tabId: 5 },
+      { timeoutMs: 5000, signal: controller.signal },
+    );
+    const { id } = await messages.next();
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(BridgeError);
+    expect(await messages.next()).toMatchObject({
+      method: "request.cancel",
+      params: { requestId: id },
+    });
+    ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: "late" }));
+    await waitForLine(/ debug dropped late response/);
+  });
+
+  it("a request with a signal that is aborted already is not sent", async () => {
+    const { port, bridge } = await startBridge();
+    const { ws, messages } = await fakeExtension(port);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      bridge.request("page.read", { tabId: 5 }, { timeoutMs: 5000, signal: controller.signal }),
+    ).rejects.toBeInstanceOf(BridgeError);
+    // The next message is the pong of this ping, not a request.
+    ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
+    expect(await messages.next()).toMatchObject({ method: "pong" });
+  });
+
+  describe("BP-20: the clocks stop during an approval wait", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Track a request, so a test can see whether it settled. */
+    function track(promise: Promise<unknown>): { error: unknown; settled: boolean } {
+      const state: { error: unknown; settled: boolean } = { error: undefined, settled: false };
+      promise.then(
+        () => (state.settled = true),
+        (err: unknown) => {
+          state.settled = true;
+          state.error = err;
+        },
+      );
+      return state;
+    }
+
+    /** Send notifications, then wait for the pong of a ping: the server handled them. */
+    async function notify(
+      ws: WebSocket,
+      messages: { next: () => Promise<Msg> },
+      notes: [string, object][],
+    ): Promise<void> {
+      for (const [method, params] of notes) {
+        ws.send(JSON.stringify({ jsonrpc: "2.0", method, params }));
+      }
+      ws.send(JSON.stringify({ jsonrpc: "2.0", method: "ping" }));
+      expect(await messages.next()).toMatchObject({ method: "pong" });
+    }
+
+    it("stops each pending request on the tab, also one sent during the wait, then continues", async () => {
+      const { port, bridge } = await startBridge();
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const first = track(bridge.request("page.read", { tabId: 5 }, { timeoutMs: 1000 }));
+      const { id } = await messages.next();
+      await vi.advanceTimersByTimeAsync(400);
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+      ]);
+      const second = track(bridge.request("page.read", { tabId: 5 }, { timeoutMs: 1000 }));
+      const other = track(bridge.request("page.read", { tabId: 6 }, { timeoutMs: 1000 }));
+      await messages.next();
+      await messages.next();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(first.settled).toBe(false);
+      expect(second.settled).toBe(false);
+      expect(other.error).toMatchObject({ code: "TIMEOUT" });
+      await notify(ws, messages, [["approval.waitStopped", { requestId: id, tabId: 5 }]]);
+      await vi.advanceTimersByTimeAsync(599);
+      expect(first.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(first.error).toMatchObject({ code: "TIMEOUT" });
+      expect(second.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(second.error).toMatchObject({ code: "TIMEOUT" });
+    });
+
+    it("the clocks continue only after the last wait on the tab stops", async () => {
+      const { port, bridge } = await startBridge();
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const request = track(bridge.request("page.read", { tabId: 5 }, { timeoutMs: 1000 }));
+      const { id } = await messages.next();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 5, host: "a.test" }],
+        ["approval.waitStarted", { requestId: 99, tabId: 5, host: "b.test" }],
+        ["approval.waitStopped", { requestId: id, tabId: 5 }],
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(request.settled).toBe(false);
+      await notify(ws, messages, [["approval.waitStopped", { requestId: 99, tabId: 5 }]]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(request.error).toMatchObject({ code: "TIMEOUT" });
+    });
+
+    it("a tabs.create request stops its clock with the tab of its wait", async () => {
+      const { port, bridge } = await startBridge();
+      const { ws, messages } = await fakeExtension(port);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      const created = track(bridge.request("tabs.create", { url: "a.test" }, { timeoutMs: 1000 }));
+      const { id } = await messages.next();
+      await notify(ws, messages, [
+        ["approval.waitStarted", { requestId: id, tabId: 7, host: "a.test" }],
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(created.settled).toBe(false);
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id, result: "ok" }));
+      await vi.waitFor(() => expect(created.settled).toBe(true));
+      expect(created.error).toBeUndefined();
+    });
+  });
+
   it("rejects with NOT_CONNECTED when no extension is connected", async () => {
     const { bridge } = await startBridge();
     await expect(bridge.request("tabs.context", {}, { timeoutMs: 1000 })).rejects.toMatchObject({

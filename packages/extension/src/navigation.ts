@@ -3,8 +3,15 @@ import { addMcpTab, isMcpTab } from "./agentWindow.js";
 import { isAttached, onDetached } from "./debugger.js";
 import { crashIfStuck } from "./js.js";
 import { whenNetworkIdle } from "./observe.js";
-import { blockedHost, blockedPageUrl, checkTargetUrl, checkUrl, GateError } from "./permissions.js";
-import type { CallContext } from "./router.js";
+import {
+  awaitApproval,
+  blockedHost,
+  blockedPageUrl,
+  checkTargetUrl,
+  checkUrl,
+  GateError,
+} from "./permissions.js";
+import { callClock, type CallContext } from "./router.js";
 
 const KEYWORDS = new Set(["back", "forward", "reload"]);
 const BLOCKED_BY_CLIENT = "net::ERR_BLOCKED_BY_CLIENT";
@@ -13,15 +20,11 @@ const ABORTED = "net::ERR_ABORTED";
 /** `networkidle`: the time with zero requests in flight after `onCompleted` (TSD-04 section 10). */
 export const NETWORK_IDLE_MS = 500;
 
-type Outcome = { waited: TabsNavigateResult["waited"]; error?: string } | { fail: GateError };
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
-  }
-}
+/** `approve`: the load needs an approval for this URL first (TSD-04 section 10, D-155). */
+type Outcome =
+  | { waited: TabsNavigateResult["waited"]; error?: string }
+  | { fail: GateError }
+  | { approve: string };
 
 /** Call `history.back()` or `history.forward()` in the main frame when the entry exists (D-048). */
 async function historyStep(tabId: number, direction: "back" | "forward"): Promise<boolean> {
@@ -83,20 +86,24 @@ function sameUrl(a: string | undefined, b: string): boolean {
   }
 }
 
+function asGateError(err: unknown): GateError {
+  if (err instanceof GateError) return err;
+  return new GateError("INTERNAL", err instanceof Error ? err.message : String(err));
+}
+
 /**
- * Check a URL that a history step committed (D-050). On failure, send an allowlist failure to
- * the block page, so the page stops at the first point where its URL is known.
- * Returns the failure, or `undefined` when the URL passes.
+ * Check a URL that a history step committed (D-050). Returns undefined when the URL passes, and
+ * an `approve` outcome when its host needs an approval. A denied host sends the tab to the
+ * approval prompt, which shows "Denied", so the page stops at the first point where its URL is
+ * known (D-153).
  */
-async function checkCommitted(tabId: number, url: string): Promise<GateError | undefined> {
+async function checkCommitted(tabId: number, url: string): Promise<Outcome | undefined> {
   try {
-    await checkUrl(url);
-    return undefined;
+    const check = await checkUrl(url);
+    return check.kind === "pass" ? undefined : { approve: check.url };
   } catch (err) {
-    if (!(err instanceof GateError)) {
-      return new GateError("INTERNAL", err instanceof Error ? err.message : String(err));
-    }
-    if (err.code === "DOMAIN_NOT_ALLOWED" && blockedHost(url) === undefined) {
+    const failure = asGateError(err);
+    if (failure.code === "DOMAIN_NOT_ALLOWED" && blockedHost(url) === undefined) {
       let host = "";
       try {
         host = new URL(url).hostname;
@@ -104,34 +111,76 @@ async function checkCommitted(tabId: number, url: string): Promise<GateError | u
         // No host to name.
       }
       try {
-        await chrome.tabs.update(tabId, { url: blockedPageUrl(host) });
+        await chrome.tabs.update(tabId, { url: blockedPageUrl(host, url) });
       } catch {
         // The tab is gone. The call still fails.
       }
     }
-    return err;
+    return { fail: failure };
+  }
+}
+
+/**
+ * A main-frame load that ended with ERR_BLOCKED_BY_CLIENT, for example after a redirect to a
+ * blocked host (D-155). A host that needs an approval gives an `approve` outcome. A host that
+ * passes was blocked by another extension: the call returns the error (D-049).
+ */
+async function checkBlockedLoad(url: string, error: string): Promise<Outcome> {
+  try {
+    const check = await checkUrl(url);
+    return check.kind === "pass" ? { waited: "error", error } : { approve: check.url };
+  } catch (err) {
+    return { fail: asGateError(err) };
   }
 }
 
 /**
  * `tabs.navigate` (TSD-04 section 10). The gate has checked the tab. This checks the target URL,
- * then navigates and waits. Every exit path removes the listeners. `context.waitedMs` is the time
- * in the tab queue: the wait for the page gets only the rest of `timeoutMs` (D-051).
+ * then navigates and waits. A target, a reload, a history step, or a redirect to a host that
+ * needs an approval waits for it, and then the tab loads that URL with the wait condition of the
+ * call. The wait for the page gets only the rest of `timeoutMs`: the time since the call arrived
+ * counts, except the time of the approval waits on the tab (D-051, D-152).
  */
 export async function tabsNavigate(
   params: TabsNavigateParams,
-  context: CallContext = { waitedMs: 0, arrivedAt: Date.now() },
+  context: CallContext = callClock(0, params.tabId, undefined),
 ): Promise<TabsNavigateResult> {
   // Keywords ignore case and surrounding spaces, so `Back` is not read as the host `back`.
   const keyword = params.url.trim().toLowerCase();
-  const isKeyword = KEYWORDS.has(keyword);
-  const isHistory = keyword === "back" || keyword === "forward";
-  const target = isKeyword ? keyword : await checkTargetUrl(params.url);
   let tabId = params.tabId;
-  if (keyword === "reload") {
+  let target: string;
+  if (!KEYWORDS.has(keyword)) {
+    const checked = await checkTargetUrl(params.url);
+    if (checked.wait) await awaitApproval(tabId, checked.url, context);
+    target = checked.url;
+  } else if (keyword === "reload") {
     const tab = await currentTab(tabId);
-    await checkUrl(tab.url || tab.pendingUrl || "");
+    const check = await checkUrl(tab.url || tab.pendingUrl || "");
+    if (check.kind === "wait") await awaitApproval(tabId, check.url, context);
+    // After an approval, or on a prompt whose host passes, the tab loads the blocked URL.
+    target = check.kind === "pass" ? keyword : check.url;
+  } else {
+    target = keyword;
   }
+  for (;;) {
+    const result = await navigateOnce(params, tabId, target, context);
+    if (!("approve" in result)) return result;
+    tabId = result.tabId;
+    await awaitApproval(tabId, result.approve, context);
+    target = result.approve;
+  }
+}
+
+/** One navigation of `tabs.navigate` to `target`: a URL or a keyword. Every exit path removes the listeners. */
+async function navigateOnce(
+  params: TabsNavigateParams,
+  startTabId: number,
+  target: string,
+  context: CallContext,
+): Promise<TabsNavigateResult | { approve: string; tabId: number }> {
+  const isKeyword = KEYWORDS.has(target);
+  const isHistory = target === "back" || target === "forward";
+  let tabId = startTabId;
   // Only a replaced MCP tab joins the MCP tab set.
   const wasMcpTab = await isMcpTab(tabId);
   // Events count only after the main-frame `onCommitted` of this call. A load that started
@@ -189,7 +238,7 @@ export async function tabsNavigate(
       const tabForCheck = tabId;
       pending = pending.then(async () => {
         const failure = await checkCommitted(tabForCheck, d.url);
-        if (failure) settle({ fail: failure });
+        if (failure) settle(failure);
       });
     });
     listen(chrome.webNavigation.onDOMContentLoaded, (d) => {
@@ -210,7 +259,7 @@ export async function tabsNavigate(
         // A same-document step has no commit: check the final URL.
         pending = pending.then(async () => {
           const failure = await checkCommitted(tabId, d.url);
-          if (failure) settle({ fail: failure });
+          if (failure) settle(failure);
         });
       }
       finish({ waited: "load" });
@@ -220,10 +269,7 @@ export async function tabsNavigate(
     listen(chrome.webNavigation.onErrorOccurred, (d) => {
       if (!own(d) || d.error === ABORTED) return;
       if (d.error === BLOCKED_BY_CLIENT) {
-        const host = hostOf(d.url);
-        settle({
-          fail: new GateError("DOMAIN_NOT_ALLOWED", `The host ${host || d.url} is not allowed.`),
-        });
+        pending = pending.then(async () => settle(await checkBlockedLoad(d.url, d.error)));
         return;
       }
       finish({ waited: "error", error: d.error });
@@ -257,7 +303,7 @@ export async function tabsNavigate(
       }),
     );
 
-    const waitMs = Math.max(0, params.timeoutMs - context.waitedMs);
+    const waitMs = Math.max(0, params.timeoutMs - context.elapsedMs());
     const timer = setTimeout(() => finish({ waited: "timeout" }), waitMs);
     cleanups.push(() => clearTimeout(timer));
 
@@ -281,6 +327,7 @@ export async function tabsNavigate(
     }
     const result = await outcome;
     if ("fail" in result) throw result.fail;
+    if ("approve" in result) return { approve: result.approve, tabId };
 
     const tab = await currentTab(tabId);
     return {

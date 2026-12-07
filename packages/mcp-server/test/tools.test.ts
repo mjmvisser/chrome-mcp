@@ -364,6 +364,22 @@ describe("dispatch pipeline", () => {
     expect(result).toEqual(textResult("handled"));
   });
 
+  it("each bridge request carries the cancel signal of the tool call (TSD-03 section 3.3)", async () => {
+    const bridge = fakeBridge();
+    vi.mocked(bridge.request).mockResolvedValue({
+      groupId: 1,
+      windowId: 2,
+      tab: { tabId: 3, title: "", url: "about:blank", active: true },
+    });
+    const { ctx } = makeCtx({ bridge, start: "listening" });
+    await dispatch("tabs_create_mcp", {}, ctx);
+    expect(bridge.request).toHaveBeenCalledWith(
+      "tabs.create",
+      expect.anything(),
+      expect.objectContaining({ signal: ctx.signal }),
+    );
+  });
+
   it("optional: update_plan runs without any bridge check", async () => {
     const { ctx } = makeCtx({ token: { ok: false, reason: "bad" } });
     const result = await dispatch("update_plan", { steps: [] }, ctx, {

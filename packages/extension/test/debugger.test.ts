@@ -653,7 +653,12 @@ describe("sendIfAttached (B-104)", () => {
     );
     const result = await jsEvaluate(
       { tabId: 1, code: "document.body", timeoutMs: 1000 },
-      { waitedMs: 0, arrivedAt: Date.now() },
+      {
+        requestId: 1,
+        elapsedMs: () => 0,
+        remainingMs: () => undefined,
+        useTab: () => undefined,
+      },
     );
     expect(result).toMatchObject({ value: "body" });
     expect(commands.map((c) => c.method)).not.toContain("Runtime.releaseObject");

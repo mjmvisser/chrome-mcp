@@ -1,3 +1,4 @@
+import { answer, promptPage, track } from "./approval.js";
 import { expect, test, type Harness } from "./harness.js";
 
 /** Open an MCP tab on about:blank and return its id. */
@@ -148,15 +149,21 @@ test("EX-5: a tool on a tab outside the MCP tabs gives TAB_NOT_IN_GROUP", async 
   expect(result.text).toMatch(/^TAB_NOT_IN_GROUP:/);
 });
 
-test("EX-6: allowlist mode: navigate to blocked.test gives DOMAIN_NOT_ALLOWED", async ({
+test("EX-6: allowlist mode: navigate to blocked.test sends the tab to the approval prompt and waits", async ({
   harness,
 }) => {
   const tabId = await newTab(harness);
   const target = harness.fixtureUrl("index.html", "blocked.test");
-  const result = await harness.callTool("navigate", { tabId, url: target });
+  const call = track(harness.callTool("navigate", { tabId, url: target }));
+  await promptPage(harness, "blocked.test");
+  expect(await tabUrl(harness, tabId)).toContain(
+    `blocked.html?host=blocked.test&url=${encodeURIComponent(target)}`,
+  );
+  expect(call.settled()).toBe(false);
+  await answer(harness, "blocked.test", "Deny");
+  const result = await call.result;
   expect(result.isError).toBe(true);
   expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
-  expect(await tabUrl(harness, tabId)).toBe("about:blank");
 });
 
 test("D-047: a tab on a page that is no longer allowed can navigate to an allowed URL", async ({
@@ -173,28 +180,31 @@ test("D-047: a tab on a page that is no longer allowed can navigate to an allowe
   expect(result.isError, result.text).toBe(false);
   expect(result.text).toContain(`Navigated to ${second} "Fixture Page 2"`);
 
-  // Other methods on the old page would fail the gate. The tab is on an allowed page now.
-  const blocked = await harness.callTool("navigate", {
-    tabId,
-    url: harness.fixtureUrl("index.html"),
-  });
-  expect(blocked.isError).toBe(true);
-  expect(blocked.text).toMatch(/^DOMAIN_NOT_ALLOWED:/);
+  // A target on localhost now needs an approval. After Deny, the call fails.
+  const blocked = track(
+    harness.callTool("navigate", { tabId, url: harness.fixtureUrl("index.html") }),
+  );
+  await answer(harness, "localhost", "Deny");
+  const denied = await blocked.result;
+  expect(denied.isError).toBe(true);
+  expect(denied.text).toMatch(/^DOMAIN_NOT_ALLOWED:/);
 });
 
-test("EX-6: a redirect to a host that is not allowed gives DOMAIN_NOT_ALLOWED", async ({
+test("EX-6, D-155: a redirect to a host that is not allowed waits; after Allow Once navigate returns that page", async ({
   harness,
 }) => {
   const tabId = await newTab(harness);
   const blocked = harness.fixtureUrl("index.html", "blocked.test");
   // localhost is allowed. The network rule stops the redirect target (ERR_BLOCKED_BY_CLIENT).
   const target = harness.fixtureUrl(`redirect?to=${encodeURIComponent(blocked)}`);
-  const result = await harness.callTool("navigate", { tabId, url: target });
-  expect(result.isError, result.text).toBe(true);
-  expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*blocked\.test/);
+  const call = track(harness.callTool("navigate", { tabId, url: target }));
+  await answer(harness, "blocked.test", "Allow Once");
+  const result = await call.result;
+  expect(result.isError, result.text).toBe(false);
+  expect(result.text).toContain(`Navigated to ${blocked} "Fixture Index"`);
 });
 
-test("D-050: reload on a page whose host is no longer allowed gives DOMAIN_NOT_ALLOWED", async ({
+test("D-050: reload on a page whose host is no longer allowed waits; after Deny, DOMAIN_NOT_ALLOWED", async ({
   harness,
 }) => {
   const tabId = await newTab(harness);
@@ -203,12 +213,14 @@ test("D-050: reload on a page whose host is no longer allowed gives DOMAIN_NOT_A
 
   // The tab stays on localhost. Only 127.0.0.1 is allowed now.
   await patchSettings(harness, { allowlist: ["127.0.0.1"] });
-  const result = await harness.callTool("navigate", { tabId, url: "reload" });
+  const call = track(harness.callTool("navigate", { tabId, url: "reload" }));
+  await answer(harness, "localhost", "Deny");
+  const result = await call.result;
   expect(result.isError, result.text).toBe(true);
   expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*localhost/);
 });
 
-test("D-050: back to a page whose host is no longer allowed gives DOMAIN_NOT_ALLOWED", async ({
+test("D-050: back to a page whose host is no longer allowed waits; after Deny, DOMAIN_NOT_ALLOWED", async ({
   harness,
 }) => {
   const tabId = await newTab(harness);
@@ -220,7 +232,9 @@ test("D-050: back to a page whose host is no longer allowed gives DOMAIN_NOT_ALL
   // Both pages are on localhost, so the history fallback (D-048) can step back. The first page
   // may come from the back-forward cache: no request, so no network rule.
   await patchSettings(harness, { allowlist: ["127.0.0.1"] });
-  const result = await harness.callTool("navigate", { tabId, url: "back" });
+  const call = track(harness.callTool("navigate", { tabId, url: "back" }));
+  await answer(harness, "localhost", "Deny");
+  const result = await call.result;
   expect(result.isError, result.text).toBe(true);
   expect(result.text).toMatch(/^DOMAIN_NOT_ALLOWED:.*localhost/);
   expect(result.text).not.toContain("Fixture Index");

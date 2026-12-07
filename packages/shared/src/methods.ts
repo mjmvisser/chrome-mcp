@@ -187,6 +187,25 @@ export type DialogHandleResult = z.infer<typeof DialogHandleResultSchema>;
 export const BridgeReleaseParamsSchema = z.object({ requesterLabel: z.string().max(256) });
 export type BridgeReleaseParams = z.infer<typeof BridgeReleaseParamsSchema>;
 
+/** Extension → server notification `approval.waitStarted` (TSD-01 section 9.1, D-152). */
+export const ApprovalWaitStartedParamsSchema = z.object({
+  requestId: z.number().int(),
+  tabId: z.number().int(),
+  host: z.string(),
+});
+export type ApprovalWaitStartedParams = z.infer<typeof ApprovalWaitStartedParamsSchema>;
+
+/** Extension → server notification `approval.waitStopped` (TSD-01 section 9.1, D-152). */
+export const ApprovalWaitStoppedParamsSchema = z.object({
+  requestId: z.number().int(),
+  tabId: z.number().int(),
+});
+export type ApprovalWaitStoppedParams = z.infer<typeof ApprovalWaitStoppedParamsSchema>;
+
+/** Server → extension notification `request.cancel` (TSD-01 section 9.2). */
+export const RequestCancelParamsSchema = z.object({ requestId: z.number().int() });
+export type RequestCancelParams = z.infer<typeof RequestCancelParamsSchema>;
+
 export const BridgeReleaseResultSchema = z.object({
   released: z.literal(true),
   previousLabel: z.string(),

@@ -23,15 +23,18 @@ export class Interrupted extends Error {
   }
 }
 
-/** A bridge whose requests throw `Interrupted` when the extension returns an `Interruption`. */
-export function watchBridge(bridge: BridgeLike): BridgeLike {
+/**
+ * A bridge whose requests throw `Interrupted` when the extension returns an `Interruption`. Each
+ * request carries `signal`, the cancel signal of the tool call (TSD-03 section 3.3).
+ */
+export function watchBridge(bridge: BridgeLike, signal?: AbortSignal): BridgeLike {
   return {
     get ready() {
       return bridge.ready;
     },
     waitReady: (graceMs) => bridge.waitReady(graceMs),
     request: async (method, params, options) => {
-      const raw = await bridge.request(method, params, options);
+      const raw = await bridge.request(method, params, { ...options, signal });
       const result = interruptionResult(raw);
       if (result) throw new Interrupted(result);
       return raw;

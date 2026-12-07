@@ -281,7 +281,7 @@ Output:
 - `back` or `forward` with no history entry fails with `INVALID_ARGUMENT`.
 - If Chrome replaces the tab (prerender), the output gives the new `tabId`.
 - The allowlist applies to the target URL. If the allowlist does not match the target host, the call waits for an approval (section 1). After the approval, the call loads the target URL.
-- Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`. The tab then shows the approval prompt, and the next tool call on the tab waits (D-148).
+- The network rules stop a redirect to a blocked host (D-032). The call then waits for an approval of that host (D-155). After the approval, the call loads the redirect target. After Deny, it fails with `DOMAIN_NOT_ALLOWED`.
 - On timeout, the tool returns success with `waited: timeout` and the current URL. Pages that never go idle should not fail the call.
 - Output: `Navigated to <final url> "<title>" (load, 840 ms)`.
 - A network error (for example `net::ERR_CONNECTION_REFUSED`) is not a tool error. The output is `Navigation to <url> failed: <error> (error, <n> ms)` (D-049).

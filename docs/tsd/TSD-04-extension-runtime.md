@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156, D-157
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156, D-157, D-158
 
 ## 1. Manifest
 
@@ -38,13 +38,13 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 | Module | Responsibility |
 |---|---|
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
-| `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). |
-| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). The deadline does not include the time while the tab has an approval wait (section 6.4, D-152). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
+| `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). Approval wait notifications and `request.cancel` (TSD-01 sections 9.1 and 9.2). |
+| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). The deadline does not include the time while the tab has an approval wait (section 6.4, D-152). Apply `request.cancel` to queued calls (D-155). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
 | `badge.ts` | Badge text and color. |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
-| `permissions.ts` | Permission gate and restricted-URL check. |
-| `approvals.ts` | Approval waits, Allow Once hosts, denied hosts, and the answers from the approval prompt (section 6.4). |
+| `permissions.ts` | Permission gate and restricted-URL check. The approval wait of a call, and the load of the blocked URL after the approval (section 6.4). |
+| `approvals.ts` | Approval waits, Allow Once hosts, denied hosts, and the answers from the approval prompt (section 6.4). The time that each tab had an approval wait (D-152). |
 | `netRules.ts` | `declarativeNetRequest` session rules (section 6.3). |
 | `debugger.ts` | Attach, detach, send commands, route events (section 7). |
 | `util.ts` | Helpers that more than one module uses: `delay(ms)` and `messageOf(err)`. |
@@ -193,12 +193,14 @@ In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session r
 |---|---|---|---|
 | Block | 1 | `block` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame` |
 | Allow, one per pattern | 2 | `allow` | `tabIds`: all MCP tabs; `resourceTypes`: `main_frame`; `regexFilter` (RE2 syntax, under 2 KB) compiled from the pattern by `shared/allowlist.ts` |
+| Allow, one per Allow Once host | 2 | `allow` | The same as the pattern rule, with a `regexFilter` for that host only, any port (D-149) |
 
 - In `all` mode there are no rules.
 - While the MCP tab set is empty, there are no rules. Chrome rejects an empty `tabIds` list.
 - Iframes and subresources are not blocked (D-032).
 - Chrome allows at most 1000 regex rules, so the allowlist is limited to 900 patterns.
 - Rules are replaced as one `updateSessionRules` call (remove all, add all), so there is no gap.
+- A change of the Allow Once hosts also replaces the rules. After an approval, the extension updates the rules before the tab loads the blocked URL.
 - A blocked load shows `net::ERR_BLOCKED_BY_CLIENT`. The tab then goes to the approval prompt (section 5.2, D-052). A `tabs.navigate` call that gets this error waits for the approval (section 10, D-155).
 - The regex compiler is unit tested against the matcher, so both give the same answer for the same URL (EX-9).
 
@@ -370,7 +372,7 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 - Only events after this call's own `webNavigation.onCommitted` count. An `onCompleted` from an earlier load is ignored.
 - A load that started before the call (for example `tabs.create` with a `url`) can commit after the listeners exist. `onCommitted` counts only after the main-frame `onBeforeNavigate` of this call.
 - If the tab already loads the target URL (`pendingUrl` equals it), the extension does not call `chrome.tabs.update`. Chrome rejects that call with `Navigation rejected.` The load in flight is the load of this call. If `chrome.tabs.update` rejects with that text and the tab then shows the target as `pendingUrl`, the extension treats the call the same way. Else the call fails with `INTERNAL`.
-- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT`, for example after a redirect to a blocked host, starts an approval wait for the host of `details.url` (section 6.4, D-155). After the approval, the tab loads `details.url`, and the wait condition of the call applies to that load. After Deny, the call fails with `DOMAIN_NOT_ALLOWED`. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
+- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT`, for example after a redirect to a blocked host, starts an approval wait for the host of `details.url` (section 6.4, D-155). After the approval, the tab loads `details.url`, and the wait condition of the call applies to that load. After Deny, the call fails with `DOMAIN_NOT_ALLOWED`. If the host passes the host check, another extension blocked the load, and the call returns the error. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
 - A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
 - `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.
 - A dialog during navigation (`beforeunload`) resolves the call with `dialog` set (section 8).

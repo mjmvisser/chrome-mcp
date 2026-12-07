@@ -35,8 +35,16 @@ const calls = (): [string, Record<string, unknown>][] =>
 /** The methods sent with `sendIfAttached`: cleanup commands that never attach (B-104). */
 const cleanups = (): string[] => vi.mocked(sendIfAttached).mock.calls.map(([, method]) => method);
 
+/** A call that arrived at the extension at `arrivedAt` (D-096), with no approval wait. */
+const at = (arrivedAt: number): CallContext => ({
+  requestId: 1,
+  elapsedMs: () => Date.now() - arrivedAt,
+  remainingMs: () => undefined,
+  useTab: () => undefined,
+});
+
 /** A call that arrived at the extension now (D-096). */
-const now = (): CallContext => ({ waitedMs: 0, arrivedAt: Date.now() });
+const now = (): CallContext => at(Date.now());
 
 const stringify = (value: unknown): string => safeStringify.call(value, MAX_DEPTH, MAX_ARRAY_ITEMS);
 
@@ -297,10 +305,7 @@ describe("jsEvaluate", () => {
   it("D-096: the timer and the CDP timeout get the time that is left since the call arrived", async () => {
     vi.useFakeTimers({ now: 1000 });
     vi.mocked(send).mockImplementation(() => new Promise(() => undefined));
-    const call = jsEvaluate(
-      { tabId: 3, code: "await x", timeoutMs: 500 },
-      { waitedMs: 200, arrivedAt: 700 },
-    );
+    const call = jsEvaluate({ tabId: 3, code: "await x", timeoutMs: 500 }, at(700));
     const failed = expect(call).rejects.toMatchObject({
       errorCode: "TIMEOUT",
       message: "The code did not finish within 500 ms.",
@@ -317,7 +322,7 @@ describe("jsEvaluate", () => {
   it("D-096: with no time left, the call fails with TIMEOUT and the code does not run", async () => {
     vi.useFakeTimers({ now: 1000 });
     await expect(
-      jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 }, { waitedMs: 0, arrivedAt: 500 }),
+      jsEvaluate({ tabId: 3, code: "1", timeoutMs: 500 }, at(500)),
     ).rejects.toMatchObject({
       errorCode: "TIMEOUT",
       message:

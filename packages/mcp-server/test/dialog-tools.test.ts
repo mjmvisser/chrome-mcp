@@ -66,7 +66,7 @@ describe("computer handle_dialog (TSD-06 section 7)", () => {
     expect(request).toHaveBeenCalledWith(
       "dialog.handle",
       { tabId: 3, accept: true },
-      { timeoutMs: 5000 },
+      { timeoutMs: 5000, signal: ctx.signal },
     );
     expect(result.isError).toBeUndefined();
     expect(text(result)).toBe('Dialog confirm "Sure?" accepted');

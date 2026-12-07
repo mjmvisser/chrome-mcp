@@ -54,7 +54,7 @@ async function run(
     if (needsBridgeFor(name, args) === "always") await requireBridge(ctx);
     const handler = handlers[name] as ToolHandler<ToolName>;
     // A dialog or file chooser during the call replaces the tool output (TSD-03 section 3.3).
-    const bridge = ctx.env.bridge && watchBridge(ctx.env.bridge);
+    const bridge = ctx.env.bridge && watchBridge(ctx.env.bridge, ctx.signal);
     return await handler(args as never, { ...ctx, env: { ...ctx.env, bridge } });
   } catch (error) {
     if (error instanceof Interrupted) return error.result;
