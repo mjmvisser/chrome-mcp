@@ -1169,7 +1169,7 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - `resize_window` acts only on the agent window. A screenshot activates the target tab in the agent window or in a popup window of an MCP tab.
   - `withDefaults` in `settings.ts` drops a stored `allowAnyTab` key at each read. The next write of `settings` removes the key from storage.
   - A user who needs the agent in a tab of their own window is out of scope. The `lastFocusedWindow` value of `plans/agent-placement.md` opens the MCP group in the window of the user.
-  - The text of D-006 and D-085 no longer names the setting. The product owner approved this edit of the 2 entries as an exception to the rule that entries do not change.
+  - The text of D-006 and D-085 no longer names the setting. The product owner approved this edit as an exception to the rule that entries do not change.
 - **Alternatives:** Keep the setting; keep it with a warning text in the popup; leave the stored key in storage, as D-142 did for shortcuts; delete the stored key once in `chrome.runtime.onInstalled` with the reason `update`; add a way to move a user tab into the MCP group.
 - **Reason:** The product owner chose it on 2026-12-07 (`plans/remove-allow-any-tab.md`). With the setting on, the agent can act in each tab of the user, with the sign-ins of the user. A user tab has no network rules, so only gate step 4 checks its URL (D-047, D-050). Without the setting, each tab that a tool can use has network rules in `allowlist` mode. Each new feature also had to define its behavior in user tabs. SPEC item 1 gives only the MCP group.
 
