@@ -15,8 +15,17 @@ The rules below are specific to this project. They add to the ste100-writer skil
 
 These rules govern prose. They do not apply to code blocks, tables of identifiers, or quoted source text.
 
+## Limits on the ste100-writer skill
+
+- Keep descriptive sentences to 20 words maximum, not 25.
+- Keep "require" and "about". Do not change them to "be necessary" and "approximately".
+- Do not add articles to headings, bullets, or table cells.
+- Keep technical names that end in "-ing", for example "scoring" and "caching".
+- You do not have the official Dictionary. If a replacement from the "Do not use" tables needs a check, tell the user.
+
 ## Document content
 
+- Put the answer or the main action in the first sentence of each section.
 - Put a warning or a caution before the instruction that it applies to.
 - Do not put version numbers or dates in document headers.
 - Do not write change history in documents, for example "changed X to Y" or "after review". Git records the history.

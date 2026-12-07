@@ -13,3 +13,5 @@ indent_size = 4
 
 [*.md]
 trim_trailing_whitespace = false
+# Markdown indents the text under a "1." list item with 3 spaces.
+indent_size = unset

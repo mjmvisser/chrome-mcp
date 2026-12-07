@@ -149,6 +149,7 @@ Rules:
 | D-140 | 2026-11-26 | Soak test: the calls continue while a stop prompt waits for Enter | Superseded by D-141 |
 | D-141 | 2026-11-26 | Soak test: the soak clock stops while a stop prompt waits for Enter | Accepted |
 | D-142 | 2026-11-28 | Remove the shortcuts feature | Accepted |
+| D-144 | 2026-12-06 | Take the claude-template rule changes after D-071 | Accepted |
 
 ---
 
@@ -1159,3 +1160,16 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The extension does not delete shortcuts that a build saved before under the `chrome.storage.local` key `shortcuts`. v1 is not released, and removing the extension deletes them.
 - **Alternatives:** Keep the three tools (SPEC item 15, D-005); keep `shortcuts_list` and `shortcuts_execute` without `shortcuts_save`; keep an empty options page for later settings; bump `PROTOCOL_VERSION` to 2; delete the stored shortcuts on update.
 - **Reason:** The product owner chose it on 2026-11-28, after M9. The feature is P1, not part of the MVP. Claude Code can keep a repeated workflow in a skill or a script. Fixed steps stop working when a page changes, because refs change on each render. The feature used 3 of 18 tools, a template engine, an options page, and 13 decisions. This decision changes SPEC item 15, which stays as a record.
+
+## D-144: Take the claude-template rule changes after D-071
+
+- **Decision:** The project takes these claude-template changes:
+  - The STE rules do not apply to responses. The AI writing patterns, the banned terms, and the banned patterns still apply to responses.
+  - Descriptive sentences have 20 words maximum, not 25. The `writing-docs` skill adds the other limits on the ste100-writer skill.
+  - A path rule in `.claude/rules/writing-docs.md` loads the `writing-docs` skill for each `.md` file.
+  - The project version of the `mom-test` skill replaces the third-party version. It is not in `skills-lock.json`.
+  - `CLAUDE.md` adds the "Approvals" section, the effort levels, the response style rules, and the "Finish the task" rules.
+  - The conditions in "Stop and escalate" are deliberate blockers for the "Finish the task" rules.
+  - The project keeps `CLAUDE_CODE_OAUTH_TOKEN` in `devcontainer.json`, the decision log format, and AI writing patterns 5 and 10.
+- **Alternatives:** Keep the rules from D-071; take the template `CLAUDE.md` with no project changes; move the decision log to the template format.
+- **Reason:** The product owner chose it on 2026-12-06. The template got these changes from sovscan, from the Fable 5.2 prompting guide, and from a prompt audit. The decision log has more than 140 entries, so a format change costs more than it gives.

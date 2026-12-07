@@ -9,11 +9,12 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 | `[ ]` | Open |
 | `[~]` | In progress |
 | `[x]` | Done |
+| `[-]` | Dropped |
 
 - IDs are stable. Give each new entry the next free number. Do not use a number again.
 - A task keeps its ID when it moves to another milestone.
 - Sizes are **estimates**: S ≈ 0.25 day, M ≈ 1 day, L ≈ 3 days, XL more than 3 days. Split an XL entry into smaller entries before you start it.
-- Do not delete entries. To drop an entry, set its status to `[ ]` and put the rest of the line in strikethrough: `- [-] ~~B-001 <task>. (S)~~`
+- Do not delete entries. To drop an entry, set its status to `[-]` and put the rest of the line in strikethrough: `- [-] ~~B-001 <task>. (S)~~`
 
 ## M0: Repository and tooling
 

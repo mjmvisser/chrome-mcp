@@ -43,13 +43,13 @@ Keep all project knowledge in this repository (D-011).
 
 ## Writing rules
 
-These rules apply to the project's `.md` files, code comments, commit messages, and responses. They do not apply to the records (`docs/SPEC.md` and `docs/reference/`) or to the third-party skills that `skills-lock.json` lists. Before you write or change a `.md` file, load the `writing-docs` skill. It adds the rules for documents.
+The STE rules apply to the project's `.md` files, code comments, and commit messages. They do not apply to responses. The AI writing patterns, the banned terms, and the banned patterns apply to these files and to responses. None of these rules apply to the records (`docs/SPEC.md` and `docs/reference/`) or to the third-party skills that `skills-lock.json` lists. Before you write or change a `.md` file, load the `writing-docs` skill. It adds the rules for documents.
 
-Customer conversation text is not a technical document. This text includes questions, scripts, outreach messages, and notes for conversations with customers. For this text, the STE rules and the `writing-docs` skill do not apply. Write it in natural English. The AI writing patterns, the banned terms, and the banned patterns still apply. Write the words of a customer exactly as the customer said them.
+Customer conversation text is not a technical document. This text includes questions, scripts, outreach messages, and notes for conversations with customers. The `mom-test` skill is also customer conversation text. For this text, the STE rules and the `writing-docs` skill do not apply. Write it in natural English. The AI writing patterns, the banned terms, and the banned patterns still apply. Write the words of a customer exactly as the customer said them.
 
 Simplified Technical English (ASD-STE100):
 
-- Use short sentences. Procedural sentences: 20 words maximum. Descriptive sentences: 25 words maximum.
+- Use short sentences. Procedural sentences: 20 words maximum. Descriptive sentences: 20 words maximum.
 - Write one instruction in each sentence.
 - Use the active voice. Use the imperative form for instructions.
 - Use simple, common words. Use one word for one meaning. Do not use synonyms for the same thing.
@@ -73,6 +73,7 @@ Avoid AI writing patterns (from <https://slopdetector.org/blog/signs-of-ai-writi
 11. Do not start paragraphs with "Furthermore", "Moreover", "Additionally", or "Ultimately".
 12. Do the deletion test on each paragraph. It must give at least one specific fact: a name, a number, a cause, or a trade-off. If it does not, delete it or add the fact.
 
+<!-- .claude/hooks/check-writing.sh checks for the literal banned terms. Keep its list the same as this list. -->
 Banned terms: "load-bearing", "seam" (metaphor), "realm", "testament to", "beacon", "landscape" (metaphor), "key insight", "it is important to note", "it is worth noting", "let us unpack this", "synthesize" (for write, combine, or summarize), "X is doing a lot of work here", "game-changing", "groundbreaking", "revolutionary".
 
 Banned patterns:
@@ -89,9 +90,11 @@ Keep all non-ASCII letters in names and quoted text exactly as the source spells
 ## Response style
 
 - Be concise. Do not use filler or greetings.
-- Use short sentences and bullet lists.
 - Do not make up jargon or abbreviations.
 - Do not make the work less complete to make a response short.
+- Write for a reader who did not see your tool calls, your reasoning, or the files that you opened.
+- Put the main result in the first sentences. Do not refer to a thing before you explain it.
+- Use a paragraph for ideas that connect. Use a list for separate items.
 
 ## Working rules
 
@@ -108,6 +111,21 @@ Keep all non-ASCII letters in names and quoted text exactly as the source spells
 - Load the `commit` skill before you write a commit message or make a commit.
 - Load the `mom-test` skill only for conversations with customers or possible customers. Use it to plan the conversation, write the questions, or analyze the notes. Do not use it for other feedback, for example from the user or from a code review.
 
+## Approvals
+
+Do these steps without approval:
+
+- Read and search files.
+- Run tests.
+- Edit files in the working tree. The rule for the records in "Working rules" still applies.
+- Install a tool or a package with `sudo apt-get install` or `npm`.
+
+Ask for approval before you do these steps:
+
+- Make a commit or push to a remote.
+- Delete a file that you did not make.
+- Send project data to an external service. A download or a web search without project data needs no approval.
+
 ## Models
 
 These rules are for the models that do the work in this repository. They do not apply to the models in project code.
@@ -116,8 +134,15 @@ These rules are for the models that do the work in this repository. They do not 
 - Do not use a subagent for small work: a few file reads, a small search, or a small edit. Do not use one for a review or a check of your own work. Do this work yourself.
 - Use `fable` only when the user asks for it.
 - If the session model or its effort level does not fit the task, tell the user before you start. Recommend a setting for `/model` or `/effort`.
+- Recommend these effort levels:
+  - `low`: a small task with a clear specification.
+  - `medium`: interactive work.
+  - `high`: difficult code, or long work that the user does not watch.
+  - `xhigh` or `max`: only when `high` gave a result that was not sufficient. These levels use many more tokens.
 
 ## Work method
+
+You are the owner and long-term maintainer of this codebase, and its design is up to you.
 
 Think before you write code:
 
@@ -131,18 +156,29 @@ Keep the solution simple:
 - Do not add abstractions or settings for code that has one use.
 - Do not add error handling for conditions that cannot occur.
 
-Change only what is necessary:
+Keep changes in the scope of the task:
 
-- Do not change code, comments, or format that are not part of the task.
+- Refactor code when the refactor helps the task. Example: remove duplicate code in the code that the task changes.
+- Do not change code, comments, or format that are not related to the task.
 - Use the style of the code that exists.
 - If you find dead code that is not related to the task, tell the user. Do not delete it.
 - Remove the imports, variables, and functions that your change made unused.
+- In your summary, list each change. Include the small changes. The user reviews the diff with this list.
 
 Set a check for each task:
 
 - Before you start, write the result that shows the task is complete.
 - For a task with many steps, write a short plan. Give a check for each step.
+- For a bug fix, first write a test that fails because of the bug. Then make the test pass.
 - Do the checks before you tell the user that the task is complete.
+
+Finish the task:
+
+- Before you ask a question, do the work that does not need the answer. After the answer, continue in the same turn.
+- Do not end a turn with a list of the remaining work or an offer to continue. Do the next part of the task.
+- If an error, a timeout, a locked file, an empty result, or a failed tool stops you, find the cause first. Then retry, correct the request, or use a different tool.
+- Stop only when the task needs input from the user, or when a blocker is deliberate. Examples: the records, access that the user did not give, a safety guardrail, and the conditions in "Stop and escalate".
+- These rules do not cancel the approval rules.
 
 ## Stop and escalate
 
