@@ -1,6 +1,6 @@
 # TSD-01: Bridge protocol, authentication, and takeover
 
-Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040, D-107
+Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040, D-107, D-148, D-149, D-152, D-155, D-156
 
 ## 1. Transport
 
@@ -72,8 +72,16 @@ The server proves that it knows the token (D-040). The `hello` result carries `s
 // server → extension
 {"jsonrpc":"2.0","id":1,"result":{
   "protocolVersion":1,"serverVersion":"0.1.0","sessionLabel":"claude-code chrome-mcp#4127",
-  "imageTier":"standard","serverProof":"<43 base64url characters>"}}
+  "sessionId":"<22 base64url characters>","imageTier":"standard",
+  "serverProof":"<43 base64url characters>"}}
 ```
+
+`sessionId` identifies the server process (D-149):
+
+- The server makes it once at process start: 16 random bytes, base64url, no padding (22 characters).
+- The value does not change while the process runs. A reconnect of the extension and a takeover back to this server send the same value.
+- The extension keeps the Allow Once hosts and the denied hosts with this value (TSD-04 section 6.4). A `hello` result with a different value removes them.
+- `sessionLabel` is not unique, so it is not a key. The popup shows it.
 
 If the protocol versions differ, the server closes the socket with 4002. The popup shows "Protocol mismatch: rebuild the extension or the server". Tool calls fail with `PROTOCOL_MISMATCH` until a compatible extension connects.
 
@@ -112,6 +120,8 @@ App-level messages are necessary. WebSocket control frames (ping/pong) do not re
 |---|---|---|
 | `hello` | request | Version exchange (2.3) |
 | `ping` | notification | Heartbeat |
+| `approval.waitStarted` | notification | A gated request waits for an approval (section 9.1). Params: `requestId` (the id of the server request), `tabId`, `host`. |
+| `approval.waitStopped` | notification | The approval wait of that request stopped. Params: `requestId`, `tabId`. |
 
 ### 5.2 Server → extension
 
@@ -142,6 +152,15 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `console.read` | yes | `tabId`, `pattern?`, `onlyErrors`, `limit`, `clear` | `entries[]`, `dropped`, `captureSince` | 5 s |
 | `network.read` | yes | `tabId`, `urlPattern?`, `limit`, `clear`, `includeBodies`, `maxBodyBytes` | `requests[]`, `dropped`, `captureSince` | 20 s |
 | `plan.set` | no | `plan` | `blockedDomains[]` | 5 s |
+
+The default timeout does not include the time of an approval wait on the tab of the request (section 9.1, D-152). For `tabs.create`, the tab is the new tab of the request.
+
+Server → extension notifications:
+
+| Method | Params | Purpose |
+|---|---|---|
+| `pong` | none | Heartbeat (section 4) |
+| `request.cancel` | `requestId` | The MCP client cancelled the tool call of this server request (section 9.2, D-148). |
 
 Field-level schemas live in `packages/shared/src/methods.ts`. Tool-level semantics are in [TSD-02](TSD-02-tool-catalog.md).
 
@@ -216,7 +235,38 @@ owner ── receives bridge.release ──► close listener, close extension s
 - Requests are not retried automatically. Input actions are not idempotent.
 - The server counts the bridge as ready when it sends the `hello` result. The extension holds the requests that arrive during its `serverProof` check (section 2.3, D-090).
 - The extension runs gated requests for one tab in arrival order (D-034, TSD-04 section 2). The server may send requests for one tab in parallel.
-- The default timeouts in section 5.2 are constants in `packages/shared`. The extension uses them as deadlines from the arrival of a request: a gated request that starts after its deadline fails with `TIMEOUT` and does not run (D-051).
+- The default timeouts in section 5.2 are constants in `packages/shared`. The extension uses them as deadlines from the arrival of a request: a gated request that starts after its deadline fails with `TIMEOUT` and does not run (D-051). The time of an approval wait on the tab does not count (section 9.1, D-152).
+
+### 9.1 Approval wait
+
+A gated request waits for an approval if the allowlist does not match its host (TSD-04 section 6.4, D-148). The wait has no time limit (D-151).
+
+- When the wait starts, the extension sends `approval.waitStarted` with the request id, the tab, and the host. When the wait stops, it sends `approval.waitStopped`.
+- An approval wait exists on a tab from `approval.waitStarted` until the `approval.waitStopped` of the same request.
+- While a tab has an approval wait, the server stops the clock of each pending gated request on the tab. This includes the waiting request and requests that the server sends during the wait.
+- After the last wait on the tab stops, each clock continues with the time that remained.
+- The extension stops its own deadlines (D-051) for the same requests in the same way (TSD-04 section 2).
+- On a socket close, all approval waits of that socket end. The pending requests reject as in the rules above.
+
+Progress messages (D-152):
+
+- While the clock of a request is stopped, the server sends MCP `notifications/progress` on the tool call of that request. This includes requests in the queue behind the waiting request (D-156).
+- The server sends the first message when the wait starts, then one message each 60 s. The 60 s interval is an estimate.
+- The server sends progress messages only if the tool call has a `progressToken` in `_meta`.
+- Params: `progressToken`, `progress` (the number of the message: 1, 2, 3, and so on), and `message`.
+- `message`: `Waiting for the user to answer the approval prompt for <host> in Chrome.`
+- The messages reset the Claude Code idle limit of 30 minutes. Claude Code does not show the text (D-146).
+
+### 9.2 Cancel
+
+- The MCP client can send `notifications/cancelled` for a tool call. The server then removes each pending bridge request of that tool call. For each one, it sends `request.cancel` with the request id.
+- If the request waits for an approval, the extension stops the wait and sends `approval.waitStopped`. The request gets no response. The approval prompt stays open (D-148).
+- A request that waits in the tab queue (D-034) leaves the queue and does not run (D-155).
+- A request that waits for an approval stops the wait (TSD-04 section 6.4).
+- A request that runs continues to its end. The extension sends no response for it (D-155).
+- The extension ignores `request.cancel` for an unknown request id.
+- A response that arrives after the cancel is dropped and logged at debug level, as for a timeout (BP-5).
+- Claude Code sends `notifications/cancelled` at its total time limit for a tool call (D-146). The same rules then apply.
 
 ## 10. Test cases
 
@@ -240,3 +290,7 @@ owner ── receives bridge.release ──► close listener, close extension s
 | BP-16 | Auth proofs: the same auth subprotocol twice; `ts` 121 s old; a `mac` made with another token; a raw `lcm-token.<token>`; an `Authorization: Bearer <token>` header | Each gets HTTP 401. The first use of a valid proof opens. The `hello` result has a `serverProof` that matches section 2.3. |
 | BP-17 | Extension against a fake server that does not know the token: the `hello` result has a wrong or missing `serverProof`, and the fake server sends a request | The extension runs no handler, gives the request no answer, closes with 1008, does not show `ON`, and sets the last error. With a correct `serverProof`, a request sent directly after the `hello` result runs (D-090). Unit test with a fake socket. |
 | BP-18 | The extension connects through a forward that keeps the socket open when the target port refuses. The server stops, the next attempt hangs, and a new server binds the port. | The hung attempt closes at the 10 s deadline. The next attempt starts at least 10 s and at most 10 s plus the second backoff step (1 s, +20% jitter) after the hung attempt, and connects. The E2E test (`e2e/reconnect.spec.ts`) measures the attempt starts as the accept times in the forward. It adds 1 s for scheduling (an estimate): browser timers fire no earlier than their delay, but can fire late in a loaded service worker. Without the deadline, no next attempt starts. Unit tests with fake timers check the exact deadline. |
+| BP-19 | Two `hello` results from one server process, with a reconnect between them; then a `hello` result from a second process | The first two have the same `sessionId`, 22 base64url characters. The second process sends a different value. |
+| BP-20 | A gated request on tab T, then `approval.waitStarted` for T for a time longer than the default timeout, then `approval.waitStopped` | No `TIMEOUT` during the wait. A second gated request on T, sent during the wait, also gets no `TIMEOUT`. After the stop, each request gets `TIMEOUT` only when its remaining time ends. Unit test with fake timers. |
+| BP-21 | A tool call with a `progressToken` waits for an approval | The client gets a progress message at the start of the wait, then one each 60 s. `progress` is 1, 2, 3. `message` has the host. A tool call without a `progressToken` gets none. Unit test with fake timers; one E2E case for the first message. |
+| BP-22 | The MCP client cancels a tool call that waits for an approval | The server sends `request.cancel` with the request id. The extension stops the wait and sends `approval.waitStopped`. The approval prompt stays open. |

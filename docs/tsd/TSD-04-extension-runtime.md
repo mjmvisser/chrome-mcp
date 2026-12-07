@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156
 
 ## 1. Manifest
 
@@ -39,11 +39,12 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 |---|---|
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
 | `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). |
-| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
+| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). The deadline does not include the time while the tab has an approval wait (section 6.4, D-152). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
 | `badge.ts` | Badge text and color. |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
 | `permissions.ts` | Permission gate and restricted-URL check. |
+| `approvals.ts` | Approval waits, Allow Once hosts, denied hosts, and the answers from the approval prompt (section 6.4). |
 | `netRules.ts` | `declarativeNetRequest` session rules (section 6.3). |
 | `debugger.ts` | Attach, detach, send commands, route events (section 7). |
 | `util.ts` | Helpers that more than one module uses: `delay(ms)` and `messageOf(err)`. |
@@ -63,6 +64,7 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
 | State | Badge text | Badge color | Tooltip |
 |---|---|---|---|
 | `connected` | `ON` | `#1a7f37` (green) | `Connected to <sessionLabel> on port <p>` |
+| `connected`, and one or more approval prompts are open (section 6.4) | `WAIT` | `#9a6700` (amber) | `Approval needed in Chrome: <host>` (the host of the first open approval prompt) |
 | any other | `OFF` | `#cf222e` (red) | `Not connected: <last error or "waiting for server">` |
 
 - `boot()` reads settings. If a token is set, it connects, unless the last verified close was 4003 (TSD-01 section 6). A cold wake from the alarm runs `boot()` first, so `boot()` follows the alarm rule.
@@ -87,13 +89,14 @@ States: `disconnected`, `connecting`, `handshaking`, `connected`, `error`.
   port: number = 18765,
   token: string = "",
   allowlistMode: "all" | "allowlist" = "allowlist",   // D-031
-  allowlist: string[] = ["localhost", "127.0.0.1"]    // D-031
+  allowlist: string[] = ["localhost", "127.0.0.1"],   // D-031
+  focusOnApproval: boolean = true                     // D-154
 }
 ```
 
 At each worker start, before any other storage call, the worker calls `chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })`. Content scripts then cannot read the token (D-058).
 
-`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan` (`PlanSchema` in `shared/methods.ts`), `connection: { state, lastError, sessionLabel, serverVersion }`, `imageTier` (from the `hello` result, TSD-01 section 2).
+`chrome.storage.session` keys: `agentWindowId`, `groupId`, `popupTabIds: number[]`, `attachedTabIds: number[]`, `dialogs: Record<tabId, Dialog>`, `plan` (`PlanSchema` in `shared/methods.ts`), `connection: { state, lastError, sessionLabel, serverVersion }`, `imageTier` (from the `hello` result, TSD-01 section 2), `approvals: { sessionId, allowOnce: string[], denied: string[] }` (section 6.4).
 
 A change to `port` or `token` closes the socket and reconnects at once. A change to the allowlist updates the network rules.
 
@@ -107,7 +110,7 @@ A change to `port` or `token` closes the socket and reconnects at once. A change
   3. Else `chrome.windows.create({ url: "about:blank", type: "normal", focused: false, width: 1280, height: 800 })`. Group its tab with `chrome.tabs.group`, then `chrome.tabGroups.update(gid, { title: "MCP Agent", color: "orange" })`.
 - `tabs.create` opens tabs with `windowId: agentWindowId` and groups them at once.
 - If the user closes the agent window, the group is gone. The next `createIfEmpty` or `tabs_create_mcp` opens a new agent window.
-- The extension never focuses the agent window and never changes other windows.
+- The extension focuses a window only when an approval prompt opens and `focusOnApproval` is on (section 6.4). It never changes other windows.
 
 ### 5.2 MCP tabs (D-030)
 
@@ -120,7 +123,17 @@ The check for the MCP group reads `groupId` from `storage.session`. If `groupId`
 
 `chrome.tabs.onRemoved` removes ids from `popupTabIds`. Every change to the MCP tab set updates the network rules (6.3).
 
-A new tab from the opener rule can start loading before its id is in the rules. On `webNavigation.onCommitted` (main frame) in an MCP tab, in `allowlist` mode, if the host is not allowed, the extension calls `chrome.tabs.update(tabId, { url: "blocked.html?host=<host>" })`. The extension page `blocked.html` names the host and tells the user to approve it in the popup. Gated calls on that tab return `DOMAIN_NOT_ALLOWED` with the host (D-032). A main-frame `onErrorOccurred` with `net::ERR_BLOCKED_BY_CLIENT` in an MCP tab, in `allowlist` mode, also sends the tab to `blocked.html?host=<host>` (D-052).
+A new tab from the opener rule can start loading before its id is in the rules. The extension sends an MCP tab to the approval prompt in `allowlist` mode on these events:
+
+- A main-frame `webNavigation.onCommitted` with a host that does not pass the host check of section 6.4.
+- A main-frame `onErrorOccurred` with `net::ERR_BLOCKED_BY_CLIENT` (D-052).
+
+Rules for the approval prompt:
+
+- The approval prompt is the extension page `blocked.html?host=<host>&url=<url>`. `url` is the blocked URL, encoded with `encodeURIComponent` (section 6.4).
+- The extension sends the tab there with `chrome.tabs.update(tabId, { url })`.
+- The next gated call on that tab waits for the answer (D-148). A denied host fails the call with `DOMAIN_NOT_ALLOWED` (D-153).
+- A host that passes the host check opens no approval prompt. An example is a host with Allow Once.
 
 ## 6. Permission gate
 
@@ -129,8 +142,13 @@ Order of checks for each gated method:
 1. `tabId` exists, else `TAB_NOT_FOUND`.
 2. Tab is an MCP tab, else `TAB_NOT_IN_GROUP`.
 3. Tab URL is not restricted, else `RESTRICTED_URL`.
-4. In `allowlist` mode, the tab URL matches the allowlist, else `DOMAIN_NOT_ALLOWED`. `about:blank` and `file://` (when file access is on) always pass. A tab on the extension's own `blocked.html` fails with `DOMAIN_NOT_ALLOWED` and the blocked host (section 5.2), in both modes, also after the user approves the host (D-050).
+4. In `allowlist` mode, the host of the tab URL must pass the host check of section 6.4. If it does not pass, the call waits for an approval. `about:blank` and `file://` (when file access is on) always pass.
+   - The agent never acts on `blocked.html` (D-050). On a tab with the approval prompt, the gate checks the blocked host of the prompt, in both modes.
+   - In `all` mode, the blocked host passes. In `allowlist` mode, it gets the host check, and the call can wait (D-148).
+   - If the blocked host passes, the extension loads the blocked URL in the tab (section 6.4). Then the gate starts again at step 1.
 5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
+   - For `tabs.navigate`, an approval wait sends the tab to the approval prompt for the target URL. After the approval, the navigation of the call loads the target URL.
+   - For `tabs.create`, the extension creates the MCP tab first. Then the new tab goes to the approval prompt for the target URL, and the call waits (D-155).
 6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
 7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger. `page.read`, `page.find`, `page.text`, `page.formInput`, and `page.upload` attach in the same way, because they need no CDP (D-094). The other methods fail with the attach error. `capture.screenshot` and `capture.zoom` do not attach, and they leave a `declined` tab declined (D-095). They attach only for the CDP fallback of TSD-06 section 5.1, and only if possible.
 
@@ -181,8 +199,77 @@ In `allowlist` mode, `netRules.ts` keeps these `declarativeNetRequest` session r
 - Iframes and subresources are not blocked (D-032).
 - Chrome allows at most 1000 regex rules, so the allowlist is limited to 900 patterns.
 - Rules are replaced as one `updateSessionRules` call (remove all, add all), so there is no gap.
-- A blocked load shows `net::ERR_BLOCKED_BY_CLIENT`. `navigation.ts` maps it to `DOMAIN_NOT_ALLOWED`.
+- A blocked load shows `net::ERR_BLOCKED_BY_CLIENT`. The tab then goes to the approval prompt (section 5.2, D-052). A `tabs.navigate` call that gets this error waits for the approval (section 10, D-155).
 - The regex compiler is unit tested against the matcher, so both give the same answer for the same URL (EX-9).
+
+### 6.4 Approval prompt (D-148)
+
+In `allowlist` mode, a gated call can find a host that does not pass the host check. The call then waits for an answer of the user. The wait has no time limit (D-151).
+
+Host check, in this order:
+
+1. The allowlist matches the host: pass.
+2. The host is in the denied hosts: fail with `DOMAIN_NOT_ALLOWED`. The message is `The user denied <host> in the approval prompt.` No approval prompt opens (D-153).
+3. The host is in the Allow Once hosts: pass (D-149).
+4. Else the call waits for an approval.
+
+Approval state (`approvals.ts`):
+
+- `chrome.storage.session` key `approvals: { sessionId, allowOnce: string[], denied: string[] }`. The lists hold hosts, lowercased and after IDNA conversion (section 6.2).
+- On each verified `hello` result, the extension compares `sessionId` (TSD-01 section 2.3). If the value is different, it stores the new value with two empty lists (D-149).
+- A reconnect of the same server process thus keeps the lists. A server restart or a takeover clears them.
+- The approval waits are in memory: request id, tab id, and host.
+
+Approval wait:
+
+1. If no tab shows the approval prompt for this host, the extension sends the tab of the call to it (section 5.2). Calls for the same host use one approval prompt and get the same answer.
+2. The extension sends `approval.waitStarted` (TSD-01 section 9.1). While the tab has an approval wait, the deadlines (D-051) of all gated calls on that tab stop. After the last wait on the tab stops, each deadline continues with the time that remained (D-152).
+3. The call waits in its place in the tab queue (D-034). Calls behind it on the same tab wait in the queue.
+4. When the wait stops, the extension sends `approval.waitStopped`, if the socket is open.
+
+These events stop a wait:
+
+| Event | Result |
+|---|---|
+| Allow Once or Allow Always for the host, in any approval prompt | The tab of the call loads the blocked URL, and the call continues (see "Answers"). |
+| A change of the allowlist in the popup that matches the host | The same as Allow Always. |
+| Deny for the host | The call fails with `DOMAIN_NOT_ALLOWED` and the message of step 2 of the host check. |
+| The tab closes | The call fails with `TAB_NOT_FOUND`. |
+| `request.cancel` for the request (TSD-01 section 9.2) | The wait stops. The request gets no response. The approval prompt stays open. |
+| The socket closes (session stop or takeover) | The wait stops. The server fails the call with the bridge error for that event. The approval prompt stays open. |
+
+- After an approval, the tab of a `tabs.navigate` call loads the URL with the navigation of the call. For other methods, the extension calls `chrome.tabs.update(tabId, { url })` with the blocked URL. It waits for the main-frame `webNavigation.onCompleted` or `onErrorOccurred` of the tab (not `net::ERR_ABORTED`), as for a discarded tab (section 6). The wait ends at the deadline of the call, with `TIMEOUT`. Then the gate starts again at step 1.
+- The tab with the approval prompt can close while other calls wait for the same host. The extension then sends the tab of the next waiting call to the approval prompt.
+
+Answers:
+
+- `blocked.html` sends `chrome.runtime.sendMessage({ type: "approval.answer", answer })`. `answer` is `allowOnce`, `allowAlways`, or `deny`.
+- The service worker accepts the message only from the extension's own `blocked.html` (`sender.url`) in an MCP tab (`sender.tab`). It reads the host and the URL from `sender.url`, not from the message.
+- Allow Once adds the host to `allowOnce`.
+- Allow Always adds the host to the allowlist as a pattern, with the validation of section 6.2 (D-150). If the validation rejects the host, the page shows the reason, and the page has no Allow Always button.
+- Deny adds the host to `denied`.
+- After Allow Once or Allow Always, each MCP tab with the approval prompt for that host loads its blocked URL. This also occurs when no call waits. The answer then applies to the next call.
+- After Deny, the tab stays on `blocked.html`. The page shows the text "Denied" and no buttons (D-153). `navigate` can go to a different page (D-050).
+- An allowlist match comes before the denied hosts. If the user adds the host in the popup, the Deny has no effect.
+- A host that the user approves from `update_plan` (D-127) matches the allowlist, so it causes no approval prompt.
+
+The page `blocked.html` (`blocked.ts`):
+
+- It shows the host, the full blocked URL, and the scope of the pattern that Allow Always adds. The scope text is the same as in the popup ("example.com and all subdomains").
+- It has the buttons Allow Once, Allow Always, and Deny, in this order. No button has the default focus: the page has no `autofocus` attribute and calls no `focus()`.
+- All three buttons work with only the keyboard.
+- On load, the page reads `approvals` from `chrome.storage.session`. If the host is in `denied`, it shows the text "Denied". It updates when the key changes.
+- The page is not in `web_accessible_resources`, so a web page cannot load or frame it.
+- The agent cannot use the buttons, because gated calls do not act on `blocked.html` (section 6, D-050).
+
+Notice (D-154):
+
+- An approval prompt is open while an MCP tab shows `blocked.html` for a host that is not in `denied`.
+- When the extension sends a tab to the approval prompt, it reads `focusOnApproval`. If the setting is on, it calls `chrome.windows.update(windowId, { focused: true })` for the window of the tab.
+- The extension does not use `drawAttention`. It has no visible effect on macOS (D-147).
+- The badge shows `WAIT` while an approval prompt is open (section 3), with the setting on or off.
+- The server progress messages (TSD-01 section 9.1) are not a notice to the user. Claude Code does not show their text (D-146).
+- With the setting on, the extension also makes the tab of the approval prompt the active tab of its window, with `chrome.tabs.update(tabId, { active: true })` (D-155).
 
 ## 7. Debugger manager
 
@@ -273,12 +360,16 @@ Wait conditions (main frame only, `frameId === 0`), all bounded by `timeoutMs`:
 | `networkidle` | `onCompleted`, then 500 ms with zero in-flight requests (TSD-07 section 3.4) |
 
 - Listeners are registered before the navigation call.
-- `reload` checks the current URL with gate steps 3 and 4 before it reloads. For `back` and `forward`, the main-frame `onCommitted` URL is checked with steps 3 and 4. On failure the call returns `DOMAIN_NOT_ALLOWED` or `RESTRICTED_URL` without the page's URL or title, and in `allowlist` mode the tab goes to `blocked.html?host=<host>` (D-050).
-- A request that waited in the per-tab queue gets only the rest of its time: the wait for the page uses `timeoutMs` minus the time in the queue. A request whose deadline passed in the queue fails with `TIMEOUT` and does not run (D-051).
+- `reload` checks the current URL with gate steps 3 and 4 before it reloads. For `back` and `forward`, the main-frame `onCommitted` URL is checked with steps 3 and 4 (D-050).
+  - A restricted URL fails the call with `RESTRICTED_URL`, without the page's URL or title.
+  - In `allowlist` mode, a host that does not pass the host check sends the tab to the approval prompt. The call waits (section 6.4).
+  - After the approval, the extension loads the blocked URL in the tab. The wait condition of the call applies to that load.
+  - A denied host fails the call with `DOMAIN_NOT_ALLOWED`, without the page's URL or title.
+- A request that waited in the per-tab queue gets only the rest of its time: the wait for the page uses `timeoutMs` minus the time in the queue. The time while the tab has an approval wait does not count (D-152). A request whose deadline passed in the queue fails with `TIMEOUT` and does not run (D-051).
 - Only events after this call's own `webNavigation.onCommitted` count. An `onCompleted` from an earlier load is ignored.
 - A load that started before the call (for example `tabs.create` with a `url`) can commit after the listeners exist. `onCommitted` counts only after the main-frame `onBeforeNavigate` of this call.
 - If the tab already loads the target URL (`pendingUrl` equals it), the extension does not call `chrome.tabs.update`. Chrome rejects that call with `Navigation rejected.` The load in flight is the load of this call. If `chrome.tabs.update` rejects with that text and the tab then shows the target as `pendingUrl`, the extension treats the call the same way. Else the call fails with `INTERNAL`.
-- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT` maps to `DOMAIN_NOT_ALLOWED`. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
+- `webNavigation.onErrorOccurred` for the main frame returns the error text with `waited: error`, as a successful call (D-049). `net::ERR_BLOCKED_BY_CLIENT`, for example after a redirect to a blocked host, starts an approval wait for the host of `details.url` (section 6.4, D-155). After the approval, the tab loads `details.url`, and the wait condition of the call applies to that load. After Deny, the call fails with `DOMAIN_NOT_ALLOWED`. `net::ERR_ABORTED` is ignored: Chrome sends it for a load that a newer navigation replaces. A URL that starts a download therefore ends with `waited: timeout`.
 - A same-document navigation (hash change, `history.pushState`) fires no `onCommitted`. It completes on `onReferenceFragmentUpdated` or `onHistoryStateUpdated`, but only while this call has seen no `onCommitted`. After a cross-document commit, these events are ignored, so a page that calls `history.replaceState` while it loads does not end the wait early.
 - `webNavigation.onTabReplaced` (prerender): continue with the new tab id, add it to the MCP tab set, and return the new id.
 - A dialog during navigation (`beforeunload`) resolves the call with `dialog` set (section 8).
@@ -297,7 +388,7 @@ Plain TypeScript and CSS. No framework, no remote resources. Width 360 px.
 | Status | Colored dot, state text, port, owner session label, server version, last error |
 | Connection | Port input; token input (password field) with Show; Save and reconnect button. The user pastes the token with the keyboard (D-038). |
 | Token help | "Run `npm run token` in the Dev Container and paste the result." A Generate button makes a token and shows the command that writes it to `.local-chrome-mcp/token`, for users who prefer to start from the browser. |
-| Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons and the effective scope of each pattern ("example.com and all subdomains"); add-domain input with validation messages |
+| Permissions | Mode radio `All sites` / `Allowlist`; domain list with remove buttons and the effective scope of each pattern ("example.com and all subdomains"); add-domain input with validation messages; checkbox "Bring Chrome to the front for an approval" (`focusOnApproval`, default on, D-154) |
 | Plan | Plan title and step checklist (read only); blocked domains with their effective scope and "Approve" (adds them to the allowlist). Domains that fail validation are shown as rejected, with no Approve button. |
 
 Plan section (`plan.ts`, `popupModel.ts`):
@@ -327,12 +418,12 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-3 | Badge `ON` after `hello`, `OFF` after server stop | E2E |
 | EX-4 | Worker target closed: it reconnects within 35 s (the 30 s keep-alive alarm period, plus 5 s for the restart and the connection) | E2E |
 | EX-5 | Tool on a tab outside the MCP tabs returns `TAB_NOT_IN_GROUP` | E2E |
-| EX-6 | Allowlist mode: `navigate` to a non-listed host returns `DOMAIN_NOT_ALLOWED` | E2E |
+| EX-6 | Allowlist mode: `navigate` to a non-listed host sends the tab to the approval prompt, and the call waits | E2E |
 | EX-7 | User closes the agent window, then `tabs_context_mcp { createIfEmpty: true }` opens a new agent window and group | E2E |
 | EX-8 | `onDetach` with `canceled_by_user`: next call returns `DEBUGGER_DETACHED`, the call after it attaches again | Unit |
 | EX-9 | Regex compiler and matcher agree on 200 generated URLs per pattern type | Unit |
-| EX-10 | Allowlist mode: a click on a link to a blocked host, a 302 redirect to a blocked host, and `javascript_tool` setting `location` all leave the tab on the allowed page or an error page; the next call returns `DOMAIN_NOT_ALLOWED` | E2E |
-| EX-11 | `window.open` with features from an MCP tab: the popup tab is an MCP tab. If its first URL is a blocked host, the tab ends on `blocked.html?host=<host>` within 1 s, and a gated call returns `DOMAIN_NOT_ALLOWED`. | E2E |
+| EX-10 | Allowlist mode: a click on a link to a blocked host, a 302 redirect to a blocked host, and `javascript_tool` setting `location` all leave the tab on the allowed page or the approval prompt; the next gated call waits for an approval | E2E |
+| EX-11 | `window.open` with features from an MCP tab: the popup tab is an MCP tab. If its first URL is a blocked host, the tab ends on `blocked.html?host=<host>&url=<url>` within 1 s. A gated call then waits for an approval. | E2E |
 | EX-12 | Fresh install: settings are `allowlist` with `localhost` and `127.0.0.1` | E2E |
 | EX-13 | E2E: `hello` from a new session label clears the plan in the popup. Unit (mocked socket): the same label keeps the plan, also after a service worker restart. | E2E and Unit |
 | EX-14 | Content script after an extension reload: new build replaces the old guard, messages work | E2E |
@@ -353,6 +444,21 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | EX-29 | A command that Chrome detaches (`Detached while handling command`), with `onDetach` before and after the rejection: the call returns `DEBUGGER_DETACHED` with the hint that the action may have run, the command is not sent again, and the next call attaches again. A cleanup command resolves and keeps the `declined` mark (D-100). The calls go through the router. | Unit |
 | EX-30 | Router registrations in `background.ts`: `upload.path` is gated and has no `debugger` option, so it uses the default attach and an attach refusal gives `DEBUGGER_BLOCKED`. `page.upload` is gated and uses `ifPossible` (D-094). The test checks the registration options only. | Unit (stubbed `chrome`, `background.ts` loaded) |
 | EX-31 | B-108: a late `Detached while handling command` rejection that the agent does not get keeps the `declined` mark, with `onDetach` before and after the rejection. Cases: a `js.evaluate` call that returned `TIMEOUT`, a call that a dialog resolved, and a call whose rejection comes after its deadline. The next gated call gets `DEBUGGER_DETACHED` once, and the call after it attaches again. | Unit (mocked `chrome.debugger`, real router) |
+| AP-1 | `navigate` to a blocked host, then Allow Once: the call returns the page of that host. The allowlist in `chrome.storage.local` does not change. | E2E |
+| AP-2 | `navigate` to a blocked host, then Allow Always: the call returns the page. The allowlist contains the host. | E2E |
+| AP-3 | `navigate` to a blocked host, then Deny: the call fails with `DOMAIN_NOT_ALLOWED`, and the message says that the user denied the host. The tab shows "Denied". | E2E |
+| AP-4 | No answer for longer than the default timeout of `navigate`: the call continues to wait. After Allow Once, it returns the page. | E2E |
+| AP-5 | The MCP client cancels a call that waits: the wait stops. The approval prompt stays open. After Allow Once, a new `navigate` call returns the page with no new approval prompt. | E2E |
+| AP-6 | The tab closes while a call waits: the call fails with `TAB_NOT_FOUND`. | E2E |
+| AP-7 | Deny, then a second `navigate` to the same host: the second call fails at once with `DOMAIN_NOT_ALLOWED`. No new approval prompt opens. | E2E |
+| AP-8 | Allow Once, then a connection with a different session ID: `navigate` to the host shows a new approval prompt. | E2E |
+| AP-9 | Link click to a blocked host, then `read_page`: `read_page` waits. After Allow Once, it returns the page of that host. | E2E |
+| AP-10 | Two parallel `navigate` calls to one blocked host in two tabs: one approval prompt opens. One answer completes the two calls. | E2E |
+| AP-11 | `computer` click on a button of the approval prompt: the click does not run, and no host is approved. | E2E |
+| AP-12 | A host approved from `update_plan`: `navigate` shows no approval prompt. | E2E |
+| AP-13 | Approval state: each answer; each event that stops a wait; a new session ID clears the lists, the same session ID keeps them; two calls for one host; an allowlist match before a denied host; an answer from a sender that is not `blocked.html` in an MCP tab is ignored | Unit (mocked `chrome`) |
+| AP-14 | `blocked.html`: host, full URL, and scope shown; three buttons; no button has the focus after load; each button works with the keyboard; "Denied" and no buttons for a denied host; no Allow Always button for a host that fails validation | Unit (happy-dom) |
+| AP-15 | Badge `WAIT` while an approval prompt is open, with `focusOnApproval` on and off; `chrome.windows.update` with `focused: true` only when the setting is on; no `drawAttention` | Unit (mocked `chrome`) |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
 | NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |

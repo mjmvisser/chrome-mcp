@@ -1,6 +1,6 @@
 # TSD-03: MCP server
 
-Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029
+Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029, D-149, D-152
 
 ## 1. Dependencies
 
@@ -89,7 +89,8 @@ dispatch(name, args, ctx)
 
 - Bridge errors map to `isError: true` results. Exceptions from code bugs map to `INTERNAL`, and the stack is logged.
 - A bridge result that matches `InterruptionSchema` replaces the tool output. `dispatch` gives each handler a bridge that checks every result. A `dialog` result is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`, and does not set `isError` (D-074). The message is a JSON string. A `fileChooser` result is formatted as its note, and does not set `isError`.
-- `ctx` carries `signal` (cancel on MCP request cancel).
+- `ctx` carries `signal` (cancel on MCP request cancel). On a cancel, the bridge sends `request.cancel` for each pending request of the tool call (TSD-01 section 9.2, D-148).
+- `ctx` also carries the `progressToken` from `_meta` of the tool call, if the client sent one. The bridge uses it for the progress messages during an approval wait (TSD-01 section 9.1, D-152).
 
 ### 3.4 Output formatting
 
@@ -145,6 +146,8 @@ Section number 6 is not used (D-142).
 ## 8. Session label
 
 The default label is `<clientInfo.name> <cwd basename>#<pid>`. `clientInfo.name` comes from the MCP `initialize` request. The server sends the label in the `hello` result and in `bridge.release`. It is cut to 100 bytes.
+
+The label is not unique, so the extension does not use it as a key. The server also makes a random session ID at start. It sends the ID in the `hello` result (TSD-01 section 2.3, D-149). The extension keeps the Allow Once hosts and the denied hosts with that ID.
 
 ## 9. Logging
 

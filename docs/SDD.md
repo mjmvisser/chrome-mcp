@@ -72,7 +72,8 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 |---|---|
 | `background.ts` (service worker, ES module) | Connection manager, method router, badge, alarms, debugger manager, agent window and group manager, permission gate, network rules, dialog tracking, screenshot pipeline. |
 | `content.ts` (isolated world, injected on demand) | Ref registry, tree builder, `find`, page text, `form_input`, element geometry, upload via `DataTransfer`. |
-| `popup.html` / `popup.ts` | Status, port, token, allowlist, current plan. |
+| `popup.html` / `popup.ts` | Status, port, token, allowlist, current plan, the approval notice setting. |
+| `blocked.html` / `blocked.ts` | Approval prompt for a host that the allowlist does not match (D-148). |
 | `manifest.json` | MV3, `minimum_chrome_version: "120"`. Permissions are in TSD-04. |
 
 Build: esbuild bundles each entry. `background.js` is ESM. `content.js` is an IIFE. Static files are copied to `packages/extension/dist/`. The user loads that folder on macOS through the bind mount.
@@ -88,13 +89,13 @@ Build: esbuild bundles each entry. `background.js` is ESM. `content.js` is an II
    - Busy port: it stays a non-owner and does not take over yet (D-018).
 4. The service worker connects to `ws://127.0.0.1:18765` with subprotocols `["local-chrome-mcp.v1", "lcm-auth.<ts>.<nonce>.<mac>"]`. The `mac` proves the token without sending it (D-040).
 5. The server checks the proof and Origin during the upgrade. On failure it returns HTTP 401 or 403.
-6. The extension sends `hello`. The server replies with its version, its session label, and `serverProof`. The extension checks the proof. The badge changes to `ON`.
+6. The extension sends `hello`. The server replies with its version, its session label, its session ID (D-149), and `serverProof`. The extension checks the proof. The badge changes to `ON`.
 
 ### 4.2 Tool call
 
 1. Claude calls a tool. The SDK validates input against the zod schema. The handler checks rules that involve more than one field (D-022).
 2. If the tool needs the bridge (TSD-03 section 3.2), the handler ensures ownership (4.3). It then sends one or more bridge requests.
-3. The service worker router validates params, queues the call behind earlier gated calls on the same tab (D-034), and applies the permission gate (MCP tab, restricted URL, allowlist, open dialog). On the first gated call to a tab, it attaches the debugger (D-026).
+3. The service worker router validates params, queues the call behind earlier gated calls on the same tab (D-034), and applies the permission gate (MCP tab, restricted URL, allowlist, open dialog). If the allowlist does not match the host, the call waits for an answer in the approval prompt (4.7). On the first gated call to a tab, it attaches the debugger (D-026).
 4. The operation runs through Chrome APIs, the content script, or CDP. If a JavaScript dialog opens during the operation, the call returns at once with the dialog details.
 5. The response returns. The handler formats MCP content (text and/or image).
 6. If GIF recording is active and the tool was `computer`, the server captures a frame.
@@ -138,6 +139,18 @@ Session B server                 Session A server (owner)           Extension
 3. Later calls on that tab fail with `DIALOG_OPEN`, except `computer` `handle_dialog`, `tabs_context_mcp`, and `computer` `screenshot`.
 4. `handle_dialog` calls `Page.handleJavaScriptDialog { accept, promptText }`. `Page.javascriptDialogClosed` clears the state.
 
+### 4.7 Approval prompt (D-148)
+
+1. In `allowlist` mode, a gated call finds a URL that the allowlist does not match.
+2. The extension sends the tab to `blocked.html`, the approval prompt. The call waits, with no time limit (D-151).
+3. The extension tells the server. The extension and the server stop the clocks of all gated calls on that tab (D-152).
+4. While the call waits, the server sends an MCP progress message each 60 s (an estimate). It sends them only if the tool call has a `progressToken`. They reset the Claude Code idle limit of 30 minutes (D-146).
+5. With the setting on, the extension brings the window of the tab to the front. The badge shows the wait (D-154).
+6. The user selects Allow Once, Allow Always, or Deny in the tab.
+7. On Allow Once or Allow Always, the tab loads the blocked URL, and the call continues. On Deny, the call fails with `DOMAIN_NOT_ALLOWED`.
+
+A tab close, a cancel of the tool call, a session stop, and a takeover also stop the wait. TSD-04 section 6.4 gives the full rules.
+
 ## 5. State ownership
 
 | State | Owner | Storage | Survives |
@@ -151,6 +164,7 @@ Session B server                 Session A server (owner)           Extension
 | Screenshots by `imageId` | Server | Memory LRU (50) | Server process lifetime |
 | GIF frames | Server | Memory (max 300 frames) | Server process lifetime |
 | Plan | Extension | `chrome.storage.session` (D-129) | Worker restart, not browser restart. The extension clears it on `hello` from a different session. |
+| Allow Once hosts and denied hosts, with the session ID | Extension | `chrome.storage.session` (D-149, D-153) | Worker restart and reconnect of the same server process. The extension clears them on `hello` with a different session ID. |
 
 ## 6. Security model
 
@@ -160,8 +174,8 @@ Session B server                 Session A server (owner)           Extension
 | A web page connects to the bridge from the browser | Origin must start with `chrome-extension://`. A page cannot get the token. Optional pin with `LOCAL_CHROME_MCP_EXTENSION_ID`. | None known. |
 | A second extension connection replaces the first silently | Only one extension socket. A newer connection closes the old one with 4003, and the server logs it. | None known. |
 | Agent acts on the user's private tabs | MCP tabs only (D-006, D-030). Dedicated agent window (D-024). | None known. |
-| **Prompt injection:** page text tells the agent to do something the user did not ask for | Page loads enforced at the network layer, default `localhost` only, over-broad patterns rejected (D-031, D-032). MCP tabs only. | The agent can still act inside allowed sites with the user's sign-ins. `javascript_tool` and subresource requests (`fetch`, images) can send data to any host. The user must not allow sites where that is unacceptable. |
-| Agent goes to unexpected sites | Network rules block page loads of hosts that are not allowed in MCP tabs, including clicks, redirects, and script navigation. A new popup tab that loads a blocked host first is replaced with `blocked.html`. | Iframes and subresources are not blocked. A blocked popup page can run briefly before it is replaced. Public suffixes missing from the built-in list pass validation. |
+| **Prompt injection:** page text tells the agent to do something the user did not ask for | Page loads enforced at the network layer, default `localhost` only, over-broad patterns rejected (D-031, D-032). MCP tabs only. Only the user can answer the approval prompt. The agent cannot act on `blocked.html` (D-050), and a web page cannot reach an extension page. After Deny, calls to that host fail with no new prompt (D-153). | The agent can still act inside allowed sites with the user's sign-ins. `javascript_tool` and subresource requests (`fetch`, images) can send data to any host. The user must not allow sites where that is unacceptable. The user can approve a host that a prompt injection asked for. The approval prompt shows the full URL to help the user decide. |
+| Agent goes to unexpected sites | Network rules block page loads of hosts that are not allowed in MCP tabs, including clicks, redirects, and script navigation. A new popup tab that loads a blocked host first is replaced with the approval prompt `blocked.html`. | Iframes and subresources are not blocked. A blocked popup page can run briefly before it is replaced. Public suffixes missing from the built-in list pass validation. |
 | Data leaves the machine through this software | No remote URLs in code. A lint rule flags `fetch`, `XMLHttpRequest`, and URL literals outside localhost. No remote resources in extension pages. | Pages the agent opens make their own requests. This is user-directed. |
 | A process on the macOS host binds the bridge port while the VS Code forward is down, and poses as the server | The extension never sends the raw token, only a one-time HMAC proof (D-040). It runs no request until the server proves that it knows the token. | The process can make connection attempts fail, so the badge stays `OFF`. |
 | Token leak through logs | The raw token never crosses the bridge. The logger never prints the subprotocol or `Authorization` header and redacts the token value and any `lcm-token.` or `Bearer` string. | None known. |
@@ -182,7 +196,7 @@ Tool execution errors return an MCP result with `isError: true` and the text `<C
 | `CONFIG_INVALID_TOKEN` | The token is not 43 base64url characters, or the token file cannot be read or written | Ask the user to run `npm run token` and check the message. |
 | `TAB_NOT_FOUND` | No tab with that id | Call `tabs_context_mcp`. |
 | `TAB_NOT_IN_GROUP` | Tab is not an MCP tab | Use `tabs_create_mcp` or a tab from `tabs_context_mcp`. |
-| `DOMAIN_NOT_ALLOWED` | URL blocked by the allowlist | Use `update_plan` to list the domain, and ask the user to approve it. |
+| `DOMAIN_NOT_ALLOWED` | The user selected Deny in the approval prompt for this host (D-148, D-153) | The user denied this host. Do not try the host again. Ask the user how to continue. |
 | `RESTRICTED_URL` | `chrome://`, Chrome error page, Web Store, or another extension's page | Navigate to a normal page. |
 | `DIALOG_OPEN` | A JavaScript dialog is open on the tab | Use `computer` `handle_dialog`. |
 | `WINDOW_MINIMIZED` | The agent window is minimized, so capture fails | Ask the user to restore the agent window. |
@@ -192,7 +206,7 @@ Tool execution errors return an MCP result with `isError: true` and the text `<C
 | `DEBUGGER_ATTACH_FAILED` | Attach refused (another debugger, or a page type that does not allow it) | Close DevTools on that tab, or use another page. |
 | `DEBUGGER_BLOCKED` | Attach refused because another extension has a frame in the page (D-094) | Another extension, for example a password manager, has a frame in the page. Ask the user to turn off the inline menu of that extension for this site. `read_page`, `find`, `get_page_text`, `form_input`, and `computer` `screenshot` still work. |
 | `FILE_ACCESS_REQUIRED` | `DOM.setFileInputFiles` refused a host path | Ask the user to turn on "Allow access to file URLs" for the extension, or use `imageId`/`base64`. |
-| `TIMEOUT` | Bridge request exceeded its timeout | Retry, or use a longer `timeout`. |
+| `TIMEOUT` | Bridge request exceeded its timeout. The time of an approval wait does not count (D-152). | Retry, or use a longer `timeout`. |
 | `INVALID_ARGUMENT` | Valid by schema, but not valid for this action | Fix the arguments as the message says. |
 | `INTERNAL` | Bug | Report the message to the user. |
 

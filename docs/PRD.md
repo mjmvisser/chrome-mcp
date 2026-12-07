@@ -94,8 +94,11 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 |---|---|---|
 | FR-P1 | Tools act only on MCP tabs: tabs in the `"MCP Agent"` group, and tabs opened from them (D-030). Other tab ids get `TAB_NOT_IN_GROUP`. | P0 |
 | FR-P1a | The MCP group lives in a dedicated agent window that the extension opens. Agent actions never change the user's other windows (D-024). | P0 |
-| FR-P2 | Domain allowlist with modes `all` and `allowlist`. The default is `allowlist` with `localhost` and `127.0.0.1` (D-031). In `allowlist` mode, page loads of other hosts in MCP tabs are blocked at the network layer, including link clicks, redirects, and script navigation. Iframes and subresources are not blocked. Over-broad patterns (`com`, `github.io`) are rejected. Tools on a tab with a blocked URL, and `navigate` to a blocked URL, fail with `DOMAIN_NOT_ALLOWED` (D-032). | P1 |
+| FR-P2 | Domain allowlist with modes `all` and `allowlist`. The default is `allowlist` with `localhost` and `127.0.0.1` (D-031). In `allowlist` mode, page loads of other hosts in MCP tabs are blocked at the network layer, including link clicks, redirects, and script navigation. Iframes and subresources are not blocked. Over-broad patterns (`com`, `github.io`) are rejected (D-032). A tool on a tab with a blocked URL waits for an answer in the approval prompt in Chrome. `navigate` to a blocked URL also waits (D-148). The wait has no time limit (D-151). | P1 |
 | FR-P3 | `update_plan` grants nothing. It shows the plan in the popup, reports which declared domains are blocked, and lets the user approve them there with one click, which adds them to the allowlist. | P1 |
+| FR-P3a | The approval prompt is the extension page `blocked.html` in the tab that needs the host. It shows the host, the full blocked URL, and the scope of the pattern for Allow Always. It has the buttons Allow Once, Allow Always, and Deny (D-148, D-150). | P1 |
+| FR-P3b | Allow Once approves the host for all MCP tabs until the server process stops or a takeover occurs (D-149). Allow Always adds the host to the allowlist (D-150). After Allow Once or Allow Always, the tab loads the blocked URL and the call continues. | P1 |
+| FR-P3c | Deny fails the call with `DOMAIN_NOT_ALLOWED`. Later calls to that host fail with no prompt, until the server process stops or a takeover occurs. An allowlist pattern in the popup removes the Deny (D-153). | P1 |
 
 ### 6.4 Extension UI
 
@@ -104,7 +107,8 @@ P0 = required for the MVP milestone. P1 = required for v1.0.
 | FR-U1 | The popup shows connection status (state, port, last error, server version, owning session label). | P0 |
 | FR-U2 | The popup can set the port (default 18765) and paste the token. It can also generate a token and show the command that writes it to the server's token file. Settings persist in `chrome.storage.local`. | P0 |
 | FR-U3 | The popup has the allowlist mode toggle and domain add/remove. | P1 |
-| FR-U4 | The popup shows the current plan from `update_plan`, with an "Approve blocked domains" button. | P1 |
+| FR-U4 | The popup shows the current plan from `update_plan`, with an Approve button for each blocked domain (D-127). A host that the user approves there causes no approval prompt. | P1 |
+| FR-U5 | The popup has the setting "Bring Chrome to the front for an approval". The default is on. The badge shows that an approval waits, with the setting on or off (D-154). | P1 |
 
 ## 7. Non-functional requirements
 

@@ -13,6 +13,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030).
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
+- **Approval:** in `allowlist` mode, the allowlist can refuse the host of a tool call. The call then waits for an answer in the approval prompt in Chrome (D-148). The wait has no time limit (D-151). After Allow Once or Allow Always, the call continues. After Deny, it fails with `DOMAIN_NOT_ALLOWED` (TSD-04 section 6.4).
 - **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`.
 - **Images:** returned as MCP `ImageContent` (`type: "image"`, `data`, `mimeType`) plus a text item with metadata.
 
@@ -66,7 +67,7 @@ MCP group 412 in agent window 77 (3 tabs)
 
 - Creates the agent window and group if they do not exist. Opens the new tab in the agent window and adds it to the group.
 - `url` follows the `navigate` URL rules (section 3.10): the same default scheme and the same allowed schemes (D-044). An empty string fails schema validation (D-045).
-- `url` is subject to the allowlist and the restricted-URL check.
+- `url` is subject to the allowlist and the restricted-URL check. If the allowlist does not match the host, the call waits for an answer in the approval prompt (section 1).
 - Output: `Created tabId 1104 in MCP group 412: <url>`.
 
 ### 3.3 `read_page`
@@ -279,7 +280,8 @@ Output:
 - The keywords `back`, `forward`, and `reload` ignore case and surrounding spaces (D-055).
 - `back` or `forward` with no history entry fails with `INVALID_ARGUMENT`.
 - If Chrome replaces the tab (prerender), the output gives the new `tabId`.
-- The allowlist applies to the target URL. Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`.
+- The allowlist applies to the target URL. If the allowlist does not match the target host, the call waits for an approval (section 1). After the approval, the call loads the target URL.
+- Redirects to a blocked host are stopped by the network rules (D-032) and return `DOMAIN_NOT_ALLOWED`. The tab then shows the approval prompt, and the next tool call on the tab waits (D-148).
 - On timeout, the tool returns success with `waited: timeout` and the current URL. Pages that never go idle should not fail the call.
 - Output: `Navigated to <final url> "<title>" (load, 840 ms)`.
 - A network error (for example `net::ERR_CONNECTION_REFUSED`) is not a tool error. The output is `Navigation to <url> failed: <error> (error, <n> ms)` (D-049).
@@ -368,7 +370,7 @@ The extension puts each domain in one class (D-127):
 |---|---|
 | rejected | The pattern fails validation (TSD-04 section 6.2, D-032). The popup has no Approve button for it. |
 | allowed | The mode is `all`, or one allowlist pattern matches every URL that the domain pattern matches. |
-| blocked | Other domains. `navigate` to them fails with `DOMAIN_NOT_ALLOWED` until the user approves them. |
+| blocked | Other domains. A `navigate` call to them waits for an approval (section 1). The user can also approve them in the popup first. |
 
 Output: line 1 is `Plan: <title> (<n> steps)`, or `Plan (<n> steps)` without a title. Then one line for each step:
 

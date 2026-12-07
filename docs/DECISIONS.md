@@ -161,6 +161,8 @@ Rules:
 | D-152 | 2026-12-07 | Clocks stop during an approval wait; the server sends progress messages | Accepted |
 | D-153 | 2026-12-07 | Deny blocks the host for one server process | Accepted |
 | D-154 | 2026-12-07 | Approval notice: Chrome comes to the front, and the badge shows the wait | Accepted |
+| D-155 | 2026-12-07 | Approval prompt for `tabs.create` and redirects, cancel of queued calls, active prompt tab | Accepted |
+| D-156 | 2026-12-07 | Approval prompt details: progress for queued calls, prompt tabs, Allow Always validation | Accepted |
 
 ---
 
@@ -1319,3 +1321,28 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The progress messages of D-152 are not a notice to the user.
 - **Alternatives:** Default off; always on, with no setting; `drawAttention: true`.
 - **Reason:** The product owner chose the default on 2026-12-07. Only `focused: true` reached the user on macOS (D-147). Claude Code does not show the text of progress messages (D-146). With the setting off, only the badge shows the wait, and the user can miss it.
+
+## D-155: Approval prompt for `tabs.create` and redirects, cancel of queued calls, active prompt tab
+
+- **Decision:** These rules add to D-148 and D-154:
+  - `tabs.create` with a blocked URL creates the MCP tab first. The new tab goes to the approval prompt, and the call waits.
+  - A `tabs.navigate` call whose load ends with `net::ERR_BLOCKED_BY_CLIENT` waits for an approval for that host. An example is a redirect to a blocked host. After the approval, the tab loads the blocked URL, and the call returns that page.
+  - `request.cancel` removes a request that waits in the tab queue (D-034). That request does not run.
+  - `request.cancel` does not stop a request that runs. The request continues to its end, and the extension sends no response.
+  - With "Bring Chrome to the front for an approval" on, the extension also makes the prompt tab the active tab of its window.
+- **Alternatives:** `tabs.create` and a redirect in `navigate` fail at once with `DOMAIN_NOT_ALLOWED`, and the next call waits; `request.cancel` stops only an approval wait; Chrome comes to the front with no change of the active tab.
+- **Reason:** The product owner chose it on 2026-12-07, after the B-138 document review. The same wait rule for each gated call is simpler for the agent. An input action that is half done cannot be undone, so a running call continues. A queued call that the user cancelled must not act later. Without the active tab, Chrome can come to the front on a different tab, and the user does not see the prompt.
+
+## D-156: Approval prompt details: progress for queued calls, prompt tabs, Allow Always validation
+
+- **Decision:** These rules add to D-148 to D-154:
+  - The server sends progress messages (D-152) for each request whose clock is stopped. This includes requests in the queue behind the waiting request.
+  - A prompt that opens with no waiting call, for example after a link click, also shows the badge and uses the focus setting.
+  - A popup change of the allowlist that matches the host stops a wait in the same way as Allow Always.
+  - After Allow Once or Allow Always, each MCP tab with the prompt for that host loads its blocked URL.
+  - If the prompt tab closes while other calls wait for the host, the tab of the next waiting call gets the prompt.
+  - After Deny, the page shows "Denied" and no buttons.
+  - If the host fails the pattern validation (TSD-04 section 6.2), the page shows the reason and has no Allow Always button.
+  - In `all` mode, a gated call on a prompt tab loads the blocked URL.
+- **Alternatives:** Progress messages only for the waiting request; no notice for a prompt with no waiting call; a popup change has no effect on a wait; only the tab of the call loads the URL; a disabled Allow Always button.
+- **Reason:** A queued request with a stopped clock still has an open tool call in Claude Code. Without progress messages, the idle limit stops it after 30 minutes, and the server gets no cancel (D-146). The other rules give one result for one host in all MCP tabs. The B-138 document work found these questions. The product owner accepted it on 2026-12-07.
