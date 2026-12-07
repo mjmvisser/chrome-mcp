@@ -18,3 +18,5 @@ CLAUDE.local.md
 !.env.example
 *.pem
 *.key
+
+.DS_Store
