@@ -165,6 +165,10 @@ Rules:
 | D-156 | 2026-12-07 | Approval prompt details: progress for queued calls, prompt tabs, Allow Always validation | Accepted |
 | D-157 | 2026-12-07 | A change to `all` mode stops each approval wait | Accepted |
 | D-158 | 2026-12-07 | Network allow rules for Allow Once hosts; a block by another extension is a load error | Accepted |
+| D-159 | 2026-12-07 | Add the `tabs_close_mcp` tool | Accepted |
+| D-160 | 2026-12-07 | Add the `browser_batch` tool; the server runs the items | Accepted |
+| D-161 | 2026-12-07 | `scale` option for `screenshot` and `zoom` | Accepted |
+| D-162 | 2026-12-07 | The server sends MCP `instructions` | Accepted |
 
 ---
 
@@ -1362,3 +1366,53 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - A `tabs.navigate` load can end with `net::ERR_BLOCKED_BY_CLIENT` on a host that passes the host check. The call then returns the error with `waited: error` (D-049). No approval prompt opens.
 - **Alternatives:** No allow rule, so the network rules block the load after Allow Once; an approval prompt for each `net::ERR_BLOCKED_BY_CLIENT`.
 - **Reason:** The product owner accepted it on 2026-12-07, after the B-141 work. Without an allow rule, the load after Allow Once fails again. A host that passes the host check is not blocked by the rules of this extension. Another extension, for example an ad blocker, blocked the load, and an approval cannot change that.
+
+## D-159: Add the `tabs_close_mcp` tool
+
+- **Decision:**
+  - A new tool `tabs_close_mcp` takes `{ tabId: number }` and closes that tab.
+  - The tab must be in the MCP group (D-006). Errors: `TAB_NOT_FOUND`, `TAB_NOT_IN_GROUP`.
+  - The tool does not use the debugger, and it has no host check.
+  - A call that waits for approval on the tab fails with `TAB_NOT_FOUND`, as when the user closes the tab (D-155).
+  - The agent can close the last tab of the MCP group. The next `tabs_context_mcp` with `createIfEmpty: true` makes a new group.
+- **Alternatives:** No tool, and the user closes the tabs; a `close` option in `tabs_context_mcp`; the tool refuses to close the last tab.
+- **Reason:** Each `tabs_create_mcp` call leaves a tab in the agent window, and no tool removes it. D-089 rejected a close tool only as the fix for a blocked renderer. The product owner accepted it on 2026-12-07 (B-914).
+
+## D-160: Add the `browser_batch` tool; the server runs the items
+
+- **Decision:**
+  - A new tool `browser_batch` takes `{ actions: { name: string, input: object }[] }` with 1-20 items.
+  - `name` is the name of a tool in TSD-02. `input` is the input of that tool. An item cannot be `browser_batch`.
+  - The server runs the items in sequence. Each item is one bridge request, so the bridge protocol does not change.
+  - Each item gets the same validation, gate, approval prompt, and timeout as a single call.
+  - The batch stops after the first item that returns an error or a `Dialog open:` result. The items after it do not run.
+  - The output gives the result of each item that ran, in sequence, with the item number. Images stay in their positions.
+  - Coordinates in the items refer to the last screenshot before the batch.
+- **Alternatives:** No batch tool; a batch request in the bridge protocol that the extension runs; a batch that continues after an error.
+- **Reason:** A batch decreases the number of model turns. For example, click, type, key, and screenshot use 1 turn instead of 4. The bridge is not the limit: its round trip p50 is 1.5 ms (PLAN section 3, M6), so a bridge batch gives no gain. An item after a failed item can act on a page in an unknown state. The product owner chose the limit of 20 items and accepted it on 2026-12-07 (B-915).
+
+## D-161: `scale` option for `screenshot` and `zoom`
+
+- **Decision:**
+  - The `computer` actions `screenshot` and `zoom` take `scale`, a number from 0.1 to 1. The default is 1.
+  - The width and the height of the returned image are the full-size values multiplied by `scale`.
+  - Coordinates, regions, and boxes stay in screenshot pixels of the full-size image (D-025). The screenshot text shows the full size and `scale`.
+  - The agent divides a position in the smaller image by `scale` to get screenshot pixels.
+  - The `imageId` refers to the full-size image, so `upload_image` sends the full-size image.
+- **Alternatives:** No option; a lower image tier for all screenshots of the session; `quality` only.
+- **Reason:** Image tokens depend on the pixel size only (D-025). A `scale` of 0.5 gives about 25% of the image tokens. This is sufficient when the agent only examines the page layout. JPEG `quality` changes the byte size but not the tokens. Trade-off: the agent must convert positions, and a conversion error makes a click miss. The product owner accepted it on 2026-12-07 (B-916).
+
+## D-162: The server sends MCP `instructions`
+
+- **Decision:**
+  - The server sends an `instructions` text in the MCP `initialize` result. The text is a constant in `packages/shared`.
+  - The text has a maximum of 2000 characters. This limit is an estimate. The length that Claude Code accepts is not verified.
+  - The text gives the rules that apply to more than one tool:
+    - Call `tabs_context_mcp` first, and again after `TAB_NOT_FOUND` or `TAB_NOT_IN_GROUP`.
+    - Answer a `Dialog open:` result with the `computer` action `handle_dialog`.
+    - After `DOMAIN_NOT_ALLOWED`, do not try the host again.
+    - Send `update_plan` with the domains before work on new hosts.
+    - Refs change when the page changes. After `REF_NOT_FOUND`, call `read_page` again.
+  - The tool schemas do not change.
+- **Alternatives:** The tool descriptions only; a skill file that the user installs in each project.
+- **Reason:** These rules have no home in one tool description. The dialog sentence appears in 11 tool descriptions. An agent sees the `instructions` text before its first call, so it makes fewer failed calls. The product owner accepted it on 2026-12-07 (B-917).

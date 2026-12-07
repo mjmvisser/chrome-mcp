@@ -197,3 +197,8 @@ Put each entry under the heading of its milestone. Milestones are defined in [PL
 - [ ] B-911 Linux and Windows host testing.
 - [ ] B-912 HAR export from the network buffer.
 - [ ] B-913 CI workflow that runs build, lint, unit tests, and E2E on each push (needs a hosted remote).
+- [ ] B-914 Add the `tabs_close_mcp` tool (D-159). Change TSD-02, `packages/shared`, the PRD tool table, and README.md. Check: E2E tests for a closed tab, `TAB_NOT_IN_GROUP`, the last tab of the MCP group, and a tab with a call that waits for approval. (S)
+- [ ] B-915 Add the `browser_batch` tool (D-160). Change TSD-02, TSD-03, `packages/shared`, the PRD tool table, and README.md. Check: unit tests for the stop at an error, the stop at a `Dialog open:` result, a nested batch, and the item limit; one E2E test with click, type, key, and screenshot. (M)
+- [ ] B-916 Add the `scale` option to the `computer` actions `screenshot` and `zoom` (D-161). Change TSD-02, TSD-06, and `packages/shared`. Check: unit tests for the image size and the screenshot text; an E2E test in which a click from a position in a 0.5 screenshot hits its target. (S)
+- [ ] B-917 Send MCP `instructions` in the `initialize` result (D-162). Change TSD-03 and README.md. Verify the length that Claude Code accepts. Check: a server test reads the text from the `initialize` result, and the text is in the limit. (S)
+- [ ] B-918 PRD section with the tool table: the `find` row says "Natural-language element search". TSD-02 section 3.4 and the code use a heuristic search with no model. Change the PRD text to agree with TSD-02. (S)
