@@ -20,7 +20,7 @@ export function progressSender(mcpCtx: ServerContext, env: ToolEnv): ProgressSen
   };
 }
 
-/** Registers all 15 tools (D-033, D-142). Call it before the transport connects. */
+/** Registers all 16 tools (D-033, D-142, D-159). Call it before the transport connects. */
 export function registerTools(server: McpServer, env: ToolEnv): void {
   for (const { name, description, inputSchema } of tools) {
     server.registerTool(name, { description, inputSchema }, (args, mcpCtx) =>

@@ -5,6 +5,7 @@ export const BRIDGE_MARGIN_MS = 2000;
 export const METHOD_TIMEOUTS_MS = {
   "tabs.context": 10_000,
   "tabs.create": 10_000,
+  "tabs.close": 5000,
   "tabs.navigate": null,
   "window.resize": 5000,
   "page.read": 15_000,

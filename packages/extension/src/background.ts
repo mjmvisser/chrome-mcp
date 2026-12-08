@@ -17,6 +17,7 @@ import {
   PageFormInputParamsSchema,
   PageUploadParamsSchema,
   PlanSetParamsSchema,
+  TabsCloseParamsSchema,
   TabsContextParamsSchema,
   TabsCreateParamsSchema,
   TabsNavigateParamsSchema,
@@ -27,6 +28,7 @@ import {
   handleTabCreated,
   handleTabRemoved,
   handleTabReplaced,
+  tabsClose,
   tabsContext,
 } from "./agentWindow.js";
 import {
@@ -146,6 +148,15 @@ registerMethod("tabs.create", {
   gated: false,
   params: TabsCreateParamsSchema,
   handler: (p, context) => tabsCreateChecked(p, context),
+});
+// `tabs.close` has no host check and needs no debugger (D-159). It skips the tab queue, so it
+// does not wait behind a call that waits for an approval, and it works while a dialog is open.
+registerMethod("tabs.close", {
+  gated: true,
+  skipUrlChecks: true,
+  debugger: "none",
+  params: TabsCloseParamsSchema,
+  handler: (p) => tabsClose(p.tabId),
 });
 // `tabs.navigate` checks the target URL itself, so the gate skips the current URL (D-047).
 // It must work on a page that refuses a debugger (D-082).

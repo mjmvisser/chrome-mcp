@@ -118,17 +118,19 @@ describe("router", () => {
     await Promise.all([a, b]);
   });
 
-  it("lets dialog.handle and capture.screenshot skip the queue", async () => {
+  it("lets dialog.handle, capture.screenshot, and tabs.close skip the queue", async () => {
     register("g", true);
     register("dialog.handle", true);
     register("capture.screenshot", true);
+    register("tabs.close", true);
     const a = route("g", { tabId: 1, label: "a" });
     const d = route("dialog.handle", { tabId: 1, label: "d" });
     const s = route("capture.screenshot", { tabId: 1, label: "s" });
+    const c = route("tabs.close", { tabId: 1, label: "c" });
     await tick();
-    expect([...log].sort()).toEqual(["start a", "start d", "start s"]);
-    for (const k of ["a", "d", "s"]) gates.get(k)?.resolve();
-    await Promise.all([a, d, s]);
+    expect([...log].sort()).toEqual(["start a", "start c", "start d", "start s"]);
+    for (const k of ["a", "d", "s", "c"]) gates.get(k)?.resolve();
+    await Promise.all([a, d, s, c]);
   });
 
   it("does not block the queue after a rejected call", async () => {
@@ -208,6 +210,21 @@ describe("router", () => {
     );
   });
 
+  it("D-159: a method with skipUrlChecks runs the gate with skipUrlChecks", async () => {
+    registerMethod("c", {
+      gated: true,
+      skipUrlChecks: true,
+      params: callParams,
+      handler: () => Promise.resolve("ok"),
+    });
+    await route("c", { tabId: 5, label: "a" }, 43);
+    expect(gateTab).toHaveBeenCalledWith(
+      5,
+      { skipUrlChecks: true },
+      expect.objectContaining({ requestId: 43 }),
+    );
+  });
+
   it("skips the gate for an ungated method", async () => {
     register("u", false);
     const call = route("u", { tabId: 5, label: "a" });
@@ -222,7 +239,7 @@ describe("gate steps 6 and 7", () => {
   beforeEach(() => {
     vi.mocked(gateTab).mockClear();
     resetRouterForTests();
-    for (const name of ["g", "dialog.handle", "capture.screenshot"]) {
+    for (const name of ["g", "dialog.handle", "capture.screenshot", "tabs.close"]) {
       registerMethod(name, {
         gated: true,
         params: tabParams,
@@ -231,12 +248,13 @@ describe("gate steps 6 and 7", () => {
     }
   });
 
-  it("step 6: an open dialog fails gated calls with DIALOG_OPEN, except dialog.handle and capture.screenshot", async () => {
+  it("step 6: an open dialog fails gated calls with DIALOG_OPEN, except dialog.handle, capture.screenshot, and tabs.close", async () => {
     await handleDialogOpening(1, { type: "confirm", message: "Sure?" });
     await expect(route("g", { tabId: 1 })).rejects.toMatchObject({ code: "DIALOG_OPEN" });
     await expect(route("g", { tabId: 2 })).resolves.toBe("g");
     await expect(route("dialog.handle", { tabId: 1 })).resolves.toBe("dialog.handle");
     await expect(route("capture.screenshot", { tabId: 1 })).resolves.toBe("capture.screenshot");
+    await expect(route("tabs.close", { tabId: 1 })).resolves.toBe("tabs.close");
     await handleDialogClosed(1);
     await expect(route("g", { tabId: 1 })).resolves.toBe("g");
   });

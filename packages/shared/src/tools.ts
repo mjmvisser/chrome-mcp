@@ -18,6 +18,7 @@ export const TOOL_NAMES = [
   "read_network_requests",
   "gif_creator",
   "update_plan",
+  "tabs_close_mcp",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -326,6 +327,15 @@ export const toolDefinitions = {
         .optional()
         .describe("Patterns, same syntax as the allowlist."),
     }),
+  },
+  tabs_close_mcp: {
+    description:
+      "Close a tab in the MCP group. It also works while the tab shows a dialog or the approval prompt. " +
+      "A call that waits for an approval on the tab fails with TAB_NOT_FOUND. " +
+      "After the last tab closes, no MCP group exists: tabs_context_mcp with createIfEmpty true opens a new one. " +
+      `Errors: ${TAB_ERRORS}.`,
+    needsBridge: "always",
+    inputSchema: z.object({ tabId }),
   },
 } as const satisfies Record<ToolName, ToolDefinition>;
 

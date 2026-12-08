@@ -5,6 +5,7 @@ describe("D-051: default method timeouts (TSD-01 section 5.2)", () => {
   it("has the fixed values of the table", () => {
     expect(methodTimeoutMs("tabs.context")).toBe(10_000);
     expect(methodTimeoutMs("tabs.create")).toBe(10_000);
+    expect(methodTimeoutMs("tabs.close")).toBe(5000);
     expect(methodTimeoutMs("window.resize")).toBe(5000);
     expect(methodTimeoutMs("page.upload")).toBe(20_000);
     expect(methodTimeoutMs("network.read")).toBe(20_000);

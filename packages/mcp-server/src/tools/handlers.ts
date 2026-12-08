@@ -10,6 +10,7 @@ import { readConsoleMessages } from "./readConsoleMessages.js";
 import { readNetworkRequests } from "./readNetworkRequests.js";
 import { readPage } from "./readPage.js";
 import { resizeWindow } from "./resizeWindow.js";
+import { tabsCloseMcp } from "./tabsClose.js";
 import { tabsContextMcp } from "./tabsContext.js";
 import { tabsCreateMcp } from "./tabsCreate.js";
 import { updatePlan } from "./updatePlan.js";
@@ -32,4 +33,5 @@ export const handlers: ToolHandlers = {
   read_network_requests: readNetworkRequests,
   gif_creator: gifCreator,
   update_plan: updatePlan,
+  tabs_close_mcp: tabsCloseMcp,
 };

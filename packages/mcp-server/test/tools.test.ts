@@ -90,10 +90,10 @@ function text(result: { content: unknown }): string {
 }
 
 describe("MS-1 listTools", () => {
-  it("returns 15 tools with object input schemas", async () => {
+  it("returns 16 tools with object input schemas", async () => {
     await withClient({}, async (client) => {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(15);
+      expect(tools).toHaveLength(16);
       expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
       for (const tool of tools) {
         expect(tool.inputSchema.type).toBe("object");

@@ -58,6 +58,14 @@ export const TabsCreateResultSchema = z.object({
 });
 export type TabsCreateResult = z.infer<typeof TabsCreateResultSchema>;
 
+/** `tabs.close` (D-159). */
+export const TabsCloseParamsSchema = z.object({ tabId: z.number().int() });
+export type TabsCloseParams = z.infer<typeof TabsCloseParamsSchema>;
+
+/** `url` is the URL that the tab showed before it closed. */
+export const TabsCloseResultSchema = z.object({ url: z.string() });
+export type TabsCloseResult = z.infer<typeof TabsCloseResultSchema>;
+
 /** `url` is a URL or `back`, `forward`, `reload`. */
 export const TabsNavigateParamsSchema = z.object({
   tabId: z.number().int(),

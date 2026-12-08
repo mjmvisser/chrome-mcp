@@ -1,6 +1,6 @@
 # TSD-04: Extension runtime
 
-Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156, D-157, D-158
+Parent: [SDD](../SDD.md) · Package: `packages/extension` · Decisions: D-006, D-016, D-024, D-026, D-030, D-031, D-032, D-034, D-040, D-082, D-083, D-143, D-148, D-149, D-150, D-151, D-152, D-153, D-154, D-155, D-156, D-157, D-158, D-159
 
 ## 1. Manifest
 
@@ -39,7 +39,7 @@ There is no `content_scripts` key (D-016) and no `key` field. Unpacked extension
 |---|---|
 | `background.ts` | Register all listeners synchronously at top level (MV3 rule), then call `boot()`. |
 | `connection.ts` | WebSocket client, `hello`, heartbeat, reconnect (TSD-01 sections 4, 6, 7). Approval wait notifications and `request.cancel` (TSD-01 sections 9.1 and 9.2). |
-| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle` and `capture.screenshot` skip it (D-034). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). The deadline does not include the time while the tab has an approval wait (section 6.4, D-152). Apply `request.cancel` to queued calls (D-155). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
+| `router.ts` | Map bridge methods to handlers. Validate params with `shared/methods.ts`. Keep one FIFO queue per tab for gated methods; `dialog.handle`, `capture.screenshot`, and `tabs.close` skip it (D-034, D-159). A queued call that starts after its deadline fails with `TIMEOUT` (D-051). The deadline does not include the time while the tab has an approval wait (section 6.4, D-152). Apply `request.cancel` to queued calls (D-155). Apply the permission gate: `permissions.ts` runs steps 1-5, the router runs steps 6 and 7. |
 | `badge.ts` | Badge text and color. `WAIT` while an approval prompt is open (section 3). |
 | `settings.ts` | Typed access to `chrome.storage.local`, change events. |
 | `agentWindow.ts` | Agent window, MCP group, MCP tab set (section 5). |
@@ -109,6 +109,7 @@ A change to `port` or `token` closes the socket and reconnects at once. A change
   2. Else look for a group titled `"MCP Agent"` in any window. Adopt that window as the agent window only if every tab in it belongs to the group. Otherwise ignore the group, so a user window is never adopted.
   3. Else `chrome.windows.create({ url: "about:blank", type: "normal", focused: false, width: 1280, height: 800 })`. Group its tab with `chrome.tabs.group`, then `chrome.tabGroups.update(gid, { title: "MCP Agent", color: "orange" })`.
 - `tabs.create` opens tabs with `windowId: agentWindowId` and groups them at once.
+- `tabs.close` closes an MCP tab with `chrome.tabs.remove` (D-159). After it closes the last tab of the MCP group, the next `createIfEmpty` or `tabs_create_mcp` makes a new group.
 - If the user closes the agent window, the group is gone. The next `createIfEmpty` or `tabs_create_mcp` opens a new agent window.
 - The extension focuses a window only when an approval prompt opens and `focusOnApproval` is on (section 6.4). It never changes other windows.
 
@@ -149,8 +150,9 @@ Order of checks for each gated method:
 5. For `tabs.navigate` and `tabs.create`, steps 3 and 4 apply to the target URL before navigation. `tabs.navigate` skips steps 3 and 4 on the tab's current URL, so the agent can leave a blocked or restricted page. For the keywords: `reload` checks the current URL before it reloads, and `back` and `forward` check the committed URL (section 10, D-050).
    - For `tabs.navigate`, an approval wait sends the tab to the approval prompt for the target URL. After the approval, the navigation of the call loads the target URL.
    - For `tabs.create`, the extension creates the MCP tab first. Then the new tab goes to the approval prompt for the target URL, and the call waits (D-155).
-6. If the tab has an open dialog and the method is not `dialog.handle` or `capture.screenshot`, fail with `DIALOG_OPEN`.
-7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger. `page.read`, `page.find`, `page.text`, `page.formInput`, and `page.upload` attach in the same way, because they need no CDP (D-094). The other methods fail with the attach error. `capture.screenshot` and `capture.zoom` do not attach, and they leave a `declined` tab declined (D-095). They attach only for the CDP fallback of TSD-06 section 5.1, and only if possible.
+   - `tabs.close` has no target URL. It skips steps 3 and 4, so it can close a tab on the approval prompt or on a restricted page (D-159).
+6. If the tab has an open dialog and the method is not `dialog.handle`, `capture.screenshot`, or `tabs.close`, fail with `DIALOG_OPEN`.
+7. If the debugger is not attached to the tab, attach it (D-026). For `tabs.navigate`, an attach failure does not fail the call, and a `declined` tab stays declined (D-082). The agent can then leave a page that refuses a debugger. `page.read`, `page.find`, `page.text`, `page.formInput`, and `page.upload` attach in the same way, because they need no CDP (D-094). The other methods fail with the attach error. `capture.screenshot` and `capture.zoom` do not attach, and they leave a `declined` tab declined (D-095). They attach only for the CDP fallback of TSD-06 section 5.1, and only if possible. `tabs.close` does not attach (D-159).
 
 Discarded tab (D-091): if `chrome.tabs.get` in step 1 gives `discarded: true`, step 7 changes:
 
@@ -239,7 +241,7 @@ These events stop a wait:
 | A change of the allowlist in the popup that matches the host | The same as Allow Always. |
 | A change of the mode in the popup to `all` | The same as Allow Once, but the Allow Once hosts do not change (D-157). |
 | Deny for the host | The call fails with `DOMAIN_NOT_ALLOWED` and the message of step 2 of the host check. |
-| The tab closes | The call fails with `TAB_NOT_FOUND`. |
+| The tab closes, also from `tabs.close` | The call fails with `TAB_NOT_FOUND`. |
 | `request.cancel` for the request (TSD-01 section 9.2) | The wait stops. The request gets no response. The approval prompt stays open. |
 | The socket closes (session stop or takeover) | The wait stops. The server fails the call with the bridge error for that event. The approval prompt stays open. |
 
@@ -332,7 +334,7 @@ detach(tabId), detachAll(): Promise<void>
 | `Page.fileChooserOpened` | The pending request on that tab resolves with `{ fileChooser: { note } }`. The note is `File chooser intercepted. Use upload_image with the ref of the file input (read_page shows hidden file inputs).` No state is stored. |
 
 - A pending request is a gated call in the tab queue, also one that did not start. A call that did not start when the dialog opened does not run (D-083). The queue does not wait for an abandoned call.
-- `dialog.handle` and `capture.screenshot` are not resolved by these events.
+- `dialog.handle`, `capture.screenshot`, and `tabs.close` are not resolved by these events.
 - `capture.screenshot` uses `captureVisibleTab`, which works while a dialog is open. The CDP fallback (TSD-06 section 5.1) can get no answer while a dialog blocks the renderer, so its 2000 ms time limit ends it.
 - A dialog that is open before a call arrives does not resolve the call. Gate step 6 fails it with `DIALOG_OPEN`.
 - `dialogs` is also in memory. The worker reads `storage.session` once after a start, so gate step 6 holds after a worker restart.
@@ -467,6 +469,11 @@ Playwright cannot stop a service worker directly. EX-4 closes the worker target 
 | AP-14 | `blocked.html`: host, full URL, and scope shown; three buttons; no button has the focus after load; each button works with the keyboard; "Denied" and no buttons for a denied host; no Allow Always button for a host that fails validation | Unit (happy-dom) |
 | AP-15 | Badge `WAIT` while an approval prompt is open, with `focusOnApproval` on and off; `chrome.windows.update` with `focused: true` only when the setting is on; no `drawAttention` | Unit (mocked `chrome`) |
 | TB-1 | `tabs_create_mcp` opens a tab in the agent window, in the group; the user's window tab count does not change | E2E |
+| TB-2 | `tabs_close_mcp` closes an MCP tab: the tab does not exist, and `tabs_context_mcp` does not list it | E2E |
+| TB-3 | `tabs_close_mcp` on a tab outside the MCP tabs returns `TAB_NOT_IN_GROUP`, and the tab stays open; an unknown tab id returns `TAB_NOT_FOUND` | E2E |
+| TB-4 | `tabs_close_mcp` closes the last tab of the MCP group; then `tabs_context_mcp` with `createIfEmpty: true` makes a new group | E2E |
+| TB-5 | `tabs_close_mcp` on a tab with a call that waits for an approval: the close succeeds, and the waiting call fails with `TAB_NOT_FOUND` | E2E |
+| TB-6 | `tabs_close_mcp` on a tab with an open dialog closes the tab | E2E |
 | NV-1 | `navigate` to a fixture URL with `domcontentloaded` and with `load`; output has the final URL and title (`networkidle` is OB-10) | E2E |
 | NV-2 | `back`, `forward`, `reload`; `back` with no history returns `INVALID_ARGUMENT` | E2E |
 | NV-3 | Hash change completes without a full load | E2E |

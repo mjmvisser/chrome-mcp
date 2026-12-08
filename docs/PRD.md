@@ -66,7 +66,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 
 ### 6.2 Tools
 
-There are 15 MCP tool names: the spec's 16 items without item 15 (D-142). Full schemas are in [TSD-02](tsd/TSD-02-tool-catalog.md).
+There are 16 MCP tool names: the spec's 16 items without item 15 (D-142), and `tabs_close_mcp` (D-159). Full schemas are in [TSD-02](tsd/TSD-02-tool-catalog.md).
 
 | # | Tool | Summary | Priority |
 |---|---|---|---|
@@ -85,6 +85,7 @@ There are 15 MCP tool names: the spec's 16 items without item 15 (D-142). Full s
 | 13 | `read_network_requests` | Buffered requests with optional bodies, with filters. | P0 |
 | 14 | `gif_creator` | Record frames after `computer` actions and export a GIF. | P1 |
 | 16 | `update_plan` | Declare a plan and the domains it needs. Shows the plan in the popup and reports blocked domains. | P1 |
+| 17 | `tabs_close_mcp` | Close a tab in the MCP group. | P1 |
 
 P0 = required for the MVP milestone. P1 = required for v1.0.
 
@@ -140,7 +141,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 | Bind `0.0.0.0` | `127.0.0.1` by default | D-002 |
 | Token via subprotocol or header | HMAC proof of the token in the subprotocol, in both directions. The raw token is never sent. | D-003, D-040 |
 | `upload_image` via `DOM.setFileInputFiles` | In-page `DataTransfer` from bytes | D-004 |
-| Item 15: shortcuts, list and execute | Not in the product: no shortcut tools and no options page (15 tools) | D-142 |
+| Item 15: shortcuts, list and execute | Not in the product: no shortcut tools and no options page | D-142 |
 | Token via `LOCAL_CHROME_MCP_TOKEN` | Env var, else a gitignored token file | D-021 |
 | `@modelcontextprotocol/sdk` | SDK v2 packages with zod v4 | D-022 |
 | (unspecified) dialogs | Reported to the agent, `handle_dialog` action | D-026 |
@@ -164,7 +165,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 
 ## 11. Success metrics
 
-- Each of the 15 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
+- Each of the 16 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
 - Fresh-clone setup takes under 10 minutes by following the README.
 - Zero unrecovered disconnects in a 60-minute soak (idle and active, with forced service-worker termination every 5 minutes and session switches every 10 minutes).
 - During the soak, the Chrome net-log shows no request started by the extension except to `127.0.0.1`, and `ss` shows that the server process uses only loopback sockets.

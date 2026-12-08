@@ -1,6 +1,6 @@
 # TSD-01: Bridge protocol, authentication, and takeover
 
-Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040, D-107, D-148, D-149, D-152, D-155, D-156
+Parent: [SDD](../SDD.md) · Decisions: D-001, D-002, D-008, D-018, D-040, D-107, D-148, D-149, D-152, D-155, D-156, D-159
 
 ## 1. Transport
 
@@ -131,6 +131,7 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 |---|---|---|---|---|
 | `tabs.context` | no | `createIfEmpty` | `groupId`, `windowId` (both null if no group exists), `tabs[]` (`tabId`, `title`, `url`, `active`) | 10 s |
 | `tabs.create` | allowlist on `url` | `url?`, `active?` | `groupId`, `windowId`, `tab` | 10 s |
+| `tabs.close` | yes, no URL checks (allowed while a dialog is open) | `tabId` | `url` (the URL of the tab before it closed) | 5 s |
 | `tabs.navigate` | yes, allowlist on target `url` | `tabId`, `url` (URL or `back`/`forward`/`reload`), `waitUntil`, `timeoutMs` | `url`, `title`, `waited`, `tabId` (new id if the tab was replaced), `error?` (D-049) | `timeoutMs` + 2 s |
 | `window.resize` | yes | `tabId`, `width`, `height` | `windowId`, `width`, `height`, `viewportWidth?`, `viewportHeight?` | 5 s |
 | `page.read` | yes | `tabId`, `filter`, `depth`, `refId?`, `maxChars` | `text`, `refCount`, `truncated` | 15 s |

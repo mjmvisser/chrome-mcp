@@ -14,8 +14,8 @@ function message(name: (typeof TOOL_NAMES)[number], args: unknown): string | und
 }
 
 describe("tool table", () => {
-  it("has 15 tools with descriptions and object schemas", () => {
-    expect(tools).toHaveLength(15);
+  it("has 16 tools with descriptions and object schemas", () => {
+    expect(tools).toHaveLength(16);
     for (const tool of tools) {
       expect(tool.description.length).toBeGreaterThan(20);
       expect(tool.inputSchema.def.type).toBe("object");

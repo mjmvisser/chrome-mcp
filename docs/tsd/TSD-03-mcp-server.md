@@ -26,7 +26,7 @@ Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `ts
    2. Else read `<data dir>/token` and trim whitespace. Same format check.
    3. If the file does not exist: create the data directory, generate 32 random bytes, write them as base64url with mode 0600, and log `token created at <path>; run "npm run token" and paste it in the extension popup` to stderr.
    4. On any failure, the process still starts. Each tool that needs the bridge returns `CONFIG_INVALID_TOKEN` with the reason, so Claude can tell the user.
-3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 15 tools.
+3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 16 tools.
 4. Connect the stdio transport.
 5. Start `Ownership` (TSD-01 section 8). Try to bind.
 6. Shut down when stdin ends, when the MCP transport closes, or on `SIGINT` or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
@@ -58,7 +58,7 @@ SDK v2 names (`2.4.0`):
 
 The SDK validates input against the schema. Invalid input gives a result with `isError: true` and the text `Input validation error: ...`. The handler is not called.
 
-The server registers all 15 tools (D-033, D-142). Each tool has a handler in `tools/handlers.ts`.
+The server registers all 16 tools (D-033, D-142, D-159). Each tool has a handler in `tools/handlers.ts`.
 
 - `description` text lives next to the schema. It states the coordinate rules, the dialog rule, and the main errors, because the agent reads it.
 - `dispatch(name, args, ctx)` is the one entry point for MCP calls.
@@ -162,7 +162,7 @@ The label is not unique, so the extension does not use it as a key. The server a
 
 | ID | Test |
 |---|---|
-| MS-1 | MCP `listTools` returns 15 tools. Each input schema has `type: "object"`. |
+| MS-1 | MCP `listTools` returns 16 tools. Each input schema has `type: "object"`. |
 | MS-2 | A tool call with no extension returns `NOT_CONNECTED` within the grace period plus 200 ms. |
 | MS-3 | Nothing except JSON-RPC lines appears on stdout during a full E2E run. `startServer` in `e2e/harness.ts` starts every E2E server, also the servers of `e2e/bench.ts`. A read-only tap on the child stdout (`e2e/stdout-check.ts`) parses each line as JSON and checks `jsonrpc: "2.0"`. The tap reads the raw bytes, because the SDK transport drops a non-JSON line without an error. A bad line fails `McpServer.close`, the harness fixture, and the benchmark. `e2e/stdout-check.spec.ts` shows that a bad line fails. |
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |

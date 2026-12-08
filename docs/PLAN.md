@@ -372,6 +372,7 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `read_network_requests` | OB-5 to OB-7 |
 | `gif_creator` | GF-1 (E2E), MS-6 (unit) |
 | `update_plan` | PL-1, MS-12 |
+| `tabs_close_mcp` | TB-2 to TB-6 |
 
 ## 7. Definition of done (each task)
 

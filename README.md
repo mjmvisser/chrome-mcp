@@ -15,11 +15,11 @@ Chrome + extension  ── ws://127.0.0.1:18765 ──►  server  ◄── std
 
 ## Status
 
-All 15 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-catalog.md).
+All 16 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-catalog.md).
 
 | Group | Tools |
 |---|---|
-| Tabs | `tabs_context_mcp`, `tabs_create_mcp` |
+| Tabs | `tabs_context_mcp`, `tabs_create_mcp`, `tabs_close_mcp` |
 | Page content | `read_page`, `find`, `get_page_text` |
 | Actions | `computer`, `form_input`, `upload_image`, `navigate`, `resize_window`, `javascript_tool` |
 | Console and network | `read_console_messages`, `read_network_requests` |

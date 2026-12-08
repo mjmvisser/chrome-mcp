@@ -295,7 +295,7 @@ const markdown = readFileSync(tsdFile, "utf8");
 const catalog = parseCatalog(markdown);
 
 describe("MS-13 TSD-02 matches shared/tools.ts", () => {
-  it("lists the same 15 tool names", () => {
+  it("lists the same 16 tool names", () => {
     expect([...catalog.keys()].sort()).toEqual([...TOOL_NAMES].sort());
     expect(tools.map((tool) => tool.name)).toEqual([...TOOL_NAMES]);
   });

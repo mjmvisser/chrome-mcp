@@ -70,6 +70,8 @@ interface MethodDef {
   gated: boolean;
   /** The handler checks the target URL, so the gate skips the checks on the current URL (D-047). */
   checksTargetUrl?: boolean | undefined;
+  /** The gate skips the checks on the current URL, and no URL is checked (`tabs.close`, D-159). */
+  skipUrlChecks?: boolean | undefined;
   /** Default `attach`. */
   debugger?: DebuggerUse | undefined;
   params: ZodType;
@@ -78,9 +80,10 @@ interface MethodDef {
 
 /**
  * Methods that skip the per-tab queue, so they work while a call waits on a dialog (D-034).
- * They also pass gate step 6 while a dialog is open (TSD-04 section 6).
+ * They also pass gate step 6 while a dialog is open (TSD-04 section 6). `tabs.close` must not
+ * wait behind a call that waits for an approval, because that wait has no time limit (D-151).
  */
-const UNQUEUED = new Set(["dialog.handle", "capture.screenshot"]);
+const UNQUEUED = new Set(["dialog.handle", "capture.screenshot", "tabs.close"]);
 
 const methods = new Map<string, MethodDef>();
 const queues = new Map<number, Promise<void>>();
@@ -91,6 +94,7 @@ export function registerMethod<P>(
   def: {
     gated: boolean;
     checksTargetUrl?: boolean;
+    skipUrlChecks?: boolean;
     debugger?: DebuggerUse;
     params: ZodType<P>;
     handler: (params: P, context: CallContext) => Promise<unknown>;
@@ -125,7 +129,8 @@ async function run(
 ): Promise<unknown> {
   const tabId = tabIdOf(params);
   if (def.gated && tabId !== undefined) {
-    const tab = await gateTab(tabId, { skipUrlChecks: def.checksTargetUrl === true }, context);
+    const skipUrlChecks = def.checksTargetUrl === true || def.skipUrlChecks === true;
+    const tab = await gateTab(tabId, { skipUrlChecks }, context);
     if (!UNQUEUED.has(method)) await assertNoDialog(tabId);
     // The debugger attaches on the first gated call, so dialogs from any call reach the
     // extension (D-026). Some methods must work on pages that refuse a debugger (D-082, D-094),

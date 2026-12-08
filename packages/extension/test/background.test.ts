@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 interface Registration {
   debugger?: string;
   gated: boolean;
+  skipUrlChecks?: boolean;
 }
 
 const registrations = new Map<string, Registration>();
@@ -42,5 +43,13 @@ describe("EX-30: background router registrations", () => {
     expect(def).toBeDefined();
     expect(def?.gated).toBe(true);
     expect(def?.debugger).toBe("ifPossible");
+  });
+
+  it("registers tabs.close as gated, with no URL checks and no debugger (D-159)", () => {
+    const def = registrations.get("tabs.close");
+    expect(def).toBeDefined();
+    expect(def?.gated).toBe(true);
+    expect(def?.skipUrlChecks).toBe(true);
+    expect(def?.debugger).toBe("none");
   });
 });

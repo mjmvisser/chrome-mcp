@@ -223,3 +223,13 @@ export async function tabsCreate(params: {
   if (url !== "about:blank") await chrome.tabs.update(tabId, { url });
   return { ...ids, tab: { ...toMcpTab(tab), url } };
 }
+
+/**
+ * `tabs.close` (D-159). The gate has checked that the tab is an MCP tab. `chrome.tabs.onRemoved`
+ * stops the approval waits on the tab with `TAB_NOT_FOUND` (TSD-04 section 6.4).
+ */
+export async function tabsClose(tabId: number): Promise<{ url: string }> {
+  const tab = await chrome.tabs.get(tabId);
+  await chrome.tabs.remove(tabId);
+  return { url: tab.url || tab.pendingUrl || "" };
+}

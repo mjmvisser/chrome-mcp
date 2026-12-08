@@ -6,6 +6,7 @@ import {
   handleTabRemoved,
   handleTabReplaced,
   isMcpTab,
+  tabsClose,
   tabsContext,
   tabsCreate,
 } from "../src/agentWindow.js";
@@ -100,6 +101,10 @@ function makeChrome() {
       get: vi.fn((id: number) => {
         const t = tabs.find((x) => x.id === id);
         return t ? Promise.resolve(t) : Promise.reject(new Error("No tab"));
+      }),
+      remove: vi.fn((id: number) => {
+        tabs = tabs.filter((t) => t.id !== id);
+        return Promise.resolve();
       }),
       query: vi.fn((q: { windowId?: number; groupId?: number }) =>
         Promise.resolve(
@@ -282,6 +287,14 @@ describe("tabs methods", () => {
     await ensureAgent();
     vi.mocked(updateNetRules).mockRejectedValueOnce(new Error("rules failed"));
     await expect(tabsCreate({})).rejects.toThrow("rules failed");
+  });
+
+  it("tabsClose removes the tab and returns the URL it showed (D-159)", async () => {
+    const { tab, groupId } = await tabsCreate({ url: "http://localhost/" });
+    expect(await tabsClose(tab.tabId)).toEqual({ url: "http://localhost/" });
+    expect(chromeMock.tabs.remove).toHaveBeenCalledWith(tab.tabId);
+    expect(tabs.some((t) => t.id === tab.tabId)).toBe(false);
+    expect(tabs.filter((t) => t.groupId === groupId)).toHaveLength(1);
   });
 
   it("a new agent window is returned only after the network rules cover its tab", async () => {

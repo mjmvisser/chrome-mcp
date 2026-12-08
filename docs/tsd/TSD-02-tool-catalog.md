@@ -36,6 +36,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 | 13 | `read_network_requests` | extension (CDP) |
 | 14 | `gif_creator` | server |
 | 16 | `update_plan` | server + extension popup |
+| 17 | `tabs_close_mcp` | extension |
 
 ## 3. Tools
 
@@ -399,3 +400,18 @@ Plan: Check out (2 steps)
 Domains: allowed: localhost. blocked: shop.example. rejected: com. Ask the user to approve blocked domains in the extension popup.
 Rejected com: "com" has one label. Use a full domain name.
 ```
+
+### 3.19 `tabs_close_mcp`
+
+Close a tab in the MCP group (D-159).
+
+```ts
+{ tabId: number }
+```
+
+- The tab must be an MCP tab (section 1). Errors: `TAB_NOT_FOUND`, `TAB_NOT_IN_GROUP`.
+- The tool does not use the debugger. It has no restricted-URL check and no allowlist check, so it can close a tab that shows the approval prompt.
+- The call does not wait in the tab queue, and it works while a dialog is open (TSD-04 section 6).
+- A call that waits for an approval on the tab fails with `TAB_NOT_FOUND`, as when the user closes the tab (TSD-04 section 6.4).
+- The agent can close the last tab of the MCP group. Then no MCP group exists. The next `tabs_context_mcp` with `createIfEmpty: true` makes a new group (section 3.1).
+- Output: `Closed tabId 1104: <url>`. `<url>` is the URL of the tab before it closed.

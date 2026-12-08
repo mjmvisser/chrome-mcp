@@ -1,6 +1,7 @@
 import { methodTimeoutMs } from "@local-chrome-mcp/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { DispatchContext } from "../src/tools/context.js";
+import { tabsCloseMcp } from "../src/tools/tabsClose.js";
 import { tabsContextMcp } from "../src/tools/tabsContext.js";
 import { tabsCreateMcp } from "../src/tools/tabsCreate.js";
 
@@ -64,5 +65,19 @@ describe("tabs_create_mcp", () => {
       { timeoutMs: methodTimeoutMs("tabs.create") },
     );
     expect(text(result)).toBe("Created tabId 1104 in MCP group 412: https://docs.acme.test/");
+  });
+});
+
+describe("tabs_close_mcp", () => {
+  it("formats the TSD-02 output and sends the method with a 5 s timeout", async () => {
+    const { ctx, request } = ctxWith({ url: "https://docs.acme.test/" });
+    const result = await tabsCloseMcp({ tabId: 1104 }, ctx);
+    expect(request).toHaveBeenCalledWith(
+      "tabs.close",
+      { tabId: 1104 },
+      { timeoutMs: methodTimeoutMs("tabs.close") },
+    );
+    expect(result.isError).toBeUndefined();
+    expect(text(result)).toBe("Closed tabId 1104: https://docs.acme.test/");
   });
 });
