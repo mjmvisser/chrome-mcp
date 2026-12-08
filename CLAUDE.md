@@ -139,6 +139,8 @@ These rules are for the models that do the work in this repository. They do not 
   - `medium`: interactive work.
   - `high`: difficult code, or long work that the user does not watch.
   - `xhigh` or `max`: only when `high` gave a result that was not sufficient. These levels use many more tokens.
+- Give each subagent an explicit model and effort level. Select the effort level from the list above. Do not let a subagent inherit them from the session.
+- Run a session that orchestrates subagents at `high`.
 
 ## Work method
 
