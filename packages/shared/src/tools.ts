@@ -140,9 +140,12 @@ export const toolDefinitions = {
   computer: {
     description:
       "Act on a tab: screenshot, zoom, click, hover, drag, type, key, scroll, wait, and answer dialogs. " +
-      `${COORDINATES} Screenshot text shows the scale. ` +
+      `${COORDINATES} The scale= field of the screenshot text gives CSS px per screenshot px. ` +
       "Required fields per action: " +
       "screenshot: none. zoom: region [x0, y0, x1, y1]. " +
+      "screenshot and zoom take scale 0.1-1 (default 1): the returned image is the full-size image times scale, for fewer image tokens. " +
+      "Coordinates stay in screenshot pixels of the full-size image: divide a position in a smaller screenshot by scale. " +
+      "The imageId refers to the full-size image. " +
       "left_click, right_click, double_click, triple_click, hover: coordinate or ref, not both. " +
       "left_click_drag: start_coordinate and coordinate. " +
       "type: text. key: text (combos separated by spaces, for example cmd+a Backspace; repeat 1-50). " +
@@ -188,6 +191,12 @@ export const toolDefinitions = {
       duration: z.number().min(0).optional().describe("wait: seconds."),
       format: z.enum(["jpeg", "png"]).default("jpeg"),
       quality: z.number().int().min(1).max(100).default(80).describe("jpeg only."),
+      scale: z
+        .number()
+        .min(0.1)
+        .max(1)
+        .default(1)
+        .describe("screenshot, zoom: image size factor, 0.1-1."),
     }),
   },
   form_input: {

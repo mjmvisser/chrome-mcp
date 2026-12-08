@@ -5,6 +5,7 @@ import {
   cssToScreenshotBox,
   cssToScreenshotPoint,
   scaleFor,
+  scaledSize,
   screenshotToCss,
   imageTokens,
   zoomRegionError,
@@ -92,5 +93,18 @@ describe("zoomRegionError (D-080)", () => {
     const s = scaleFor(1920, 1080, "standard");
     expect(zoomRegionError([0, 0, 1456, 819], 1920, 1080, s)).toBeUndefined();
     expect(zoomRegionError([0, 0, 1457, 819], 1920, 1080, s)).toMatch(/1456x819/);
+  });
+});
+
+describe("IN-23: scaledSize (D-161, TSD-06 section 5.1)", () => {
+  it("multiplies each side by the scale option and rounds", () => {
+    expect(scaledSize(1280, 800, 0.5)).toEqual([640, 400]);
+    expect(scaledSize(1456, 819, 0.5)).toEqual([728, 410]);
+    expect(scaledSize(200, 100, 0.25)).toEqual([50, 25]);
+    expect(scaledSize(1280, 800, 1)).toEqual([1280, 800]);
+  });
+
+  it("gives at least 1 px for each side", () => {
+    expect(scaledSize(4, 3, 0.1)).toEqual([1, 1]);
   });
 });

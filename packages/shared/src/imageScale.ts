@@ -84,3 +84,14 @@ export function zoomRegionError(
   }
   return undefined;
 }
+
+/**
+ * Size of the smaller image of the `scale` option (D-161, TSD-06 section 5.1): each side of the
+ * full-size image × `imageScale`, rounded, at least 1 px.
+ */
+export function scaledSize(width: number, height: number, imageScale: number): [number, number] {
+  return [
+    Math.max(1, Math.round(width * imageScale)),
+    Math.max(1, Math.round(height * imageScale)),
+  ];
+}

@@ -7,6 +7,7 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { BridgeLike, ToolEnv } from "../tools/context.js";
 import type { Frame } from "./gif.js";
+import { screenshots } from "./screenshots.js";
 
 /** Frames a recording keeps. The oldest frame goes when a new one passes the limit. */
 export const MAX_FRAMES = 300;
@@ -74,17 +75,21 @@ export async function captureFrame(bridge: BridgeLike | undefined, tabId: number
   };
 }
 
-/** The image of a `screenshot` result as a frame, or undefined if the result has no image. */
+/**
+ * The full-size image of a `screenshot` result as a frame, from the store by its `imageId`. With
+ * the `scale` option, the result has the smaller image, so the frame does not use it (D-161).
+ * Undefined if the result has no `imageId` or the store has no image for it.
+ */
 function frameFromScreenshot(result: CallToolResult): Frame | undefined {
-  const image = result.content.find((c) => c.type === "image");
   const text = result.content.find((c) => c.type === "text");
-  const size = text && /size=(\d+)x(\d+)/.exec(text.text);
-  if (!image || !size) return undefined;
+  const id = text && /^imageId=(img_\d+) /.exec(text.text)?.[1];
+  const image = id ? screenshots.get(id) : undefined;
+  if (!image) return undefined;
   return {
-    base64: image.data,
+    base64: image.base64,
     mimeType: image.mimeType,
-    width: Number(size[1]),
-    height: Number(size[2]),
+    width: image.width,
+    height: image.height,
     at: Date.now(),
   };
 }

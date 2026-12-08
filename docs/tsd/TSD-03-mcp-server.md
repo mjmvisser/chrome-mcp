@@ -133,7 +133,8 @@ To change the text, change `SERVER_INSTRUCTIONS`. Keep it in the 2000-character 
 
 - LRU map of 50 entries: `imageId → { tabId, mimeType, base64, width, height, scale, createdAt }`.
 - Ids: `img_<n>`, increasing per server process.
-- `upload_image` reads from it. `gif_creator` does not: for a `screenshot` action, the recorder takes the image from the `computer` result.
+- An entry is always the full-size image. With the `computer` option `scale` below 1, the agent gets the smaller image, and the store keeps the full-size image (D-161).
+- `upload_image` reads from it. The GIF recorder reads the image of a `screenshot` action from it (section 5).
 - When an entry is evicted, a later use returns `INVALID_ARGUMENT: imageId expired`.
 
 ## 5. GIF recorder (D-014)
@@ -142,7 +143,7 @@ To change the text, change `SERVER_INSTRUCTIONS`. Keep it in the 2000-character 
 |---|---|
 | State | `{ tabId, recording: boolean, frames: Frame[], dropped }`, one recording per server (`media/recorder.ts`) |
 | Frame | `{ base64, mimeType, width, height, at: epoch ms }`. A frame is JPEG, or PNG if it reuses a PNG `screenshot` image. |
-| Capture | After each `computer` action on the recorded tab that does not return `isError`: reuse the screenshot if the action was `screenshot`. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. The action waits for the frame. If the recording stops, moves to another tab, or starts again during the capture, the server discards the frame. |
+| Capture | After each `computer` action on the recorded tab that does not return `isError`: if the action was `screenshot`, reuse its full-size image from the store, by the `imageId` in the result text. A `scale` below 1 does not change the frame. Otherwise request `capture.screenshot { format: "jpeg", quality: 60, maxEdge: 1280 }` after 150 ms (lets the page repaint). Skip `wait` and `handle_dialog`. The action waits for the frame. If the recording stops, moves to another tab, or starts again during the capture, the server discards the frame. |
 | Failed capture | The server logs a warning to stderr and adds no frame. The result of the `computer` action does not change. |
 | Limit | 300 frames. The oldest frame is dropped and a counter goes up. |
 | Rate limit | `captureVisibleTab` allows about 2 calls per second. The extension queues captures (TSD-06 section 5.3), so recording adds up to 550 ms to an action. |

@@ -1,5 +1,6 @@
 import {
   scaleFor,
+  scaledSize,
   zoomRegionError,
   type CaptureScreenshotParams,
   type CaptureScreenshotResult,
@@ -180,6 +181,23 @@ async function encode(
   return { base64: base64Of(new Uint8Array(await blob.arrayBuffer())), mimeType };
 }
 
+/**
+ * Draw the source rectangle again at the smaller size of the `scale` option (D-161, TSD-06
+ * section 5.1 step 10). Undefined when `imageScale` is 1 or not given.
+ */
+async function encodeScaled(
+  bitmap: ImageBitmap,
+  source: [number, number, number, number],
+  width: number,
+  height: number,
+  params: { format: "jpeg" | "png"; quality: number; imageScale?: number | undefined },
+): Promise<{ base64: string; mimeType: string; width: number; height: number } | undefined> {
+  if (params.imageScale === undefined || params.imageScale >= 1) return undefined;
+  const [w, h] = scaledSize(width, height, params.imageScale);
+  const image = await encode(bitmap, source, w, h, params.format, params.quality);
+  return { ...image, width: w, height: h };
+}
+
 /** `capture.screenshot` (TSD-06 section 5.1). */
 export async function captureScreenshot(
   params: CaptureScreenshotParams,
@@ -194,7 +212,8 @@ export async function captureScreenshot(
     const height = Math.round(cssH / s);
     const source: [number, number, number, number] = [0, 0, bitmap.width, bitmap.height];
     const image = await encode(bitmap, source, width, height, params.format, params.quality);
-    return { ...image, width, height, scale: s };
+    const scaled = await encodeScaled(bitmap, source, width, height, params);
+    return { ...image, width, height, scale: s, ...(scaled && { scaled }) };
   } finally {
     bitmap.close();
   }
@@ -220,7 +239,8 @@ export async function captureZoom(params: CaptureZoomParams): Promise<CaptureZoo
     const width = Math.round(cropW / fit);
     const height = Math.round(cropH / fit);
     const image = await encode(bitmap, source, width, height, params.format, params.quality);
-    return { ...image, width, height };
+    const scaled = await encodeScaled(bitmap, source, width, height, params);
+    return { ...image, width, height, ...(scaled && { scaled }) };
   } finally {
     bitmap.close();
   }

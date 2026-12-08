@@ -71,7 +71,26 @@ async function handleDialog(args: Args, ctx: DispatchContext): Promise<CallToolR
   );
 }
 
-/** `screenshot` (TSD-06 section 5.1): the image goes to the store and gets an `imageId`. */
+/** The `scale` option below 1 as bridge params (D-161). At 1 the params do not change. */
+function imageScaleParam(args: Args): { imageScale?: number } {
+  const scale = args.scale ?? 1;
+  return scale < 1 ? { imageScale: scale } : {};
+}
+
+/**
+ * The size fields of the image text (D-163). Without `scaled`, only `size`. With `scaled`, the
+ * agent gets the smaller image, and `full` gives the full-size image in the store.
+ */
+function sizeText(
+  full: { width: number; height: number },
+  scaled: { width: number; height: number } | undefined,
+  args: Args,
+): string {
+  if (scaled === undefined) return `size=${full.width}x${full.height}`;
+  return `size=${scaled.width}x${scaled.height} full=${full.width}x${full.height} imageScale=${args.scale}`;
+}
+
+/** `screenshot` (TSD-06 section 5.1): the full-size image goes to the store and gets an `imageId`. */
 async function screenshot(args: Args, ctx: DispatchContext): Promise<CallToolResult> {
   const tabId = args.tabId as number;
   const raw = await request(ctx, "capture.screenshot", {
@@ -79,14 +98,16 @@ async function screenshot(args: Args, ctx: DispatchContext): Promise<CallToolRes
     format: args.format ?? "jpeg",
     quality: args.quality ?? 80,
     tier: ctx.env.config.imageTier,
+    ...imageScaleParam(args),
   });
-  const r = CaptureScreenshotResultSchema.parse(raw);
+  const { scaled, ...r } = CaptureScreenshotResultSchema.parse(raw);
   const imageId = screenshots.add({ tabId, ...r, createdAt: Date.now() });
-  return imageResult(
-    r.base64,
-    r.mimeType,
-    `imageId=${imageId} size=${r.width}x${r.height} scale=${r.scale}`,
-  );
+  let text = `imageId=${imageId} ${sizeText(r, scaled, args)} scale=${r.scale}`;
+  if (scaled !== undefined) {
+    text += `\nDivide a position in this image by ${args.scale} to get screenshot px.`;
+  }
+  const image = scaled ?? r;
+  return imageResult(image.base64, image.mimeType, text);
 }
 
 /** `zoom` (TSD-06 section 5.2). The extension checks the region (D-080). */
@@ -97,15 +118,22 @@ async function zoom(args: Args, ctx: DispatchContext): Promise<CallToolResult> {
     region: args.region,
     format: args.format ?? "jpeg",
     quality: args.quality ?? 80,
+    ...imageScaleParam(args),
   });
-  const r = CaptureZoomResultSchema.parse(raw);
+  const { scaled, ...r } = CaptureZoomResultSchema.parse(raw);
   const imageId = screenshots.add({ tabId, ...r, scale: undefined, createdAt: Date.now() });
-  return imageResult(r.base64, r.mimeType, `imageId=${imageId} size=${r.width}x${r.height}`);
+  const image = scaled ?? r;
+  return imageResult(
+    image.base64,
+    image.mimeType,
+    `imageId=${imageId} ${sizeText(r, scaled, args)}`,
+  );
 }
 
 /**
  * `computer` (TSD-02 section 3.7). `dispatch` checked the cross-field rules: the fields that
- * each action needs are set. `format` and `quality` apply to `screenshot` and `zoom` only (D-079).
+ * each action needs are set. `format`, `quality`, and `scale` apply to `screenshot` and `zoom` only
+ * (D-079).
  */
 export const computer: ToolHandler<"computer"> = async (args, ctx) => {
   switch (args.action) {

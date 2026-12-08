@@ -1,6 +1,6 @@
 # TSD-06: Input, capture, and JavaScript
 
-Parent: [SDD](../SDD.md) · Files: `packages/extension/src/{input,capture,js,upload}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026
+Parent: [SDD](../SDD.md) · Files: `packages/extension/src/{input,capture,js,upload}.ts`, `packages/shared/src/{keys,imageScale}.ts` · Tools: `computer`, `javascript_tool`, `upload_image` (path variant) · Decisions: D-007, D-012, D-024, D-025, D-026, D-161, D-163
 
 ## 1. Coordinate spaces and scale
 
@@ -154,9 +154,12 @@ Browser-level shortcuts (`cmd+t`, `cmd+w`, `cmd+l`, `cmd+q`) do not reach the br
 7. Decode the data URL with `atob` into a `Blob` (not `fetch`, which the privacy lint rule bans). `createImageBitmap` from it.
 8. Target size = viewport ÷ `s` (section 1), rounded.
 9. Draw to an `OffscreenCanvas` with `imageSmoothingQuality = "high"`. `convertToBlob({ type, quality: quality / 100 })`.
-10. Return `base64`, `mimeType`, `width`, `height`, `scale: s`.
+10. If `imageScale` is below 1, draw the bitmap again at the smaller size, as in step 9. Smaller size: `max(1, round(width × imageScale))` × `max(1, round(height × imageScale))`. `shared/imageScale.ts` `scaledSize` gives it.
+11. Return `base64`, `mimeType`, `width`, `height`, `scale: s` of the full-size image. With step 10, also return `scaled`: `base64`, `mimeType`, `width`, `height` of the smaller image.
 
 The bridge method also accepts `maxEdge` instead of `tier`. The GIF recorder uses `maxEdge: 1280` for smaller frames. Frames are not used for coordinates.
+
+**Scale option (D-161).** The server sends `imageScale` only when the `computer` option `scale` is below 1. The server keeps the full-size image in the screenshot store under the `imageId` (TSD-03 section 4). The agent gets the `scaled` image. The extension draws both images from the device px bitmap, so the server does not encode an image again. Screenshot px and `s` do not change.
 
 **CDP fallback (D-093).** macOS paints no frames for an agent window that it does not show:
 
@@ -167,7 +170,7 @@ The fallback asks the renderer for a new frame:
 
 1. Attach the debugger with `attachIfPossible` (TSD-04 section 7). A `declined` tab stays declined (D-095). Without a session, fail with the error of step 5.
 2. Send `Page.captureScreenshot { format, quality }`. Send `quality` for `jpeg` only. The command has a time limit of 2000 ms. While a dialog blocks the renderer, the command can get no answer.
-3. Decode `data` as in step 7. The image is the viewport in device px, the same as the `captureVisibleTab` image, so steps 6-10 do not change.
+3. Decode `data` as in step 7. The image is the viewport in device px, the same as the `captureVisibleTab` image, so steps 6-11 do not change.
 4. If the command fails, fail with the code of the step 5 error. The message gives both errors.
 
 The capture throttle (5.3) applies to `captureVisibleTab` only. The fallback runs in the capture queue, so the time limits keep a hung capture from holding the queue for more than 4000 ms plus the attach. The 2000 ms limit is an estimate: a normal capture takes less than 200 ms in Chromium. A minimized window still returns `WINDOW_MINIMIZED` (step 3).
@@ -180,7 +183,8 @@ The capture throttle (5.3) applies to `captureVisibleTab` only. The fallback run
 2. Validate `region` with the viewport of 5.1 step 6 (D-080): `x0 < x1`, `y0 < y1`, and inside the viewport in screenshot px (`round(viewport ÷ s)`). Else return `INVALID_ARGUMENT`. `shared/imageScale.ts` `zoomRegionError` does the check.
 3. Crop rectangle in device px = region × `s` × `r`.
 4. Output size = crop size, scaled down (never up) until it fits the tier limits (`scaleFor` on the crop size).
-5. Return the image.
+5. If `imageScale` is below 1, draw the crop again at the smaller size of 5.1 step 10. The full size is the output size of step 4.
+6. Return the full-size image. With step 5, also return `scaled`, as in 5.1 step 11.
 
 ### 5.3 Capture throttle
 
@@ -260,3 +264,4 @@ The CDP behavior marked "not verified" in this document must have a test below b
 | IN-19 | Agent window minimized: `screenshot` returns `WINDOW_MINIMIZED` | E2E |
 | IN-20 | Viewport from `chrome.tabs.get` ÷ zoom equals `innerWidth` × `innerHeight` (±1 px) at zoom 100% and 125% | E2E |
 | IN-21 | Device scale factor 2, viewport 1280 × 800, `captureVisibleTab` replaced in the service worker: when it fails, `screenshot` (png) is 1280 × 800, `zoom` on 100 × 50 is 200 × 100, and jpeg works; when it never answers, two screenshots give 1280 × 800 and take at least 4000 ms. Unit: the time limit, the late result, the queue release, the no-session case, and the CDP time limit (D-093). | E2E and Unit (fake timers) |
+| IN-23 | `scale` option (D-161, D-163). E2E, viewport 1920 × 1080 with the IN-6 flags: a png `screenshot` with `scale: 0.5` is 728 × 410, and its text has `full=1456x819 imageScale=0.5 scale=1` and the division line. A point read from the smaller image, divided by 0.5, gives a click that hits the button. A png `zoom` on a 100 × 50 region with `scale: 0.5` is 66 × 33, and its text has `full=132x66 imageScale=0.5`. Unit: `scaledSize`; the schema accepts 0.1 and 1 and refuses 0.09 and 1.01; the extension draws the second image at the smaller size; the server sends `imageScale` only below 1, returns the smaller image, stores the full-size image, and gives the D-163 text; a GIF frame of a `screenshot` with `scale: 0.5` is the full-size image; `scale` on a click is ignored (D-079). | E2E and Unit |

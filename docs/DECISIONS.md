@@ -169,6 +169,7 @@ Rules:
 | D-160 | 2026-12-07 | Add the `browser_batch` tool; the server runs the items | Accepted |
 | D-161 | 2026-12-07 | `scale` option for `screenshot` and `zoom` | Accepted |
 | D-162 | 2026-12-07 | The server sends MCP `instructions` | Accepted |
+| D-163 | 2026-12-08 | Screenshot text fields for the `scale` option | Accepted |
 
 ---
 
@@ -1416,3 +1417,15 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - The tool schemas do not change.
 - **Alternatives:** The tool descriptions only; a skill file that the user installs in each project.
 - **Reason:** These rules have no home in one tool description. The dialog sentence appears in 11 tool descriptions. An agent sees the `instructions` text before its first call, so it makes fewer failed calls. The product owner accepted it on 2026-12-07 (B-917).
+
+## D-163: Screenshot text fields for the `scale` option
+
+- **Decision:**
+  - The screenshot text keeps the field `scale=<s>`. `s` is CSS px per screenshot px (D-025).
+  - If the `scale` option of D-161 is below 1, the text adds `full=<w>x<h>` and `imageScale=<value>`. `full` is the full-size image in screenshot px.
+  - For `screenshot`, a second line follows: `Divide a position in this image by <value> to get screenshot px.`
+  - For `zoom`, the text adds only `full` and `imageScale`. A position in a zoom image is not in screenshot px, so the line does not apply.
+  - With the `scale` option at 1, the text does not change.
+  - Example: `imageId=img_9 size=640x400 full=1280x800 imageScale=0.5 scale=1`.
+- **Alternatives:** rename the field `scale=<s>` to `cssScale=<s>` in the screenshot text and the `read_page` header, and use `scale=<value>` for the option; keep `scale=<s>` and give the option in words in a second line.
+- **Reason:** D-161 names the option `scale`, and the screenshot text already uses `scale=<s>` for a different value. One field cannot show both values. New field names keep the output, tests, and documents of scale 1 the same. The product owner chose it on 2026-12-08 (B-916).

@@ -75,7 +75,13 @@ describe("server instructions (D-162)", () => {
 describe("schema defaults and ranges", () => {
   it("applies defaults", () => {
     const computer = toolDefinitions.computer.inputSchema.parse({ action: "screenshot", tabId: 1 });
-    expect(computer).toMatchObject({ repeat: 1, scroll_amount: 3, format: "jpeg", quality: 80 });
+    expect(computer).toMatchObject({
+      repeat: 1,
+      scroll_amount: 3,
+      format: "jpeg",
+      quality: 80,
+      scale: 1,
+    });
     expect(toolDefinitions.read_page.inputSchema.parse({ tabId: 1 })).toMatchObject({
       filter: "interactive",
       depth: 30,
@@ -97,6 +103,14 @@ describe("schema defaults and ranges", () => {
         coordinate: [1, 2, 3],
       }).success,
     ).toBe(false);
+  });
+
+  it("IN-23: computer scale accepts 0.1-1 (D-161)", () => {
+    const parse = (scale: number): boolean =>
+      toolDefinitions.computer.inputSchema.safeParse({ action: "screenshot", tabId: 1, scale })
+        .success;
+    expect([0.1, 0.5, 1].map(parse)).toEqual([true, true, true]);
+    expect([0.09, 1.01].map(parse)).toEqual([false, false]);
   });
 });
 

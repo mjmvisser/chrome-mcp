@@ -84,6 +84,7 @@ describe("computer handle_dialog (TSD-06 section 7)", () => {
         scroll_amount: 3,
         format: "jpeg",
         quality: 80,
+        scale: 1,
       },
       ctx,
     );

@@ -252,6 +252,49 @@ describe("computer screenshot and zoom", () => {
     );
   });
 
+  it("IN-23: screenshot with scale 0.5 returns the smaller image and stores the full-size image (D-161, D-163)", async () => {
+    const scaled = { base64: "U01BTEw=", mimeType: "image/jpeg", width: 640, height: 400 };
+    const { ctx, request } = ctxWith({ ...image, scale: 1, scaled });
+    const result = await dispatch("computer", { tabId: 3, action: "screenshot", scale: 0.5 }, ctx);
+    expect(request).toHaveBeenCalledWith(
+      "capture.screenshot",
+      { tabId: 3, format: "jpeg", quality: 80, tier: "standard", imageScale: 0.5 },
+      { timeoutMs: 10_000, signal: ctx.signal },
+    );
+    const [img, meta] = result.content as [
+      { type: string; data: string; mimeType: string },
+      { text: string },
+    ];
+    expect(img.data).toBe("U01BTEw=");
+    const id = new RegExp(
+      "^imageId=(img_\\d+) size=640x400 full=1280x800 imageScale=0.5 scale=1\n" +
+        "Divide a position in this image by 0.5 to get screenshot px.$",
+    ).exec(meta.text)?.[1];
+    expect(id, meta.text).toBeDefined();
+    const stored = screenshots.get(id ?? "");
+    expect(stored).toMatchObject({ base64: "QUJD", width: 1280, height: 800, scale: 1 });
+    expect(stored).not.toHaveProperty("scaled");
+  });
+
+  it("IN-23: zoom with scale 0.5 adds full and imageScale, and no division line (D-163)", async () => {
+    const scaled = { base64: "U01BTEw=", mimeType: "image/png", width: 100, height: 50 };
+    const { ctx, request } = ctxWith({ ...image, width: 200, height: 100, scaled });
+    const result = await dispatch(
+      "computer",
+      { tabId: 3, action: "zoom", region: [100, 50, 200, 100], scale: 0.5 },
+      ctx,
+    );
+    expect(request.mock.calls[0]?.[1]).toMatchObject({ imageScale: 0.5 });
+    const [img, meta] = result.content as [
+      { type: string; data: string; mimeType: string },
+      { text: string },
+    ];
+    expect(img.data).toBe("U01BTEw=");
+    const id = /^imageId=(img_\d+) size=100x50 full=200x100 imageScale=0.5$/.exec(meta.text)?.[1];
+    expect(id, meta.text).toBeDefined();
+    expect(screenshots.get(id ?? "")).toMatchObject({ base64: "QUJD", width: 200, height: 100 });
+  });
+
   it("zoom without region is INVALID_ARGUMENT", async () => {
     const { ctx, request } = ctxWith({});
     const result = await dispatch("computer", { tabId: 3, action: "zoom" }, ctx);
@@ -260,11 +303,18 @@ describe("computer screenshot and zoom", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("D-079: format and quality on a click are ignored", async () => {
+  it("D-079: format, quality, and scale on a click are ignored", async () => {
     const { ctx, request } = ctxWith({ x: 1, y: 2 });
     const result = await dispatch(
       "computer",
-      { tabId: 3, action: "left_click", coordinate: [1, 2], format: "png", quality: 5 },
+      {
+        tabId: 3,
+        action: "left_click",
+        coordinate: [1, 2],
+        format: "png",
+        quality: 5,
+        scale: 0.5,
+      },
       ctx,
     );
     expect(result.isError).toBeUndefined();

@@ -148,8 +148,8 @@ All requests carry `tabId` where they act on a tab. The extension applies the pe
 | `input.scroll` | yes | `tabId`, `coordinate?`, `direction`, `amount` | `x`, `y`, `scrollX`, `scrollY` | 5 s |
 | `input.scrollTo` | yes | `tabId`, `ref` | `rect` | 5 s |
 | `dialog.handle` | yes (allowed while a dialog is open) | `tabId`, `accept`, `text?` | `type`, `message` | 5 s |
-| `capture.screenshot` | yes (allowed while a dialog is open) | `tabId`, `format`, `quality`, `tier` or `maxEdge` | `base64`, `mimeType`, `width`, `height`, `scale` | 10 s |
-| `capture.zoom` | yes | `tabId`, `region`, `format`, `quality` | `base64`, `mimeType`, `width`, `height` | 10 s |
+| `capture.screenshot` | yes (allowed while a dialog is open) | `tabId`, `format`, `quality`, `tier` or `maxEdge`, `imageScale?` (0.1-1) | `base64`, `mimeType`, `width`, `height`, `scale`, `scaled?` (`base64`, `mimeType`, `width`, `height`; only if `imageScale` is below 1, D-161) | 10 s |
+| `capture.zoom` | yes | `tabId`, `region`, `format`, `quality`, `imageScale?` (0.1-1) | `base64`, `mimeType`, `width`, `height`, `scaled?` (as for `capture.screenshot`) | 10 s |
 | `console.read` | yes | `tabId`, `pattern?`, `onlyErrors`, `limit`, `clear` | `entries[]`, `dropped`, `captureSince` | 5 s |
 | `network.read` | yes | `tabId`, `urlPattern?`, `limit`, `clear`, `includeBodies`, `maxBodyBytes` | `requests[]`, `dropped`, `captureSince` | 20 s |
 | `plan.set` | no | `plan` | `blockedDomains[]` | 5 s |

@@ -167,6 +167,40 @@ describe("capture.screenshot (TSD-06 section 5.1)", () => {
     expect(result).toMatchObject({ width: 1280, height: 720, scale: 1.5 });
   });
 
+  it("IN-23: imageScale 0.5 adds the smaller image; the fields keep the full-size image (D-161)", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    const result = await captureScreenshot({
+      tabId: 7,
+      format: "jpeg",
+      quality: 80,
+      tier: "standard",
+      imageScale: 0.5,
+    });
+    expect(result).toMatchObject({ width: 1280, height: 800, scale: 1, mimeType: "image/jpeg" });
+    expect(result.scaled).toEqual({
+      base64: btoa("img"),
+      mimeType: "image/jpeg",
+      width: 640,
+      height: 400,
+    });
+    // Both images are drawn from the device px bitmap.
+    expect(fake.canvasSize).toEqual([
+      [1280, 800],
+      [640, 400],
+    ]);
+    expect(fake.draws[1]).toEqual([0, 0, 2560, 1600, 0, 0, 640, 400]);
+  });
+
+  it("IN-23: without imageScale or at 1 there is no smaller image", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    const shot = { tabId: 7, format: "jpeg", quality: 80, tier: "standard" } as const;
+    expect((await captureScreenshot(shot)).scaled).toBeUndefined();
+    expect((await captureScreenshot({ ...shot, imageScale: 1 })).scaled).toBeUndefined();
+    expect(fake.canvasSize).toHaveLength(2);
+  });
+
   it("a minimized window gives WINDOW_MINIMIZED and no capture", async () => {
     stubChrome(makeFake({ windowState: "minimized" }));
     await expect(
@@ -188,6 +222,21 @@ describe("capture.zoom (TSD-06 section 5.2)", () => {
     });
     expect(fake.draws[0]).toEqual([200, 100, 200, 100, 0, 0, 200, 100]);
     expect(result).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it("IN-23: imageScale 0.5 on a 200 x 100 zoom adds a 100 x 50 image of the same crop", async () => {
+    const fake = makeFake();
+    stubChrome(fake);
+    const result = await captureZoom({
+      tabId: 7,
+      region: [100, 50, 200, 100],
+      format: "png",
+      quality: 80,
+      imageScale: 0.5,
+    });
+    expect(result).toMatchObject({ width: 200, height: 100 });
+    expect(result.scaled).toMatchObject({ width: 100, height: 50, mimeType: "image/png" });
+    expect(fake.draws[1]).toEqual([200, 100, 200, 100, 0, 0, 100, 50]);
   });
 
   it("scales a large crop down to the tier limits", async () => {

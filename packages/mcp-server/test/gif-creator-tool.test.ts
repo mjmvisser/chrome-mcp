@@ -346,6 +346,18 @@ describe("gif_creator", () => {
     expect(recorder.frames[1]).toMatchObject({ width: 640, height: 400 });
   });
 
+  it("IN-23: a screenshot with scale 0.5 adds the full-size image as the frame (D-161)", async () => {
+    const { ctx, request } = await setup();
+    await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);
+    const full = jpegFrame(640, 400, [0, 0, 0], 1);
+    const small = jpegFrame(320, 200, [0, 0, 0], 1);
+    request.mockImplementationOnce(() => Promise.resolve({ ...full, scale: 1, scaled: small }));
+    const shot = await dispatch("computer", { tabId: 7, action: "screenshot", scale: 0.5 }, ctx);
+    expect((shot.content[0] as { data: string }).data).toBe(small.base64);
+    expect(captures(request)).toBe(2);
+    expect(recorder.frames[1]).toMatchObject({ base64: full.base64, width: 640, height: 400 });
+  });
+
   it("a failed frame capture does not fail the computer action", async () => {
     const { ctx, warn } = await setup(true);
     await dispatch("gif_creator", { action: "start_recording", tabId: 7 }, ctx);

@@ -9,7 +9,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Integers:** ids, counts, sizes, character caps, and times in milliseconds are integers: `tabId`, `depth`, `max_chars`, `limit`, `timeoutMs`, `width`, `height`, `repeat`, `scroll_amount`, `quality`, `maxBodyBytes` (D-039). `duration` (seconds) can have a fraction.
 - **Refs:** every `ref` and `ref_id` parameter matches `^ref_[1-9][0-9]*$` (D-056). A malformed ref fails schema validation. A well-formed ref that the page does not know fails with `REF_NOT_FOUND`.
 - **Tuples:** `[number, number]` and the region `[x0, y0, x1, y1]` are arrays of exactly 2 or 4 numbers. In JSON Schema they have `minItems` and `maxItems` (D-039).
-- **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`.
+- **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`. A smaller image from the `computer` `scale` option does not change screenshot px (section 3.7, D-161).
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030).
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
 - **Server instructions:** the rules that apply to more than one tool are also in the MCP `instructions` text (TSD-03 section 3.5, D-162).
@@ -179,7 +179,8 @@ source: readability
   region?: [number, number, number, number], // "zoom": x0, y0, x1, y1
   duration?: number,                   // "wait": seconds, ≥ 0 (values above 30 are clamped)
   format?: "jpeg" | "png" = "jpeg",    // "screenshot", "zoom"
-  quality?: number = 80                // jpeg only, 1-100
+  quality?: number = 80,               // jpeg only, 1-100
+  scale?: number = 1                   // "screenshot", "zoom": image size factor, 0.1-1 (D-161)
 }
 ```
 
@@ -187,8 +188,8 @@ Required fields per action:
 
 | Action | Required | Notes |
 |---|---|---|
-| `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. Works while a dialog is open. |
-| `zoom` | `region` | Captures the region at device resolution (2x on Retina), scaled down if needed to fit the image tier limits. Returns an image plus `imageId=img_8 size=200x100`. The region must have `x0 < x1` and `y0 < y1` and be inside the viewport, else `INVALID_ARGUMENT` (D-080). |
+| `screenshot` | none | Returns an image plus `imageId=img_7 size=1280x800 scale=1`. Works while a dialog is open. With `scale` below 1, see "Scale option" below. |
+| `zoom` | `region` | Captures the region at device resolution (2x on Retina), scaled down if needed to fit the image tier limits. Returns an image plus `imageId=img_8 size=200x100`. The region must have `x0 < x1` and `y0 < y1` and be inside the viewport, else `INVALID_ARGUMENT` (D-080). With `scale` below 1, see "Scale option" below. |
 | `left_click`, `right_click`, `double_click`, `triple_click`, `hover` | `coordinate` or `ref`, not both (D-077) | `ref`: scroll into view, use the box center. Output names the element hit at that point. |
 | `left_click_drag` | `start_coordinate`, `coordinate` | Uses HTML5 drag-and-drop interception if the page starts a drag (TSD-06 section 4). |
 | `type` | `text` | Inserts text into the focused element (`Input.insertText`). An empty `text` returns `INVALID_ARGUMENT` (D-076). If no editable element has the focus, the output adds a warning line (TSD-06 section 3.4, D-130). |
@@ -198,8 +199,21 @@ Required fields per action:
 | `wait` | `duration` | Values above 30 are clamped to 30. Runs in the server. Does not need the bridge. |
 | `handle_dialog` | `accept` | Answers the open dialog on the tab. `text` fills a `prompt`. Fails with `INVALID_ARGUMENT` if no dialog is open. |
 
+Scale option (D-161, D-163):
+
+- `screenshot` and `zoom` take `scale`, 0.1-1. The default is 1.
+- The returned image is the full-size image × `scale`. TSD-06 section 5.1 gives the rounding.
+- Coordinates, regions, and boxes stay in screenshot px of the full-size image. To get screenshot px, divide a position in a smaller screenshot by `scale`.
+- The `imageId` refers to the full-size image. `upload_image` sends the full-size image.
+- With `scale` below 1, the text adds `full=<w>x<h>` and `imageScale=<scale>`. `full` is the size of the full-size image.
+- For `screenshot`, a second line gives the division rule. A position in a zoom image is not in screenshot px, so `zoom` has no second line.
+- With `scale` at 1, the text does not change.
+- `computer` ignores `scale` on the other actions, as it ignores `format` and `quality` (D-079).
+
 Text output examples:
 
+- `imageId=img_9 size=640x400 full=1280x800 imageScale=0.5 scale=1` and a second line `Divide a position in this image by 0.5 to get screenshot px.`
+- `imageId=img_10 size=100x50 full=200x100 imageScale=0.5`
 - `left_click at (612,431) hit button "Continue" [ref_6]`
 - `left_click at (612,431) hit div [ref_9]` and a second line `warning: covered by div [ref_9]`
 - `left_click_drag from (10,10) to (200,10) mode: dnd`

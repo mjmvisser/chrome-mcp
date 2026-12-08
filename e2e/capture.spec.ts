@@ -103,6 +103,57 @@ test.describe("large screen", () => {
     expect(clicked.text).toMatch(/hit button "Count"/);
     await expect(page.locator("#count")).toHaveText("1");
   });
+
+  test("IN-23: a point read from a screenshot with scale 0.5, divided by 0.5, gives a click that hits (D-161, D-163)", async ({
+    harness,
+  }) => {
+    const tabId = await openMcpTab(harness, "input.html");
+    const page = pageOf(harness, "input.html");
+    await setViewport(harness, tabId, page, 1920, 1080);
+
+    // The full-size screenshot is 1456 x 819 at s = 1.319 (IN-6). The smaller image is
+    // round(1456 × 0.5) x round(819 × 0.5) (TSD-06 section 5.1, step 10).
+    const s = 1.319;
+    const shot = imageOf(
+      await harness.callTool("computer", {
+        tabId,
+        action: "screenshot",
+        format: "png",
+        scale: 0.5,
+      }),
+    );
+    expect(shot.meta).toMatch(
+      new RegExp(
+        `^imageId=img_\\d+ size=728x410 full=1456x819 imageScale=0.5 scale=${s}\n` +
+          "Divide a position in this image by 0.5 to get screenshot px.$",
+      ),
+    );
+    expect(pngSize(shot.data)).toEqual([728, 410]);
+
+    // The center of the button in the smaller image, then divided by 0.5.
+    const center = (await page.evaluate(`(() => {
+    const r = document.getElementById("counter").getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  })()`)) as number[];
+    const inSmall = center.map((v) => Math.round((v / s) * 0.5));
+    const coordinate = inSmall.map((v) => v / 0.5);
+    const clicked = await harness.callTool("computer", { tabId, action: "left_click", coordinate });
+    expect(clicked.text).toMatch(/hit button "Count"/);
+    await expect(page.locator("#count")).toHaveText("1");
+
+    // 100 x 50 screenshot px is 132 x 66 device px at s = 1.319 and device ratio 1.
+    const zoomed = imageOf(
+      await harness.callTool("computer", {
+        tabId,
+        action: "zoom",
+        region: [100, 50, 200, 100],
+        format: "png",
+        scale: 0.5,
+      }),
+    );
+    expect(zoomed.meta).toMatch(/^imageId=img_\d+ size=66x33 full=132x66 imageScale=0.5$/);
+    expect(pngSize(zoomed.data)).toEqual([66, 33]);
+  });
 });
 
 test.describe("device scale factor 2", () => {

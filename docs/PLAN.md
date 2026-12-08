@@ -354,8 +354,8 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `find` | CS-12 (E2E), CS-5 (unit) |
 | `get_page_text` | CS-8 |
 | `javascript_tool` | IN-10, IN-11, IN-12, IN-14, IN-18 |
-| `computer` `screenshot` | IN-6, IN-7, IN-13, IN-19, IN-20, DL-1 |
-| `computer` `zoom` | IN-7 |
+| `computer` `screenshot` | IN-6, IN-7, IN-13, IN-19, IN-20, IN-23, DL-1 |
+| `computer` `zoom` | IN-7, IN-23 |
 | `computer` `left_click` | IN-3 |
 | `computer` `right_click`, `double_click`, `triple_click`, `hover`, modifiers | IN-4 |
 | `computer` `left_click_drag` | IN-8 |
