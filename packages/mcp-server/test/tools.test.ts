@@ -179,11 +179,12 @@ describe("tools over MCP without an extension", () => {
         },
       });
       expect(result.isError).not.toBe(true);
-      const texts = (result.content as { text: string }[]).map((item) => item.text);
-      expect(texts.slice(0, 3)).toEqual(["[1] computer", "Waited 0 s", "[2] tabs_close_mcp"]);
-      expect(texts[3]).toMatch(/^CONFIG_INVALID_TOKEN: /);
-      expect(texts[4]).toBe("Batch stopped after item 2 of 3: item 3 did not run.");
-      expect(texts).toHaveLength(5);
+      const content = result.content as { text: string }[];
+      expect(content).toHaveLength(1);
+      const lines = content[0]?.text.split("\n") ?? [];
+      expect(lines.slice(0, 3)).toEqual(["[1] computer", "Waited 0 s", "[2] tabs_close_mcp"]);
+      expect(lines[3]).toMatch(/^CONFIG_INVALID_TOKEN: /);
+      expect(lines.at(-1)).toBe("Batch stopped after item 2 of 3: item 3 did not run.");
     });
   });
 
@@ -203,8 +204,11 @@ describe("tools over MCP without an extension", () => {
         arguments: { actions: Array.from({ length: 20 }, () => wait) },
       });
       expect(result.isError).not.toBe(true);
-      expect(result.content).toHaveLength(40);
-      expect((result.content as { text: string }[])[38]?.text).toBe("[20] computer");
+      const content = result.content as { text: string }[];
+      expect(content).toHaveLength(1);
+      const lines = content[0]?.text.split("\n") ?? [];
+      expect(lines).toHaveLength(40);
+      expect(lines[38]).toBe("[20] computer");
     });
   });
 

@@ -50,12 +50,18 @@ const batch = (actions: unknown[], ctx: DispatchContext): Promise<CallToolResult
 const texts = (result: CallToolResult): string[] =>
   result.content.map((item) => (item.type === "text" ? item.text : `<${item.type}>`));
 
+/** The lines of a result whose content is one text item. */
+const lines = (result: CallToolResult): string[] => {
+  expect(result.content).toHaveLength(1);
+  return texts(result)[0]?.split("\n") ?? [];
+};
+
 describe("MS-15 browser_batch", () => {
   it("runs the items in sequence and labels each result with the item number", async () => {
     const { ctx, request } = ctxWith(closeTabs);
     const result = await batch([close(1), close(3)], ctx);
     expect(result.isError).toBeUndefined();
-    expect(texts(result)).toEqual([
+    expect(lines(result)).toEqual([
       "[1] tabs_close_mcp",
       "Closed tabId 1: http://localhost/1",
       "[2] tabs_close_mcp",
@@ -64,16 +70,34 @@ describe("MS-15 browser_batch", () => {
     expect(request.mock.calls.map(([, params]) => params)).toEqual([{ tabId: 1 }, { tabId: 3 }]);
   });
 
+  it("joins adjacent text items into one text item, one line each", async () => {
+    // Claude Code joins adjacent text items with no separator.
+    const { ctx } = ctxWith(closeTabs);
+    const result = await batch([close(1), close(3)], ctx);
+    expect(result.content).toEqual([
+      {
+        type: "text",
+        text: [
+          "[1] tabs_close_mcp",
+          "Closed tabId 1: http://localhost/1",
+          "[2] tabs_close_mcp",
+          "Closed tabId 3: http://localhost/3",
+        ].join("\n"),
+      },
+    ]);
+  });
+
   it("stops after an item error, and the later items do not run", async () => {
     const { ctx, request } = ctxWith(closeTabs);
     const result = await batch([close(1), close(2), close(3), close(1)], ctx);
     expect(request).toHaveBeenCalledTimes(2);
     expect(result.isError).toBeUndefined();
-    expect(texts(result)).toEqual([
+    expect(lines(result)).toEqual([
       "[1] tabs_close_mcp",
       "Closed tabId 1: http://localhost/1",
       "[2] tabs_close_mcp",
-      "TAB_NOT_FOUND: no tab 2\nHint: Call `tabs_context_mcp`.",
+      "TAB_NOT_FOUND: no tab 2",
+      "Hint: Call `tabs_context_mcp`.",
       "Batch stopped after item 2 of 4: items 3-4 did not run.",
     ]);
   });
@@ -81,8 +105,10 @@ describe("MS-15 browser_batch", () => {
   it("adds no stop line when the last item fails", async () => {
     const { ctx } = ctxWith(closeTabs);
     const result = await batch([close(1), close(2)], ctx);
-    expect(texts(result).at(-1)).toMatch(/^TAB_NOT_FOUND: /);
-    expect(texts(result)).toHaveLength(4);
+    expect(lines(result).slice(-2)).toEqual([
+      "TAB_NOT_FOUND: no tab 2",
+      "Hint: Call `tabs_context_mcp`.",
+    ]);
   });
 
   it("stops after a Dialog open result, and the result is not an error (D-074)", async () => {
@@ -95,9 +121,10 @@ describe("MS-15 browser_batch", () => {
     );
     expect(request).toHaveBeenCalledTimes(1);
     expect(result.isError).toBeUndefined();
-    expect(texts(result)).toEqual([
+    expect(lines(result)).toEqual([
       "[1] form_input",
-      'Dialog open: alert "Saved"\nHint: Use `computer` `handle_dialog`.',
+      'Dialog open: alert "Saved"',
+      "Hint: Use `computer` `handle_dialog`.",
       "Batch stopped after item 1 of 2: item 2 did not run.",
     ]);
   });
@@ -114,11 +141,10 @@ describe("MS-15 browser_batch", () => {
     );
     expect(result.content[0]).toEqual({ type: "text", text: "[1] computer" });
     expect(result.content[1]).toEqual({ type: "image", data: "AAAA", mimeType: "image/jpeg" });
-    expect(texts(result).slice(2)).toEqual([
-      expect.stringMatching(/^imageId=img_\d+ size=10x5 scale=1$/),
-      "[2] tabs_close_mcp",
-      "Closed tabId 1: http://localhost/1",
-    ]);
+    expect(result.content).toHaveLength(3);
+    expect(texts(result)[2]).toMatch(
+      /^imageId=img_\d+ size=10x5 scale=1\n\[2\] tabs_close_mcp\nClosed tabId 1: http:\/\/localhost\/1$/,
+    );
     // The schema defaults of computer apply to the item, as the SDK applies them to a single call.
     expect(request.mock.calls[0]?.[1]).toMatchObject({ format: "jpeg", quality: 80 });
   });
@@ -130,9 +156,10 @@ describe("MS-15 browser_batch", () => {
       ctx,
     );
     expect(request).not.toHaveBeenCalled();
-    expect(texts(result)).toEqual([
+    expect(lines(result)).toEqual([
       "[1] browser_batch",
-      "INVALID_ARGUMENT: item 1: browser_batch cannot be an item\nHint: Fix the arguments as the message says.",
+      "INVALID_ARGUMENT: item 1: browser_batch cannot be an item",
+      "Hint: Fix the arguments as the message says.",
       "Batch stopped after item 1 of 2: item 2 did not run.",
     ]);
   });
@@ -141,9 +168,10 @@ describe("MS-15 browser_batch", () => {
     const { ctx, request } = ctxWith(closeTabs);
     const result = await batch([close(1), { name: "fly", input: {} }, close(3)], ctx);
     expect(request).toHaveBeenCalledTimes(1);
-    expect(texts(result).slice(2)).toEqual([
+    expect(lines(result).slice(2)).toEqual([
       "[2] fly",
-      'INVALID_ARGUMENT: item 2: unknown tool "fly"\nHint: Fix the arguments as the message says.',
+      'INVALID_ARGUMENT: item 2: unknown tool "fly"',
+      "Hint: Fix the arguments as the message says.",
       "Batch stopped after item 2 of 3: item 3 did not run.",
     ]);
   });
@@ -155,10 +183,11 @@ describe("MS-15 browser_batch", () => {
       ctx,
     );
     expect(request).not.toHaveBeenCalled();
-    expect(texts(result)[1]).toMatch(
-      /^INVALID_ARGUMENT: item 1: invalid input for read_page: depth: .+\nHint: /,
+    expect(lines(result)[1]).toMatch(
+      /^INVALID_ARGUMENT: item 1: invalid input for read_page: depth: .+$/,
     );
-    expect(texts(result)).toHaveLength(3);
+    expect(lines(result).at(-1)).toBe("Batch stopped after item 1 of 2: item 2 did not run.");
+    expect(lines(result)).toHaveLength(4);
   });
 
   it("runs the cross-field checks of dispatch on each item (D-022)", async () => {
@@ -168,8 +197,8 @@ describe("MS-15 browser_batch", () => {
       ctx,
     );
     expect(request).not.toHaveBeenCalled();
-    expect(texts(result)[1]).toMatch(
-      /^INVALID_ARGUMENT: computer action left_click needs coordinate or ref\n/,
+    expect(lines(result)[1]).toBe(
+      "INVALID_ARGUMENT: computer action left_click needs coordinate or ref",
     );
   });
 
@@ -181,7 +210,7 @@ describe("MS-15 browser_batch", () => {
     }, controller);
     const result = await batch([close(1), close(3)], ctx);
     expect(request).toHaveBeenCalledTimes(1);
-    expect(texts(result)).toEqual(["[1] tabs_close_mcp", "Closed tabId 1: http://localhost/1"]);
+    expect(lines(result)).toEqual(["[1] tabs_close_mcp", "Closed tabId 1: http://localhost/1"]);
   });
 
   it("takes 1-20 items in its schema (D-160)", () => {

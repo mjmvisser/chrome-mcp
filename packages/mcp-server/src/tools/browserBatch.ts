@@ -46,6 +46,16 @@ const stopsBatch = (result: CallToolResult): boolean =>
   result.isError === true ||
   (result.content[0]?.type === "text" && result.content[0].text.startsWith(DIALOG_OPEN));
 
+/**
+ * Adds an item to the batch content. A text item after a text item joins it with a newline,
+ * because Claude Code joins adjacent text items with no separator.
+ */
+function append(content: Content, item: Content[number]): void {
+  const last = content.at(-1);
+  if (item.type === "text" && last?.type === "text") last.text += `\n${item.text}`;
+  else content.push({ ...item });
+}
+
 function notRunText(n: number, total: number): string {
   const rest = n + 1 === total ? `item ${total} did` : `items ${n + 1}-${total} did`;
   return `Batch stopped after item ${n} of ${total}: ${rest} not run.`;
@@ -68,11 +78,11 @@ export async function browserBatch(
     // A cancel of the batch call runs no more items.
     if (ctx.signal.aborted) break;
     const n = index + 1;
-    content.push({ type: "text", text: `[${n}] ${name}` });
+    append(content, { type: "text", text: `[${n}] ${name}` });
     const result = await runItem(n, name, input, ctx);
-    content.push(...result.content);
+    for (const item of result.content) append(content, item);
     if (stopsBatch(result)) {
-      if (n < total) content.push({ type: "text", text: notRunText(n, total) });
+      if (n < total) append(content, { type: "text", text: notRunText(n, total) });
       break;
     }
   }

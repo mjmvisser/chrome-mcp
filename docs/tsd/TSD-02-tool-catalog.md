@@ -455,7 +455,9 @@ Run 1-20 tool calls in sequence in one call (D-160).
 - A cancel of the batch call cancels the item that runs. The server starts no more items.
 - Coordinates in the items refer to the last screenshot before the batch. A `screenshot` item gives an image that the agent sees only after the batch.
 
-Output: the content items of each item that ran, in sequence. A text item `[<n>] <name>` comes before the content items of item `<n>`. The content items of an item keep their sequence, so each image stays in its position. If the batch stops before the last item, a last text item gives the stop: `Batch stopped after item <n> of <total>: items <n+1>-<total> did not run.`, or `item <total> did not run.` for one item.
+Output: the content items of each item that ran, in sequence. A line `[<n>] <name>` comes before the content of item `<n>`. The content items of an item keep their sequence, so each image stays in its position. If the batch stops before the last item, a last line gives the stop: `Batch stopped after item <n> of <total>: items <n+1>-<total> did not run.`, or `item <total> did not run.` for one item.
+
+The server joins adjacent text items into one text item, with a newline between them (D-164). Only an image starts a new content item. Reason: Claude Code joins adjacent text items with no separator, so a label and a result show on one line.
 
 The batch result does not set `isError`, also when an item returns an error. The error text of the item and the stop line show the error. A `Dialog open:` result is not an error (D-074).
 

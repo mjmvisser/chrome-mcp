@@ -170,6 +170,7 @@ Rules:
 | D-161 | 2026-12-07 | `scale` option for `screenshot` and `zoom` | Accepted |
 | D-162 | 2026-12-07 | The server sends MCP `instructions` | Accepted |
 | D-163 | 2026-12-08 | Screenshot text fields for the `scale` option | Accepted |
+| D-164 | 2026-12-08 | `browser_batch` joins adjacent text items | Accepted |
 
 ---
 
@@ -1429,3 +1430,12 @@ Superseded by [D-108](#d-108-iframe-document-requests-count-until-their-response
   - Example: `imageId=img_9 size=640x400 full=1280x800 imageScale=0.5 scale=1`.
 - **Alternatives:** rename the field `scale=<s>` to `cssScale=<s>` in the screenshot text and the `read_page` header, and use `scale=<value>` for the option; keep `scale=<s>` and give the option in words in a second line.
 - **Reason:** D-161 names the option `scale`, and the screenshot text already uses `scale=<s>` for a different value. One field cannot show both values. New field names keep the output, tests, and documents of scale 1 the same. The product owner chose it on 2026-12-08 (B-916).
+
+## D-164: `browser_batch` joins adjacent text items
+
+- **Decision:**
+  - The `browser_batch` result joins adjacent text items into one text item, with a newline between them.
+  - An image starts a new content item, so each image stays in its position.
+  - Each label `[<n>] <name>` and the stop line are lines in that text.
+- **Alternatives:** keep one text item for each label and add newlines around each label and the stop line; no change, and a backlog entry.
+- **Reason:** Claude Code joins adjacent text items with no separator. A manual check on real Chrome showed `[1] computerleft_click at (84,399) ...` on one line. Newlines in separate items give blank lines in clients that show each item separately, for example the MCP Inspector. The product owner chose it on 2026-12-08 (B-915).

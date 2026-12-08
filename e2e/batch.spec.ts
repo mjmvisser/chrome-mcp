@@ -35,7 +35,13 @@ test("BT-1: click, type, key, and screenshot run in one browser_batch call", asy
   await expect(page!.locator("#submitted")).toHaveText("submitted Ada");
 
   const kinds = content.map((item) => (item.type === "image" ? "<image>" : item.text));
+  // Adjacent text items join into one text item, one line each (TSD-02 section 3.20).
   expect(kinds).toEqual([
+    expect.any(String),
+    "<image>",
+    expect.stringMatching(/^imageId=img_\d+ size=\d+x\d+ scale=[\d.]+$/),
+  ]);
+  expect(kinds[0]?.split("\n")).toEqual([
     "[1] computer",
     expect.stringMatching(/^left_click at \(\d+,\d+\) hit textbox "First" \[ref_\d+\]$/),
     "[2] computer",
@@ -43,9 +49,7 @@ test("BT-1: click, type, key, and screenshot run in one browser_batch call", asy
     "[3] computer",
     "key Enter x1",
     "[4] computer",
-    "<image>",
-    expect.stringMatching(/^imageId=img_\d+ size=\d+x\d+ scale=[\d.]+$/),
   ]);
-  expect(content[7]?.mimeType).toBe("image/jpeg");
-  expect(content[7]?.data?.length).toBeGreaterThan(100);
+  expect(content[1]?.mimeType).toBe("image/jpeg");
+  expect(content[1]?.data?.length).toBeGreaterThan(100);
 });
