@@ -19,6 +19,7 @@ export const TOOL_NAMES = [
   "gif_creator",
   "update_plan",
   "tabs_close_mcp",
+  "browser_batch",
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -28,7 +29,10 @@ export type NeedsBridge = "never" | "optional" | "always";
 export interface ToolDefinition {
   description: string;
   inputSchema: z.ZodObject;
-  /** `computer` is "always" here. `needsBridgeFor` returns "never" for `action: "wait"`. */
+  /**
+   * `computer` is "always" here. `needsBridgeFor` returns "never" for `action: "wait"`.
+   * `browser_batch` is "never": each item does the bridge checks of its own tool (D-160).
+   */
   needsBridge: NeedsBridge;
 }
 
@@ -44,6 +48,9 @@ const COORDINATES =
 const DIALOG =
   'If a JavaScript dialog opens during the call, the result is `Dialog open: <type> "<message>"` instead of the normal output. Answer it with computer action handle_dialog.';
 const TAB_ERRORS = "TAB_NOT_FOUND, TAB_NOT_IN_GROUP (the tab is not in the MCP group)";
+
+/** Maximum number of items in one `browser_batch` call (D-160). */
+export const BATCH_MAX_ACTIONS = 20;
 
 export const toolDefinitions = {
   tabs_context_mcp: {
@@ -336,6 +343,28 @@ export const toolDefinitions = {
       `Errors: ${TAB_ERRORS}.`,
     needsBridge: "always",
     inputSchema: z.object({ tabId }),
+  },
+  browser_batch: {
+    description:
+      `Run 1-${BATCH_MAX_ACTIONS} tool calls of this server in sequence in one call. ` +
+      "Each item has name (a tool name; not browser_batch) and input (the input of that tool). " +
+      "Each item gets the same checks, approval prompt, and timeout as a single call of its tool. " +
+      "The batch stops after the first item that returns an error or a `Dialog open:` result. The items after it do not run. " +
+      "The output gives each item that ran, in sequence: a line [n] <name>, then the result of the item. Images stay in their positions. " +
+      "Coordinates in the items refer to the last screenshot before the batch. " +
+      "Errors: INVALID_ARGUMENT (unknown tool name, browser_batch as an item, or an input that fails the schema of its tool), and the errors of each tool.",
+    needsBridge: "never",
+    inputSchema: z.object({
+      actions: z
+        .array(
+          z.object({
+            name: z.string().describe("Tool name, for example computer. Not browser_batch."),
+            input: z.record(z.string(), z.unknown()).describe("The input of that tool."),
+          }),
+        )
+        .min(1)
+        .max(BATCH_MAX_ACTIONS),
+    }),
   },
 } as const satisfies Record<ToolName, ToolDefinition>;
 

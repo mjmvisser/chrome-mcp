@@ -4,6 +4,9 @@ import type { ProgressSender } from "../bridge/BridgeServer.js";
 import type { BridgeLike } from "./context.js";
 import { textResult } from "./format.js";
 
+/** The start of the text of a dialog result (D-074). */
+export const DIALOG_OPEN = "Dialog open: ";
+
 /** The tool output for an `Interruption` result (TSD-03 section 3.3), or undefined for others. */
 export function interruptionResult(raw: unknown): CallToolResult | undefined {
   const parsed = InterruptionSchema.safeParse(raw);
@@ -12,7 +15,7 @@ export function interruptionResult(raw: unknown): CallToolResult | undefined {
   const { type, message } = parsed.data.dialog;
   // Not an error: the action ran, and the agent answers the dialog (D-074).
   return textResult(
-    `Dialog open: ${type} ${JSON.stringify(message)}\nHint: ${defaultHint.DIALOG_OPEN}`,
+    `${DIALOG_OPEN}${type} ${JSON.stringify(message)}\nHint: ${defaultHint.DIALOG_OPEN}`,
   );
 }
 

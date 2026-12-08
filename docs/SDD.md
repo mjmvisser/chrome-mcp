@@ -17,7 +17,7 @@ macOS host                                     Linux Dev Container
 │ ┌────────────────────────────────┐ │         │   │ stdio (MCP JSON-RPC)              │
 │ │ Agent Bridge extension         │ │         │   ▼                                   │
 │ │  service worker ── WebSocket ──┼─┼──┐      │ mcp-server (Node 22)                  │
-│ │   │  client                    │ │  │      │   ├─ MCP tool layer (16 tools)        │
+│ │   │  client                    │ │  │      │   ├─ MCP tool layer (17 tools)        │
 │ │   ├─ chrome.debugger (CDP)     │ │  │      │   ├─ bridge: ws server                │
 │ │   ├─ chrome.scripting ─┐       │ │  │      │   │  127.0.0.1:18765                  │
 │ │   ├─ declarativeNetRequest     │ │  │      │   ├─ screenshot store, GIF encoder    │
@@ -44,7 +44,7 @@ Pure TypeScript with no runtime dependencies except `zod` (v4).
 |---|---|
 | `protocol.ts` | JSON-RPC 2.0 envelopes, method names, close codes, protocol version. |
 | `methods.ts` | Zod schemas for the params and result of each bridge method. |
-| `tools.ts` | Zod input schemas and descriptions for the 16 MCP tools. |
+| `tools.ts` | Zod input schemas and descriptions for the 17 MCP tools. |
 | `errors.ts` | Error code enum and default hint text. |
 | `refs.ts` | `ref_N` format and parser. |
 | `keys.ts` | Key-combination parser, key definition table, and macOS command table (TSD-06). |

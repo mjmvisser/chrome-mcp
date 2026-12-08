@@ -16,8 +16,8 @@ function message(name: (typeof TOOL_NAMES)[number], args: unknown): string | und
 }
 
 describe("tool table", () => {
-  it("has 16 tools with descriptions and object schemas", () => {
-    expect(tools).toHaveLength(16);
+  it("has 17 tools with descriptions and object schemas", () => {
+    expect(tools).toHaveLength(17);
     for (const tool of tools) {
       expect(tool.description.length).toBeGreaterThan(20);
       expect(tool.inputSchema.def.type).toBe("object");
@@ -26,8 +26,11 @@ describe("tool table", () => {
 
   it("sets needsBridge per tool", () => {
     expect(toolDefinitions.update_plan.needsBridge).toBe("optional");
+    expect(toolDefinitions.browser_batch.needsBridge).toBe("never");
     for (const tool of tools) {
-      if (tool.name !== "update_plan") expect(tool.needsBridge).toBe("always");
+      if (tool.name !== "update_plan" && tool.name !== "browser_batch") {
+        expect(tool.needsBridge).toBe("always");
+      }
     }
   });
 

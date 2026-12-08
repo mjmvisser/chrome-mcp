@@ -94,10 +94,10 @@ function text(result: { content: unknown }): string {
 }
 
 describe("MS-1 listTools", () => {
-  it("returns 16 tools with object input schemas", async () => {
+  it("returns 17 tools with object input schemas", async () => {
     await withClient({}, async (client) => {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(16);
+      expect(tools).toHaveLength(17);
       expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
       for (const tool of tools) {
         expect(tool.inputSchema.type).toBe("object");
@@ -163,6 +163,48 @@ describe("tools over MCP without an extension", () => {
       });
       expect(result.isError).not.toBe(true);
       expect(text(result)).toBe("Waited 0.1 s");
+    });
+  });
+
+  it("MS-15: browser_batch runs each item with its own bridge checks", async () => {
+    await withClient({ LOCAL_CHROME_MCP_TOKEN: "bad" }, async (client) => {
+      const result = await client.callTool({
+        name: "browser_batch",
+        arguments: {
+          actions: [
+            { name: "computer", input: { action: "wait", duration: 0 } },
+            { name: "tabs_close_mcp", input: { tabId: 1 } },
+            { name: "computer", input: { action: "wait", duration: 0 } },
+          ],
+        },
+      });
+      expect(result.isError).not.toBe(true);
+      const texts = (result.content as { text: string }[]).map((item) => item.text);
+      expect(texts.slice(0, 3)).toEqual(["[1] computer", "Waited 0 s", "[2] tabs_close_mcp"]);
+      expect(texts[3]).toMatch(/^CONFIG_INVALID_TOKEN: /);
+      expect(texts[4]).toBe("Batch stopped after item 2 of 3: item 3 did not run.");
+      expect(texts).toHaveLength(5);
+    });
+  });
+
+  it("MS-15: browser_batch takes 1-20 items (D-160)", async () => {
+    await withClient({}, async (client) => {
+      const wait = { name: "computer", input: { action: "wait", duration: 0 } };
+      for (const length of [0, 21]) {
+        const result = await client.callTool({
+          name: "browser_batch",
+          arguments: { actions: Array.from({ length }, () => wait) },
+        });
+        expect(result.isError).toBe(true);
+        expect(text(result)).toContain("Input validation error");
+      }
+      const result = await client.callTool({
+        name: "browser_batch",
+        arguments: { actions: Array.from({ length: 20 }, () => wait) },
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toHaveLength(40);
+      expect((result.content as { text: string }[])[38]?.text).toBe("[20] computer");
     });
   });
 

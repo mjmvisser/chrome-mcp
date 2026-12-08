@@ -66,7 +66,7 @@ Claude Code in a Dev Container cannot see or drive a browser:
 
 ### 6.2 Tools
 
-There are 16 MCP tool names: the spec's 16 items without item 15 (D-142), and `tabs_close_mcp` (D-159). Full schemas are in [TSD-02](tsd/TSD-02-tool-catalog.md).
+There are 17 MCP tool names: the spec's 16 items without item 15 (D-142), `tabs_close_mcp` (D-159), and `browser_batch` (D-160). Full schemas are in [TSD-02](tsd/TSD-02-tool-catalog.md).
 
 | # | Tool | Summary | Priority |
 |---|---|---|---|
@@ -86,6 +86,7 @@ There are 16 MCP tool names: the spec's 16 items without item 15 (D-142), and `t
 | 14 | `gif_creator` | Record frames after `computer` actions and export a GIF. | P1 |
 | 16 | `update_plan` | Declare a plan and the domains it needs. Shows the plan in the popup and reports blocked domains. | P1 |
 | 17 | `tabs_close_mcp` | Close a tab in the MCP group. | P1 |
+| 18 | `browser_batch` | Run 1-20 tool calls in sequence in one call. Stops after the first error or `Dialog open:` result. | P1 |
 
 P0 = required for the MVP milestone. P1 = required for v1.0.
 
@@ -165,7 +166,7 @@ The product owner resolved these. See [DECISIONS.md](DECISIONS.md) for alternati
 
 ## 11. Success metrics
 
-- Each of the 16 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
+- Each of the 17 tools, and each `computer` action, has a passing E2E test in the tool test matrix (PLAN section 6).
 - Fresh-clone setup takes under 10 minutes by following the README.
 - Zero unrecovered disconnects in a 60-minute soak (idle and active, with forced service-worker termination every 5 minutes and session switches every 10 minutes).
 - During the soak, the Chrome net-log shows no request started by the extension except to `127.0.0.1`, and `ss` shows that the server process uses only loopback sockets.

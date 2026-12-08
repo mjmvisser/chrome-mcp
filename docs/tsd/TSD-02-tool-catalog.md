@@ -38,6 +38,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 | 14 | `gif_creator` | server |
 | 16 | `update_plan` | server + extension popup |
 | 17 | `tabs_close_mcp` | extension |
+| 18 | `browser_batch` | server (runs the other tools) |
 
 ## 3. Tools
 
@@ -416,3 +417,59 @@ Close a tab in the MCP group (D-159).
 - A call that waits for an approval on the tab fails with `TAB_NOT_FOUND`, as when the user closes the tab (TSD-04 section 6.4).
 - The agent can close the last tab of the MCP group. Then no MCP group exists. The next `tabs_context_mcp` with `createIfEmpty: true` makes a new group (section 3.1).
 - Output: `Closed tabId 1104: <url>`. `<url>` is the URL of the tab before it closed.
+
+### 3.20 `browser_batch`
+
+Run 1-20 tool calls in sequence in one call (D-160).
+
+```ts
+{
+  actions: { name: string, input: Record<string, unknown> }[]  // 1-20 items
+}
+```
+
+- `name` is the name of a tool in section 2. `input` is the input of that tool.
+- The server runs the items in sequence. Each item is one call of its tool through `dispatch` (TSD-03 section 3.3), so the bridge protocol does not change.
+- Each item gets the same validation, bridge checks, approval prompt, and timeout as a single call. The server parses `input` with the schema of the tool and applies its defaults. Then `dispatch` runs the cross-field checks.
+- The batch itself does no bridge check (`needsBridge: never`). For example, a batch of `computer` `wait` items works with no extension.
+- These items fail with `INVALID_ARGUMENT`:
+  - An unknown `name`: `item <n>: unknown tool "<name>"`.
+  - The name `browser_batch`: `item <n>: browser_batch cannot be an item`.
+  - An `input` that fails the schema of the tool: `item <n>: invalid input for <name>: <path>: <message>`. A comma and a space separate two or more issues, as in the SDK input validation error.
+- The server checks an item when the item starts, so the items before an invalid item run.
+- The batch stops after the first item that returns an error or a `Dialog open:` result. The items after it do not run. A file chooser result does not stop the batch.
+- A cancel of the batch call cancels the item that runs. The server starts no more items.
+- Coordinates in the items refer to the last screenshot before the batch. A `screenshot` item gives an image that the agent sees only after the batch.
+
+Output: the content items of each item that ran, in sequence. A text item `[<n>] <name>` comes before the content items of item `<n>`. The content items of an item keep their sequence, so each image stays in its position. If the batch stops before the last item, a last text item gives the stop: `Batch stopped after item <n> of <total>: items <n+1>-<total> did not run.`, or `item <total> did not run.` for one item.
+
+The batch result does not set `isError`, also when an item returns an error. The error text of the item and the stop line show the error. A `Dialog open:` result is not an error (D-074).
+
+Reason: Claude Code can keep only the text items of an error result. Then the images of the items before the stop are lost. This behavior is not verified. It comes from a read of the Claude Code 2.1.337 program.
+
+The output has no cap of its own. Each item keeps the cap of its tool.
+
+Example: a click, a text, a key, and a screenshot:
+
+```
+[1] computer
+left_click at (180,412) hit textbox "First" [ref_8]
+[2] computer
+type: inserted 3 characters
+[3] computer
+key Enter x1
+[4] computer
+<image>
+imageId=img_4 size=1280x800 scale=1
+```
+
+Example: the second item fails:
+
+```
+[1] computer
+left_click at (180,412) hit textbox "First" [ref_8]
+[2] computer
+INVALID_ARGUMENT: computer action key needs a text that is not empty
+Hint: Fix the arguments as the message says.
+Batch stopped after item 2 of 3: item 3 did not run.
+```

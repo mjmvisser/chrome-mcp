@@ -15,7 +15,7 @@ Chrome + extension  ── ws://127.0.0.1:18765 ──►  server  ◄── std
 
 ## Status
 
-All 16 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-catalog.md).
+All 17 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-tool-catalog.md](docs/tsd/TSD-02-tool-catalog.md).
 
 | Group | Tools |
 |---|---|
@@ -25,6 +25,7 @@ All 16 tools have handlers and work. The full schemas are in [docs/tsd/TSD-02-to
 | Console and network | `read_console_messages`, `read_network_requests` |
 | Recording | `gif_creator` |
 | Plan | `update_plan` |
+| Batch | `browser_batch` (runs 1-20 calls of the other tools in one call) |
 
 These functions also work:
 

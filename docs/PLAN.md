@@ -373,6 +373,7 @@ Each row must have at least one passing E2E test before v1.0. Test IDs are defin
 | `gif_creator` | GF-1 (E2E), MS-6 (unit) |
 | `update_plan` | PL-1, MS-12 |
 | `tabs_close_mcp` | TB-2 to TB-6 |
+| `browser_batch` | BT-1 (E2E), MS-15 (unit) |
 
 ## 7. Definition of done (each task)
 

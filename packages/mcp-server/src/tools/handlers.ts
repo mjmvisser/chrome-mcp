@@ -1,3 +1,4 @@
+import { browserBatch } from "./browserBatch.js";
 import type { ToolHandlers } from "./context.js";
 import { computer } from "./computer.js";
 import { find } from "./find.js";
@@ -34,4 +35,5 @@ export const handlers: ToolHandlers = {
   gif_creator: gifCreator,
   update_plan: updatePlan,
   tabs_close_mcp: tabsCloseMcp,
+  browser_batch: browserBatch,
 };

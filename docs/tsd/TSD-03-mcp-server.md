@@ -1,6 +1,6 @@
 # TSD-03: MCP server
 
-Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029, D-149, D-152, D-162
+Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029, D-149, D-152, D-160, D-162
 
 ## 1. Dependencies
 
@@ -26,7 +26,7 @@ Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `ts
    2. Else read `<data dir>/token` and trim whitespace. Same format check.
    3. If the file does not exist: create the data directory, generate 32 random bytes, write them as base64url with mode 0600, and log `token created at <path>; run "npm run token" and paste it in the extension popup` to stderr.
    4. On any failure, the process still starts. Each tool that needs the bridge returns `CONFIG_INVALID_TOKEN` with the reason, so Claude can tell the user.
-3. Create the MCP server (`name: "local-chrome-mcp"`, `version`, server instructions in section 3.5). Register the 16 tools.
+3. Create the MCP server (`name: "local-chrome-mcp"`, `version`, server instructions in section 3.5). Register the 17 tools.
 4. Connect the stdio transport.
 5. Start `Ownership` (TSD-01 section 8). Try to bind.
 6. Shut down when stdin ends, when the MCP transport closes, or on `SIGINT` or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
@@ -59,7 +59,7 @@ SDK v2 names (`2.4.0`):
 
 The SDK validates input against the schema. Invalid input gives a result with `isError: true` and the text `Input validation error: ...`. The handler is not called.
 
-The server registers all 16 tools (D-033, D-142, D-159). Each tool has a handler in `tools/handlers.ts`.
+The server registers all 17 tools (D-033, D-142, D-159, D-160). Each tool has a handler in `tools/handlers.ts`.
 
 - `description` text lives next to the schema. It states the coordinate rules, the dialog rule, and the main errors, because the agent reads it.
 - `dispatch(name, args, ctx)` is the one entry point for MCP calls.
@@ -69,7 +69,7 @@ The server registers all 16 tools (D-033, D-142, D-159). Each tool has a handler
 
 | `needsBridge` | Tools | Behavior |
 |---|---|---|
-| `never` | `computer` with `action: "wait"` | No token check, no ownership, no extension. |
+| `never` | `computer` with `action: "wait"`, `browser_batch` | No token check, no ownership, no extension. Each item of `browser_batch` gets the checks of its own tool (section 3.3). |
 | `optional` | `update_plan` | Does not take over. If this server is the owner and the extension is connected, it sends `plan.set`. Else it succeeds, and the output says the domain check did not run. |
 | `always` | All other tools, including `gif_creator` (captures frames) | Token check, `ownership.ensure()`, wait for the extension. |
 
@@ -92,6 +92,25 @@ dispatch(name, args, ctx)
 - A bridge result that matches `InterruptionSchema` replaces the tool output. `dispatch` gives each handler a bridge that checks every result. A `dialog` result is formatted as `Dialog open: <type> "<message>"` plus the hint to use `handle_dialog`, and does not set `isError` (D-074). The message is a JSON string. A `fileChooser` result is formatted as its note, and does not set `isError`.
 - `ctx` carries `signal` (cancel on MCP request cancel). On a cancel, the bridge sends `request.cancel` for each pending request of the tool call (TSD-01 section 9.2, D-148).
 - `ctx` also carries a `progress` function, if the tool call has a `progressToken` in `_meta`. The function sends `notifications/progress` with that token. The bridge calls it during an approval wait (TSD-01 section 9.1, D-152).
+
+`browser_batch` (TSD-02 section 3.20, D-160) runs each item through `dispatch`:
+
+```
+dispatch("browser_batch", { actions }, ctx)
+  └─ handler: for each item, in sequence
+       ├─ signal aborted?           stop, start no more items
+       ├─ name is browser_batch?    item error INVALID_ARGUMENT
+       ├─ name is not a tool?       item error INVALID_ARGUMENT
+       ├─ schema parse of input     defaults applied, else item error INVALID_ARGUMENT
+       ├─ dispatch(name, input, ctx)  all steps above, with the same ctx
+       └─ error or Dialog open?     stop, the later items do not run
+```
+
+- The batch has `needsBridge: never`, so it does no bridge check of its own. Each item does the bridge checks of its tool.
+- `dispatch` gives the batch handler the bridge without the interruption watch. Each item gets the watch in its own `dispatch`, so a dialog result replaces the output of that item only.
+- The items use the `signal` and the `progress` function of the batch call. A cancel of the batch call cancels the bridge request of the item that runs.
+- The recorder hook runs for each `computer` item, as for a single call.
+- The handler is a function declaration, because `tools/browserBatch.ts` and `tools/handlers.ts` import each other through `tools/dispatch.ts`.
 
 ### 3.4 Output formatting
 
@@ -174,7 +193,7 @@ The label is not unique, so the extension does not use it as a key. The server a
 
 | ID | Test |
 |---|---|
-| MS-1 | MCP `listTools` returns 16 tools. Each input schema has `type: "object"`. |
+| MS-1 | MCP `listTools` returns 17 tools. Each input schema has `type: "object"`. |
 | MS-2 | A tool call with no extension returns `NOT_CONNECTED` within the grace period plus 200 ms. |
 | MS-3 | Nothing except JSON-RPC lines appears on stdout during a full E2E run. `startServer` in `e2e/harness.ts` starts every E2E server, also the servers of `e2e/bench.ts`. A read-only tap on the child stdout (`e2e/stdout-check.ts`) parses each line as JSON and checks `jsonrpc: "2.0"`. The tap reads the raw bytes, because the SDK transport drops a non-JSON line without an error. A bad line fails `McpServer.close`, the harness fixture, and the benchmark. `e2e/stdout-check.spec.ts` shows that a bad line fails. |
 | MS-6 | GIF export of 3 synthetic frames gives a valid GIF89a with 3 frames (parse the header and count image descriptors). |
@@ -186,5 +205,7 @@ The label is not unique, so the extension does not use it as a key. The server a
 | MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
 | MS-13 | Tool names, parameter names, optional markers, defaults, types, enum members, and integer versus number in `shared/tools.ts` match the TypeScript blocks and the integer list in TSD-02 (the test parses the markdown, D-046). |
 | MS-14 | The server started with the MCP client sends `instructions` in the `initialize` result. The text is equal to `SERVER_INSTRUCTIONS` and has 2000 characters or less. |
+| MS-15 | `browser_batch` (unit, with a test bridge): the items run in sequence with labels `[<n>] <name>`; the batch stops after an item error and after a `Dialog open:` result, and the later items do not run; the batch result does not set `isError`; an image stays in the position of its item; schema defaults apply to an item; a nested `browser_batch`, an unknown tool name, an input that fails the tool schema, and a failed cross-field check give `INVALID_ARGUMENT`; a cancel starts no more items; the schema takes 1 and 20 items and refuses 0 and 21. Over the MCP client: 0 and 21 items give `Input validation error`, 20 items run; with an invalid token, a `computer` `wait` item runs and a `tabs_close_mcp` item gives `CONFIG_INVALID_TOKEN` and stops the batch. |
 | GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. The harness sets `LOCAL_CHROME_MCP_DATA_DIR` to a temporary directory, so the file is not in the repository. |
+| BT-1 | E2E: one `browser_batch` call on the fixture `input.html` with `computer` `left_click` on a text field (coordinates from a screenshot before the batch), `type`, `key` `Enter`, and `screenshot`. The form is submitted with the typed text. The output has 4 labels, and the image is the item after the label `[4] computer`. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |
