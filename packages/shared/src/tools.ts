@@ -347,6 +347,19 @@ export const tools: readonly (ToolDefinition & { name: ToolName })[] = TOOL_NAME
   ...toolDefinitions[name],
 }));
 
+/** Maximum length of SERVER_INSTRUCTIONS in characters (D-162). */
+export const SERVER_INSTRUCTIONS_MAX_CHARS = 2000;
+
+/** The MCP `instructions` text of the `initialize` result: the rules for more than one tool (D-162). */
+export const SERVER_INSTRUCTIONS = [
+  "Rules for the tools of this server:",
+  "- Call tabs_context_mcp first, and again after TAB_NOT_FOUND or TAB_NOT_IN_GROUP.",
+  "- Answer a `Dialog open:` result with computer action handle_dialog.",
+  "- After DOMAIN_NOT_ALLOWED, do not try the host again.",
+  "- Before you work on new hosts, send update_plan with their domains.",
+  "- Refs change when the page changes. After REF_NOT_FOUND, call read_page again.",
+].join("\n");
+
 export function isToolName(name: string): name is ToolName {
   return (TOOL_NAMES as readonly string[]).includes(name);
 }

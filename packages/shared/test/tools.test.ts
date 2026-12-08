@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   PlanSchema,
+  SERVER_INSTRUCTIONS,
+  SERVER_INSTRUCTIONS_MAX_CHARS,
   TOOL_NAMES,
   checkToolArgs,
   needsBridgeFor,
@@ -41,6 +43,29 @@ describe("tool table", () => {
       expect(toolDefinitions[name].description).toContain("screenshot pixels");
     }
     expect(toolDefinitions.navigate.description).toContain("handle_dialog");
+  });
+});
+
+describe("server instructions (D-162)", () => {
+  it("is at most 2000 characters", () => {
+    expect(SERVER_INSTRUCTIONS_MAX_CHARS).toBe(2000);
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThanOrEqual(SERVER_INSTRUCTIONS_MAX_CHARS);
+  });
+
+  it("names the tools, actions, and error codes of each D-162 rule", () => {
+    for (const term of [
+      "tabs_context_mcp",
+      "TAB_NOT_FOUND",
+      "TAB_NOT_IN_GROUP",
+      "`Dialog open:`",
+      "computer action handle_dialog",
+      "DOMAIN_NOT_ALLOWED",
+      "update_plan",
+      "REF_NOT_FOUND",
+      "read_page",
+    ]) {
+      expect(SERVER_INSTRUCTIONS).toContain(term);
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { SERVER_INSTRUCTIONS } from "@local-chrome-mcp/shared";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { BridgeServer } from "./bridge/BridgeServer.js";
@@ -68,7 +69,10 @@ async function main(): Promise<void> {
     log.warn(`invalid token: ${config.token.reason}`);
   }
 
-  const mcp = new McpServer({ name: "local-chrome-mcp", version: packageVersion() });
+  const mcp = new McpServer(
+    { name: "local-chrome-mcp", version: packageVersion() },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
   mcpRef.server = mcp;
   // The transport also closes on a stdin or stdout error. It then pauses stdin, so no
   // stdin "end" follows, and the bridge listener would keep the process alive (B-107).

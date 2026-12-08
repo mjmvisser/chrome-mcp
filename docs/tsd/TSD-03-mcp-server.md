@@ -1,6 +1,6 @@
 # TSD-03: MCP server
 
-Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029, D-149, D-152
+Parent: [SDD](../SDD.md) · Package: `packages/mcp-server` · Decisions: D-008, D-014, D-018, D-021, D-022, D-029, D-149, D-152, D-162
 
 ## 1. Dependencies
 
@@ -26,7 +26,7 @@ Output: ESM, `target: node22`, `engines.node: ">=22"` (D-029), compiled with `ts
    2. Else read `<data dir>/token` and trim whitespace. Same format check.
    3. If the file does not exist: create the data directory, generate 32 random bytes, write them as base64url with mode 0600, and log `token created at <path>; run "npm run token" and paste it in the extension popup` to stderr.
    4. On any failure, the process still starts. Each tool that needs the bridge returns `CONFIG_INVALID_TOKEN` with the reason, so Claude can tell the user.
-3. Create the MCP server (`name: "local-chrome-mcp"`, `version`). Register the 16 tools.
+3. Create the MCP server (`name: "local-chrome-mcp"`, `version`, server instructions in section 3.5). Register the 16 tools.
 4. Connect the stdio transport.
 5. Start `Ownership` (TSD-01 section 8). Try to bind.
 6. Shut down when stdin ends, when the MCP transport closes, or on `SIGINT` or `SIGTERM`: close the extension socket with 1000, close the listener, exit 0 within 1 s.
@@ -49,12 +49,13 @@ SDK v2 names (`2.4.0`):
 
 | Name in this document | SDK v2 |
 |---|---|
-| MCP server | `import { McpServer } from "@modelcontextprotocol/server"`; `new McpServer({ name, version })` |
+| MCP server | `import { McpServer } from "@modelcontextprotocol/server"`; `new McpServer({ name, version }, { instructions })` |
+| server instructions (section 3.5) | `instructions` in the second constructor argument (`McpServerOptions`, which includes `ServerOptions`). The SDK sends it in the `initialize` result. |
 | stdio transport | `import { StdioServerTransport } from "@modelcontextprotocol/server/stdio"`; `await server.connect(new StdioServerTransport())`. The package root does not export it. |
 | register tool | `server.registerTool(name, { description, inputSchema }, (args, mcpCtx) => CallToolResult)`. Pass the `z.object` as `inputSchema`. The overload that takes a raw shape is deprecated. Do not use it. |
 | cancel signal | `mcpCtx.mcpReq.signal` (`AbortSignal`) |
 | `clientInfo` (section 8) | `server.server.getClientVersion()` returns `{ name, version }` after `initialize`, else `undefined`. The SDK marks it deprecated for the 2026-07-28 protocol era. It works on stdio with the default `Client`. |
-| test client | `import { Client } from "@modelcontextprotocol/client"`; `import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"`; `new StdioClientTransport({ command, args, env, stderr })` spawns the server. |
+| test client | `import { Client } from "@modelcontextprotocol/client"`; `import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"`; `new StdioClientTransport({ command, args, env, stderr })` spawns the server. `client.getInstructions()` returns the server instructions after `initialize`. |
 
 The SDK validates input against the schema. Invalid input gives a result with `isError: true` and the text `Input validation error: ...`. The handler is not called.
 
@@ -97,6 +98,17 @@ dispatch(name, args, ctx)
 - Text uses compact single-line records (TSD-02 examples). There is no JSON in output unless the tool returns data from the page (`javascript_tool`).
 - Each formatter applies its cap and appends the shared truncation marker (TSD-02 section 1).
 - Screenshot and zoom results return `[ImageContent, TextContent]`.
+
+### 3.5 Server instructions (D-162)
+
+The server sends the constant `SERVER_INSTRUCTIONS` from `shared/tools.ts` as `instructions` in the MCP `initialize` result. The text gives only the rules that apply to more than one tool. The rules that apply to one tool stay in its description.
+
+- The text has a maximum of 2000 characters (`SERVER_INSTRUCTIONS_MAX_CHARS`, D-162).
+- Claude Code cuts server instructions after 4096 characters. Claude sees only the text before the cut. Source: [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp.md), section "Tool search for MCP server authors".
+- Claude Code versions before v2.1.296 cut the text after 2048 characters. The 2000-character maximum is below the two limits.
+- The environment variable `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` replaces the default limits in Claude Code v2.1.280 or later. Source: [Claude Code environment variables](https://code.claude.com/docs/en/env-vars.md).
+
+To change the text, change `SERVER_INSTRUCTIONS`. Keep it in the 2000-character maximum. The unit test in `packages/shared/test/tools.test.ts` checks the length.
 
 ## 4. Screenshot store
 
@@ -173,5 +185,6 @@ The label is not unique, so the extension does not use it as a key. The server a
 | MS-11 | The server started from another working directory finds the same data directory. |
 | MS-12 | E2E over the MCP client: `update_plan` with no extension succeeds and says the domain check did not run. |
 | MS-13 | Tool names, parameter names, optional markers, defaults, types, enum members, and integer versus number in `shared/tools.ts` match the TypeScript blocks and the integer list in TSD-02 (the test parses the markdown, D-046). |
+| MS-14 | The server started with the MCP client sends `instructions` in the `initialize` result. The text is equal to `SERVER_INSTRUCTIONS` and has 2000 characters or less. |
 | GF-1 | E2E: `start_recording`, three clicks, `stop_recording`, `export`: the file exists in `<data dir>/recordings/`, has at least 4 frames, and is under 5 MiB. The harness sets `LOCAL_CHROME_MCP_DATA_DIR` to a temporary directory, so the file is not in the repository. |
 | PL-1 | E2E: `update_plan` with one allowed and one blocked domain lists the blocked one. After Approve in the popup (driven by the test), `navigate` to it succeeds. |

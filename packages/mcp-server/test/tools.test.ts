@@ -4,7 +4,11 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOOL_NAMES } from "@local-chrome-mcp/shared";
+import {
+  SERVER_INSTRUCTIONS,
+  SERVER_INSTRUCTIONS_MAX_CHARS,
+  TOOL_NAMES,
+} from "@local-chrome-mcp/shared";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
@@ -101,6 +105,16 @@ describe("MS-1 listTools", () => {
       }
       const computer = tools.find((tool) => tool.name === "computer");
       expect(computer?.inputSchema.required).toEqual(["action"]);
+    });
+  });
+});
+
+describe("MS-14 server instructions", () => {
+  it("sends the shared instructions text in the initialize result (D-162)", async () => {
+    await withClient({}, async (client) => {
+      const instructions = client.getInstructions();
+      expect(instructions).toBe(SERVER_INSTRUCTIONS);
+      expect(instructions?.length).toBeLessThanOrEqual(SERVER_INSTRUCTIONS_MAX_CHARS);
     });
   });
 });

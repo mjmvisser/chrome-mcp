@@ -12,6 +12,7 @@ Parent: [SDD](../SDD.md) · Source of truth for schemas: `packages/shared/src/to
 - **Coordinates:** all `[x, y]` values, regions, and bounding boxes that the agent sees or sends are in **screenshot pixels**: the pixels of a screenshot of the current viewport. Scale `s` (CSS px per screenshot px) is the smallest value ≥ 1 that fits the image tier limits (D-025, TSD-06 section 1). The screenshot text and the `read_page` header show `s`.
 - **Tab scope:** every `tabId` must be an MCP tab (D-006, D-030).
 - **Dialogs:** any tool that acts on a tab can return `Dialog open: <type> "<message>"` instead of its normal output, if a JavaScript dialog opened during the call. Answer it with `computer` `handle_dialog` (D-026).
+- **Server instructions:** the rules that apply to more than one tool are also in the MCP `instructions` text (TSD-03 section 3.5, D-162).
 - **Errors:** `isError: true` with text `<CODE>: <message>\nHint: <hint>` (SDD section 7).
 - **Approval:** in `allowlist` mode, the allowlist can refuse the host of a tool call. The call then waits for an answer in the approval prompt in Chrome (D-148). The wait has no time limit (D-151). After Allow Once or Allow Always, the call continues. After Deny, it fails with `DOMAIN_NOT_ALLOWED` (TSD-04 section 6.4).
 - **Text caps:** each tool has a `max_chars` or `limit`, at most 80000 characters. Truncated output ends with one marker format: `[truncated: <n> more <unit>; <how to see more>]`, where `<unit>` is `characters`, `elements`, `entries`, or `bytes`. Only the bodies of `read_network_requests` use `bytes`.

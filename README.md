@@ -101,6 +101,8 @@ After each extension rebuild, click the reload icon on the extension card.
 
 Start Claude Code in the container, in the VS Code panel or with `claude` in a terminal. Claude Code then starts the server. [.mcp.json](.mcp.json) registers it as `local-chrome`. `.claude/settings.json` sets `enableAllProjectMcpServers`, so Claude Code does not ask for approval.
 
+At start, the server sends instructions to Claude Code (D-162). They give the rules that apply to more than one tool, for example "Call tabs_context_mcp first". The text is `SERVER_INSTRUCTIONS` in [packages/shared/src/tools.ts](packages/shared/src/tools.ts). To see what Claude received, start a new session and ask Claude which instructions the `local-chrome` server gave.
+
 If Claude Code ran before step 2, for example for `/login` in step 1, the server did not start, because its file did not exist. Run `/mcp` in Claude Code, select `local-chrome`, and click **Reconnect**.
 
 ### 7. Verify
