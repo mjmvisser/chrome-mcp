@@ -73,7 +73,7 @@ There are 15 MCP tool names: the spec's 16 items without item 15 (D-142). Full s
 | 1 | `tabs_context_mcp` | List tabs in the MCP tab group. `createIfEmpty` creates the group. | P0 |
 | 2 | `tabs_create_mcp` | Create a tab in the MCP group. | P0 |
 | 3 | `read_page` | Accessibility/DOM tree with stable `ref_N` ids. Options: `filter`, `depth`, `ref_id`. | P0 |
-| 4 | `find` | Natural-language element search returning refs and bounding boxes. | P0 |
+| 4 | `find` | Heuristic element search with no model. Returns refs and bounding boxes. | P0 |
 | 5 | `get_page_text` | Readable main text with navigation and boilerplate removed. | P0 |
 | 6 | `javascript_tool` | Evaluate JavaScript in the page's main world (await supported). | P0 |
 | 7 | `computer` | Screenshot, click variants, hover, drag, type, key, scroll, scroll_to, zoom, wait, handle_dialog. | P0 |
